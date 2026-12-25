@@ -24,14 +24,9 @@ export const coreFr = {
   session: {
     backToList: "Retour à la liste",
     untitled: "Nouvelle session",
-    transcript: "Transcript",
     review: "Review",
     preview: "Aperçu",
     files: "Fichiers",
-    branch: "Branche : {branch}",
-    history: "Historique",
-    resume: "Reprendre",
-    showRace: "Voir la course",
   },
   composer: {
     busy: "L’agent travaille… Entrée met votre message en file d'attente",

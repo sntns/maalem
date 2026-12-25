@@ -25,14 +25,9 @@ export const coreEn: typeof coreFr = {
   session: {
     backToList: "Back to the list",
     untitled: "New session",
-    transcript: "Transcript",
     review: "Review",
     preview: "Preview",
     files: "Files",
-    branch: "Branch: {branch}",
-    history: "History",
-    resume: "Resume",
-    showRace: "Show the race",
   },
   composer: {
     busy: "The agent is working… Enter queues your message",

@@ -209,8 +209,6 @@ export const shellFr = {
     tasks: "Tâches",
   },
   activityBar: {
-    tools: "Outils",
-    changeSessionShort: "Changer de session",
     sessionsAndFiles: "Workspace et sessions",
     label: "Barre d'activité",
     workspace: "Workspace",
@@ -298,9 +296,13 @@ export const shellFr = {
     cand: { host: "adresse locale", srflx: "adresse publique (STUN)", prflx: "adresse publique découverte", relay: "relais TURN" },
     tipDown: "La connexion est coupée, nouvelle tentative en cours.",
   },
+  sessionHeader: {
+    switchTitle: "{title} : changer de session (double-clic pour renommer)",
+    allSessions: "Toutes les sessions ({count})",
+    reviewTitle: "Afficher la Review à droite du Transcript, ou la masquer",
+  },
   app: {
     renameLabel: "Nom de la session",
-    renameTitle: "{title} (double-clic pour renommer)",
     by: "par {name}",
     confinedTitle: "Agent confiné. Écriture : {writable}.\nLecture interdite : {denyRead}.\nLe réseau reste ouvert.",
     confined: "confiné",

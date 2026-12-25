@@ -8,6 +8,7 @@ import StateBadge from "./StateBadge.vue";
 import SessionPanel from "./SessionPanel.vue";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
+import { sessionMenu } from "@/lib/sessionmenu";
 import { fileIcon } from "@/lib/fileicon";
 import { activePanel } from "@/lib/activity";
 import { mobileDetail } from "@/lib/mobile";
@@ -41,15 +42,7 @@ const back = () => {
   editor.closePane();
 };
 function more(e: MouseEvent) {
-  const s = store.selected;
-  if (!s) return;
-  openMenu(e, [
-    { label: t("session.branch", { branch: s.mounts[0]?.branch ?? "" }), disabled: true, action: () => {} },
-    { label: t("session.history"), action: () => (store.view = { kind: "audit", scope: { session: s.id } }) },
-    { label: t("sessionPicker.rename"), action: () => (store.renaming = s.id) },
-    !!s.resumable && { label: t("session.resume"), action: () => store.resume() },
-    !!s.raceId && { label: t("session.showRace"), action: () => store.showRace(s.raceId!) },
-  ]);
+  if (store.selected) openMenu(e, sessionMenu(store.selected, { where: "page", resume: true }));
 }
 </script>
 

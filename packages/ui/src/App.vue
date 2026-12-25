@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ChevronsUpDown, GitBranch, History, Link2, Play, ShieldCheck, SquareTerminal, Swords } from "@lucide/vue";
 import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 
@@ -11,7 +10,6 @@ import GettingStarted from "@/components/GettingStarted.vue";
 import PageShell from "@/components/PageShell.vue";
 import Onboarding from "@/components/Onboarding.vue";
 import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
-import RenameField from "@/components/RenameField.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
 import UsageView from "@/components/UsageView.vue";
 import RaceView from "@/components/RaceView.vue";
@@ -21,11 +19,11 @@ import AgentHistory from "@/components/AgentHistory.vue";
 import SessionLinks from "@/components/SessionLinks.vue";
 import SessionMessages from "@/components/SessionMessages.vue";
 import TaskView from "@/components/TaskView.vue";
-import StateBadge from "@/components/StateBadge.vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
+import SessionHeader from "@/components/SessionHeader.vue";
 import SessionPane from "@/components/SessionPane.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
@@ -36,11 +34,8 @@ import { isMobile, mobileDetail } from "@/lib/mobile";
 import { lightbox } from "@/lib/lightbox";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
-import { copyText } from "@/lib/contextmenu";
 import { columnWidth, panelFits, sidebarOpen } from "@/lib/layout";
-import { showSessions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
-import { linksOpen } from "@/lib/history";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
@@ -213,27 +208,7 @@ onBeforeUnmount(() => {
         <RaceView v-else-if="store.view.kind === 'race'" />
         <AuditView v-else-if="store.view.kind === 'audit'" />
         <main v-else class="flex h-full min-h-0 flex-col">
-          <header v-if="store.selected" class="window-bar flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
-            <RenameField v-if="store.renaming === store.selected.id" :key="store.selected.id" />
-            <span v-else data-no-drag class="min-w-0 truncate text-sm font-semibold" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
-            <!-- the list is the side panel: hidden, this brings it back -->
-            <Button v-if="!panelShown" size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('activityBar.changeSessionShort')" :aria-label="t('activityBar.changeSessionShort')" @click="showSessions"><ChevronsUpDown class="size-3.5" /></Button>
-            <span v-if="store.selected.createdBy && store.selected.createdBy !== store.me?.id" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(store.selected.createdBy) }) }}</span>
-            <!-- everything on the right gives way before it can overlap the title -->
-            <div class="ml-auto flex min-w-0 items-center justify-end gap-2 overflow-hidden">
-              <StateBadge :state="store.selected.state" class="shrink-0" />
-              <span class="flex min-w-0 items-center gap-1 font-mono" :title="store.selected.cwd">
-                <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ store.selected.mounts[0]?.branch }}</span>
-                <span v-if="store.selected.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</span>
-              </span>
-              <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="t('app.confinedTitle', { writable: store.meta.confinement.writable?.join(', ') ?? '', denyRead: store.meta.confinement.denyRead?.join(', ') ?? '' })"><ShieldCheck class="size-3.5" />{{ t("app.confined") }}</span>
-              <Button v-if="store.selected.raceId" size="sm" variant="outline" class="h-6 shrink-0 px-2" :title="t('app.raceTitle')" @click="store.showRace(store.selected.raceId)"><Swords class="size-3.5" /> {{ t("app.race") }}</Button>
-              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.linksTitle')" :aria-pressed="linksOpen" @click="linksOpen = !linksOpen"><Link2 class="size-3.5" /> {{ t("app.links") }}<span v-if="store.linksOf(store.selected.id).length" class="tabular-nums">· {{ store.linksOf(store.selected.id).length }}</span></Button>
-              <Button size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('app.historyTitle')" @click="store.view = { kind: 'audit', scope: { session: store.selected.id } }"><History class="size-3.5" /> {{ t("app.history") }}</Button>
-              <Button v-if="store.selected.continueCommand" size="sm" variant="ghost" class="h-6 shrink-0 px-2" :title="t('sessionPicker.continueOutsideTitle')" @click="copyText(store.selected.continueCommand, t('sessionPicker.commandCopied'))"><SquareTerminal class="size-3.5" /> {{ t("sessionPicker.continueOutside", { agent: store.agents.find((a) => a.id === store.selected!.agent)?.label ?? store.selected.agent }) }}</Button>
-              <Button v-if="store.selected.resumable" size="sm" variant="outline" class="h-6 shrink-0" @click="store.resume()"><Play class="size-3.5" /> {{ t("app.resume") }}</Button>
-            </div>
-          </header>
+          <SessionHeader v-if="store.selected" />
           <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />

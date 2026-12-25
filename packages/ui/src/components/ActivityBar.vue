@@ -7,8 +7,6 @@ import { activityItems } from "@/extensions/host";
 import { activate, activityHidden, hideItem, hiddenItems, isActive, moveItem, showItem, visibleItems } from "@/lib/activity";
 import { menu, openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
-import { hiddenPreviewEntries } from "@/lib/preview";
-import { isShown, openView, previewView, sessionViews } from "@/lib/sessionviews";
 import { panelFits, sidebarOpen } from "@/lib/layout";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -29,9 +27,8 @@ const items = computed(() =>
   }),
 );
 
-// the session at the top of the bar: the panel with the list of sessions and the files, then the views of the selected one
+// the session at the top of the bar: the panel with the list of sessions and the files (its views are in the session header)
 const current = computed(() => store.selected);
-const onSession = computed(() => store.view.kind === "session");
 const onEscape = (e: KeyboardEvent) => {
   if (e.key !== "Escape" || e.defaultPrevented) return; // a menu or a field on top closes first
   tip.value = null;
@@ -40,11 +37,6 @@ const onEscape = (e: KeyboardEvent) => {
 onMounted(() => addEventListener("keydown", onEscape));
 onBeforeUnmount(() => removeEventListener("keydown", onEscape));
 
-// Transcript, then the files of that session, then its other views (Review, Aperçu…).
-const viewsBefore = computed(() => sessionViews.value.filter((v) => v.panel === "transcript"));
-// Transcript, Review, then the tools that have something to show for this session (or that its agent asked for); the others wait in a menu.
-const viewsAfter = computed(() => sessionViews.value.filter((v) => v.panel !== "transcript"));
-const toolMenu = (e: MouseEvent) => openMenu(e, hiddenPreviewEntries.value.map(previewView).map((v) => ({ label: v.label, icon: v.icon, action: () => openView(v) })));
 const restItems = computed(() => items.value.filter((i) => i.key !== "explorer"));
 
 const dragging = ref("");
@@ -83,37 +75,6 @@ function showTip(e: Event) {
       </button>
     </div>
     <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
-      <template v-if="current">
-        <button
-          v-for="v in viewsBefore"
-          :key="v.key"
-          type="button"
-          :data-tip="v.label"
-          :aria-label="v.label"
-          :aria-pressed="onSession && isShown(v)"
-          :class="cn('relative grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground transition-colors hover:text-foreground', onSession && isShown(v) && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary')"
-          @click="openView(v)"
-        >
-          <component :is="v.icon" class="size-5" />
-          <span v-if="v.panel === 'transcript' && current.state === 'waiting-approval'" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-400" />
-        </button>
-      </template>
-      <template v-if="current">
-        <button
-          v-for="v in viewsAfter"
-          :key="v.key"
-          type="button"
-          :data-tip="v.label"
-          :aria-label="v.label"
-          :aria-pressed="onSession && isShown(v)"
-          :class="cn('relative grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground transition-colors hover:text-foreground', onSession && isShown(v) && 'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded before:bg-primary')"
-          @click="openView(v)"
-        >
-          <component :is="v.icon" class="size-5" />
-          <span v-if="v.panel === 'transcript' && current.state === 'waiting-approval'" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-400" />
-        </button>
-      </template>
-      <button v-if="current && hiddenPreviewEntries.length" type="button" class="grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground hover:text-foreground" :data-tip="t('activityBar.tools')" :aria-label="t('activityBar.tools')" aria-haspopup="menu" @click="toolMenu"><Ellipsis class="size-5" /></button>
       <hr class="my-1 w-8 shrink-0 border-border" />
       <button
         v-for="i in restItems"

@@ -211,8 +211,6 @@ export const shellEn: typeof shellFr = {
     tasks: "Tasks",
   },
   activityBar: {
-    tools: "Tools",
-    changeSessionShort: "Change session",
     sessionsAndFiles: "Workspace and sessions",
     label: "Activity bar",
     workspace: "Workspace",
@@ -300,9 +298,13 @@ export const shellEn: typeof shellFr = {
     cand: { host: "local address", srflx: "public address (STUN)", prflx: "discovered public address", relay: "TURN relay" },
     tipDown: "The connection is down, retrying.",
   },
+  sessionHeader: {
+    switchTitle: "{title}: go to another session (double-click to rename)",
+    allSessions: "All sessions ({count})",
+    reviewTitle: "Show the Review beside the Transcript, or hide it",
+  },
   app: {
     renameLabel: "Session name",
-    renameTitle: "{title} (double-click to rename)",
     by: "by {name}",
     confinedTitle: "Confined agent. Write: {writable}.\nRead denied: {denyRead}.\nThe network stays open.",
     confined: "confined",

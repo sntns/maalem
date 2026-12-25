@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { fileIcon } from "@/lib/fileicon";
 import { buildTree, dirsWithChanges, flatten } from "@/lib/filetree";
-import type { DiffFile } from "@/lib/diff";
+import { type DiffFile, STATUS_LETTER, statusColour } from "@/lib/diff";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -64,11 +64,8 @@ function click(r: (typeof rows.value)[number]) {
   else if (store.selectedId) editor.openSessionFile(store.selectedId, r.node.path);
 }
 const statusOf = (path: string) => byPath.value.get(path)?.status;
-const colour = (path: string) => {
-  const st = statusOf(path);
-  return st === "added" ? "text-emerald-300" : st === "deleted" ? "text-red-300 line-through" : st ? "text-amber-300" : "";
-};
-const letter = (path: string) => ({ added: "A", deleted: "D", renamed: "R", modified: "M" })[statusOf(path) ?? "modified"];
+const colour = (path: string) => statusColour(statusOf(path));
+const letter = (path: string) => STATUS_LETTER[statusOf(path) ?? "modified"];
 </script>
 
 <template>

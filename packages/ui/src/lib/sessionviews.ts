@@ -1,7 +1,7 @@
 import { Eye, GitCompareArrows, Globe, Images, MessagesSquare, Monitor, Send, Server, Smartphone, SquareTerminal, type LucideIcon } from "@lucide/vue";
 import { computed } from "vue";
 import * as L from "@/lib/editorlayout";
-import { mobileDetail } from "@/lib/mobile";
+import { isMobile, mobileDetail } from "@/lib/mobile";
 import { previewEntries, previewSub } from "@/lib/preview";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -16,20 +16,24 @@ export const sessionViews = computed<SessionView[]>(() => [
   ...previewEntries.value.map(previewView),
 ]);
 
-/** Which view is on screen (null when another page or a file is). */
+/** Which view is on screen: the pane's when it shows one, else the Transcript (null when another page or a file is). */
 export function shownPanel(): L.Panel | null {
   const store = useMaalem();
-  const editor = useEditor();
-  const g = L.findGroup(editor.state, editor.state.focused);
-  const t = g?.tabs.find((x) => x.id === g.active);
-  return store.view.kind === "session" && t?.kind === "panel" ? t.panel : null;
+  if (store.view.kind !== "session") return null;
+  const t = useEditor().shownTab;
+  if (!t) return "transcript";
+  return t.kind === "panel" ? t.panel : null;
 }
-export const isShown = (v: SessionView) => shownPanel() === v.panel && (v.panel !== "preview" || previewSub.value === v.sub);
+export function isShown(v: SessionView): boolean {
+  // beside an open pane the Transcript is still on screen, except on a phone (one thing at a time) or behind a maximized pane
+  if (v.panel === "transcript") return useMaalem().view.kind === "session" && (isMobile.value ? !useEditor().shownTab : !useEditor().view.maximized);
+  return shownPanel() === v.panel && (v.panel !== "preview" || previewSub.value === v.sub);
+}
 
 export function openView(v: SessionView) {
   const store = useMaalem();
   if (!store.selectedId) return;
-  useEditor().openPanel(v.panel); // also brings the session view to the front
   if (v.sub) previewSub.value = v.sub;
+  useEditor().openPanel(v.panel); // also brings the session page to the front
   mobileDetail.value = true;
 }

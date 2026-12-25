@@ -86,13 +86,8 @@ export const reviewFr = {
   editor: {
     close: "Fermer",
     closeOthers: "Fermer les autres",
-    splitRight: "Fractionner à droite",
-    splitBottom: "Fractionner vers le bas",
-    splitLeft: "Fractionner à gauche",
-    splitTop: "Fractionner vers le haut",
     noTab: "Aucun onglet. Ouvrez un fichier dans la barre latérale.",
-    closeGroup: "Fermer ce groupe",
-    allShown: "Aucune autre vue à afficher",
+    closePane: "Fermer le panneau",
   },
   contextMenu: {
     filter: "Filtrer",

@@ -26,7 +26,8 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
-import EditorNode from "@/components/EditorNode.vue";
+import SessionPane from "@/components/SessionPane.vue";
+import SessionPanel from "@/components/SessionPanel.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
@@ -36,7 +37,7 @@ import { lightbox } from "@/lib/lightbox";
 import { activityItems } from "@/extensions/host";
 import { activate, visibleItems } from "@/lib/activity";
 import { copyText } from "@/lib/contextmenu";
-import { panelFits, sidebarOpen } from "@/lib/layout";
+import { columnWidth, panelFits, sidebarOpen } from "@/lib/layout";
 import { showSessions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { linksOpen } from "@/lib/history";
@@ -59,7 +60,7 @@ watch(
   () => store.notificationOpened,
   (n) => {
     if (!n) return;
-    editor.openPanel("transcript"); // where the question and its answers are
+    editor.showTranscript(); // where the question and its answers are
     store.openAttention(n.session);
   },
 );
@@ -85,6 +86,28 @@ function syncPanel() {
 }
 watch(panelShown, syncPanel);
 watch(side, (p) => p && void nextTick(syncPanel)); // drawn again (a phone's width and back, another daemon): it starts from its first size
+// the pane at the right of the Transcript: its width is the person's (only what they drag is remembered), shut when it has nothing to show
+const paneWidth = columnWidth("pane", 560);
+const paneDragging = ref(false);
+const pane = ref<{ collapse: () => void; expand: () => void; resize: (size: number) => void; isCollapsed: boolean }>();
+const paneShown = computed(() => !!store.selected && editor.view.open);
+function syncPane() {
+  try {
+    if (!paneShown.value) pane.value?.collapse();
+    else if (pane.value?.isCollapsed !== false) pane.value?.resize(paneWidth.value); // back at the width the person gave it
+  } catch {
+    /* nothing to do */
+  }
+}
+watch(paneShown, syncPane);
+watch(pane, (p) => p && void nextTick(syncPane));
+// a narrower window squeezes the pane; a wider one gives it back the width the person chose
+// (after the splitter has laid itself out for the new width, which it does on its own resize observer)
+let regainTimer: ReturnType<typeof setTimeout> | undefined;
+const regainPaneWidth = () => {
+  clearTimeout(regainTimer);
+  regainTimer = setTimeout(() => paneShown.value && pane.value?.resize(paneWidth.value), 150);
+};
 const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.find((i) => i.key === (store.view as { key: string }).key && i.view) : undefined));
 const onKey = (e: KeyboardEvent) => {
   // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
@@ -120,8 +143,12 @@ watch(
 onMounted(() => {
   store.init();
   addEventListener("keydown", onKey);
+  addEventListener("resize", regainPaneWidth);
 });
-onBeforeUnmount(() => removeEventListener("keydown", onKey));
+onBeforeUnmount(() => {
+  removeEventListener("keydown", onKey);
+  removeEventListener("resize", regainPaneWidth);
+});
 </script>
 
 <template>
@@ -210,7 +237,11 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />
-          <div class="min-h-0 flex-1"><EditorNode :node="editor.state.root" /></div>
+          <ResizablePanelGroup direction="horizontal" class="min-h-0 flex-1">
+            <ResizablePanel id="transcript" :order="1" :min-size="25" class="flex min-w-0 flex-col"><SessionPanel panel="transcript" /></ResizablePanel>
+            <ResizableHandle id="pane-handle" :with-handle="paneShown" :disabled="!paneShown" :class="paneShown ? 'hover:bg-primary/60' : 'invisible w-0'" @dragging="(on: boolean) => (paneDragging = on)" />
+            <ResizablePanel id="pane" ref="pane" :order="2" size-unit="px" collapsible :collapsed-size="0" :default-size="paneShown ? paneWidth : 0" :min-size="320" :max-size="1600" class="flex min-w-0 flex-col" @resize="(px: number) => paneDragging && px && (paneWidth = Math.round(px))" @collapse="paneShown && editor.closePane()"><SessionPane /></ResizablePanel>
+          </ResizablePanelGroup>
         </main>
       </ResizablePanel>
     </ResizablePanelGroup>

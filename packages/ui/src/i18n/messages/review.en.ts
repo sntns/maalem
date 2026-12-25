@@ -88,13 +88,8 @@ export const reviewEn: typeof reviewFr = {
   editor: {
     close: "Close",
     closeOthers: "Close others",
-    splitRight: "Split right",
-    splitBottom: "Split down",
-    splitLeft: "Split left",
-    splitTop: "Split up",
     noTab: "No tab. Open a file from the sidebar.",
-    closeGroup: "Close this group",
-    allShown: "No other view to show",
+    closePane: "Close the pane",
   },
   contextMenu: {
     filter: "Filter",

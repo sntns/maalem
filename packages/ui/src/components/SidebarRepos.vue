@@ -9,7 +9,6 @@ import { openDirs, openRepos, sessionDirs } from "@/lib/explorerstate";
 import { fileIcon } from "@/lib/fileicon";
 import { buildTree, flatten, type Row } from "@/lib/filetree";
 import { cn } from "@/lib/utils";
-import * as L from "@/lib/editorlayout";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
@@ -94,8 +93,7 @@ function sessionMenu(e: MouseEvent, row: Row) {
   ]);
 }
 const isCurrentSession = (path: string) => {
-  const g = L.findGroup(editor.state, editor.state.focused);
-  const t = g?.tabs.find((x) => x.id === g.active);
+  const t = editor.shownTab;
   return store.view.kind === "session" && t?.kind === "file" && t.scope === "session" && t.owner === store.selectedId && t.path === path;
 };
 const searchRef = ref<InstanceType<typeof ExplorerSearch> | null>(null);
@@ -192,10 +190,9 @@ function repoMenu(e: MouseEvent, id: string) {
   ]);
 }
 const changes = (id: string) => Object.keys(store.repoFiles[id]?.changed ?? {}).length;
-// the file shown in the focused group
+// the file shown in the pane
 const isCurrent = (id: string, path: string) => {
-  const g = L.findGroup(editor.state, editor.state.focused);
-  const t = g?.tabs.find((x) => x.id === g.active);
+  const t = editor.shownTab;
   return store.view.kind === "session" && t?.kind === "file" && t.scope === "repo" && t.owner === id && t.path === path;
 };
 defineExpose({ repoMenu }); // for the title that stands for a lone repository

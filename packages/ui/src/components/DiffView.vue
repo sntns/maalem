@@ -13,12 +13,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type DiffFile, type DiffLine, diffTotals, parseDiff } from "@/lib/diff";
+import { type DiffFile, type DiffLine, diffTotals, parseDiff, STATUS_LETTER, statusColour } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
 import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import AgentIcon from "./AgentIcon.vue";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 const { t } = useI18n();
@@ -30,6 +31,9 @@ const files = computed(() => {
   return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
 });
 const totals = computed(() => diffTotals(files.value));
+// beside the Transcript the pane is narrow: a list of the files instead of the tree, which comes back when the pane takes the whole width
+const editor = useEditor();
+const wide = computed(() => editor.view.maximized);
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
@@ -138,7 +142,7 @@ const contentOf = (path: string) => {
 <template>
   <div class="flex h-full min-h-0">
   <SideColumn name="review">
-  <template v-if="files.length && !isMobile" #side><ReviewTree :files="files" @goto="goto" /></template>
+  <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" @goto="goto" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
     <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
@@ -156,6 +160,15 @@ const contentOf = (path: string) => {
         </div>
         <span v-else class="ml-auto text-xs">{{ t("diffView.reviewerSession") }}</span>
       </div>
+      <ul v-if="!wide && !isMobile" class="mb-2 border-y py-1 font-mono text-xs" :aria-label="t('reviewTree.changed')">
+        <li v-for="f in files" :key="f.path">
+          <button type="button" class="flex w-full items-center gap-2 px-4 py-0.5 text-left hover:bg-accent/50" :title="f.path" @click="goto(f.path)">
+            <span :class="cn('w-3 shrink-0 font-semibold', statusColour(f.status))">{{ STATUS_LETTER[f.status] }}</span>
+            <span class="min-w-0 truncate">{{ f.path }}</span>
+            <span class="ml-auto shrink-0 tabular-nums"><span class="text-emerald-400">+{{ f.adds }}</span> <span class="text-red-400">−{{ f.dels }}</span></span>
+          </button>
+        </li>
+      </ul>
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>

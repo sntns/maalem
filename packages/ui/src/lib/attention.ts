@@ -63,3 +63,39 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
     return t("attention.done");
   },
 };
+
+/** The colour a session is drawn with (rail pastilles, palette): what it is doing, or what it waits on. */
+export type SessionTone = "waiting" | "error" | "working" | "done" | "idle";
+
+/** A session's tone; `item` is its entry in `attentionItems`, if it has one. */
+export function sessionTone(s: SessionSummary, item?: AttentionItem): SessionTone {
+  if (item?.kind === "approval" || item?.kind === "handoff" || s.state === "waiting-approval" || s.pendingApprovals > 0) return "waiting";
+  if (item?.kind === "error" || s.state === "failed") return "error";
+  if (s.state === "working" || s.state === "starting") return "working";
+  if (item?.kind === "done") return "done";
+  return "idle";
+}
+
+export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[] };
+
+/** Lower case, without accents: "Échap" matches "echap". */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/**
+ * The session palette: what waits on the person first (in the inbox's order), then the sessions at work,
+ * then the others in the order given. Closed sessions are left out; `query` filters titles. Empty sections are dropped.
+ */
+export function paletteSections(sessions: SessionSummary[], items: AttentionItem[], query = ""): PaletteSection[] {
+  const q = fold(query.trim());
+  const listed = sessions.filter((s) => s.state !== "closed" && fold(s.title).includes(q));
+  const byId = new Map(listed.map((s) => [s.id, s]));
+  const attention = items.map((i) => byId.get(i.sessionId)).filter((s): s is SessionSummary => !!s);
+  const rest = listed.filter((s) => !attention.includes(s));
+  const running = rest.filter((s) => s.state === "working" || s.state === "starting");
+  const sections: PaletteSection[] = [
+    { key: "attention", sessions: attention },
+    { key: "running", sessions: running },
+    { key: "others", sessions: rest.filter((s) => !running.includes(s)) },
+  ];
+  return sections.filter((x) => x.sessions.length);
+}

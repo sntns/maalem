@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activate, closeGroup, closeOthers, closeTab, defaultState, findGroup, groupOfTab, groups, moveTab, openTab, restore, splitTab, type Node, type Split } from "./editorlayout";
+import { activate, activatePaneTab, closeGroup, closeOthers, closePane, closePaneTab, closeTab, defaultPane, defaultState, findGroup, groupOfTab, groups, moveTab, openInPane, openTab, paneView, restore, restorePane, REVIEW, setMaximized, splitTab, toggleReview, TRANSCRIPT, type Node, type PaneState, type Split } from "./editorlayout";
 
 const file = (path: string) => ({ kind: "file", scope: "repo", owner: "r1", path }) as const;
 const shape = (n: Node): string => (n.type === "group" ? `[${n.tabs.map((t) => t.id.replace(/^panel:|^file:repo:r1:/, "")).join(",")}]` : `${n.dir === "row" ? "H" : "V"}(${n.children.map(shape).join(" ")})`);
@@ -127,5 +127,129 @@ describe("saved layouts from before the Code view was removed", () => {
     const r = restore(JSON.parse(JSON.stringify(s)));
     expect(shape(r.root)).toBe("[transcript,review,preview]");
     expect(groups(r.root)[0]!.active).toBe("panel:transcript");
+  });
+});
+
+describe("session pane", () => {
+  const review = { kind: "panel", panel: "review" } as const;
+  const preview = { kind: "panel", panel: "preview" } as const;
+  const sfile = (owner: string, path: string) => ({ kind: "file", scope: "session", owner, path }) as const;
+  const ids = (p: PaneState) => p.tabs.map((t) => t.id);
+
+  it("starts closed and empty", () => {
+    expect(defaultPane()).toEqual({ tabs: [], active: null, open: false, maximized: false });
+  });
+
+  it("opening a tab shows the pane on it, once", () => {
+    const p = defaultPane();
+    openInPane(p, file("a.ts"));
+    openInPane(p, review);
+    openInPane(p, file("a.ts"));
+    expect(ids(p)).toEqual(["file:repo:r1:a.ts", REVIEW]);
+    expect(p).toMatchObject({ active: "file:repo:r1:a.ts", open: true });
+  });
+
+  it("Review toggles the pane, or comes to the front", () => {
+    const p = defaultPane();
+    toggleReview(p);
+    expect(p).toMatchObject({ open: true, active: REVIEW });
+    openInPane(p, file("a.ts"));
+    toggleReview(p);
+    expect(p).toMatchObject({ open: true, active: REVIEW });
+    toggleReview(p);
+    expect(p.open).toBe(false);
+    expect(ids(p)).toEqual([REVIEW, "file:repo:r1:a.ts"]); // kept for next time
+  });
+
+  it("closing a tab activates a neighbour; the last one closes the pane", () => {
+    const p = defaultPane();
+    openInPane(p, review);
+    openInPane(p, file("a.ts"));
+    setMaximized(p, true);
+    closePaneTab(p, "file:repo:r1:a.ts", null);
+    expect(p).toMatchObject({ active: REVIEW, open: true, maximized: true });
+    closePaneTab(p, REVIEW, null);
+    expect(p).toEqual({ tabs: [], active: null, open: false, maximized: false });
+  });
+
+  it("only an open pane takes the whole width, and closing it ends that", () => {
+    const p = defaultPane();
+    setMaximized(p, true);
+    expect(p.maximized).toBe(false);
+    openInPane(p, review);
+    setMaximized(p, true);
+    expect(p.maximized).toBe(true);
+    closePane(p);
+    expect(p).toMatchObject({ open: false, maximized: false });
+  });
+
+  it("shows another session's files only under that session", () => {
+    const p = defaultPane();
+    openInPane(p, review);
+    openInPane(p, file("repo.ts"));
+    openInPane(p, sfile("s1", "mine.ts"));
+    expect(paneView(p, "s1")).toEqual({ tabs: p.tabs, active: "file:session:s1:mine.ts", open: true, maximized: false });
+    const other = paneView(p, "s2");
+    expect(other.tabs.map((t) => t.id)).toEqual([REVIEW, "file:repo:r1:repo.ts"]);
+    expect(other.active).toBe(REVIEW);
+  });
+
+  it("is never open nor maximized with nothing this session can see", () => {
+    const p = defaultPane();
+    openInPane(p, sfile("s1", "a.ts"));
+    setMaximized(p, true);
+    expect(paneView(p, "s2")).toEqual({ tabs: [], active: null, open: false, maximized: false });
+    expect(paneView(p, "s1")).toMatchObject({ open: true, maximized: true });
+  });
+
+  it("closing picks a visible neighbour, and the last visible tab closes the pane", () => {
+    const p = defaultPane();
+    openInPane(p, review);
+    openInPane(p, sfile("s1", "a.ts"));
+    openInPane(p, file("b.ts"));
+    openInPane(p, file("c.ts"));
+    activatePaneTab(p, "file:repo:r1:b.ts");
+    closePaneTab(p, "file:repo:r1:b.ts", "s2");
+    expect(p.active).toBe("file:repo:r1:c.ts");
+    closePaneTab(p, "file:repo:r1:c.ts", "s2");
+    expect(p.active).toBe(REVIEW); // not the other session's file
+    closePaneTab(p, REVIEW, "s2");
+    expect(p).toMatchObject({ open: false, maximized: false });
+    expect(ids(p)).toEqual(["file:session:s1:a.ts"]); // still there for its own session
+  });
+
+  it("restores a stored pane, dropping what no longer means anything, never maximized", () => {
+    const stored = { tabs: [{ kind: "panel", panel: "review" }, { kind: "panel", panel: "transcript" }, { kind: "panel", panel: "code" }, { kind: "file", scope: "repo", owner: "r1", path: "a.ts", id: "forged" }, { kind: "file", scope: "repo", owner: "r1", path: "a.ts" }, null], active: "file:repo:r1:a.ts", open: true, maximized: true };
+    const p = restorePane(JSON.parse(JSON.stringify(stored)));
+    expect(p).toEqual({ tabs: [{ id: REVIEW, kind: "panel", panel: "review" }, { id: "file:repo:r1:a.ts", kind: "file", scope: "repo", owner: "r1", path: "a.ts" }], active: "file:repo:r1:a.ts", open: true, maximized: false });
+    expect(restorePane({ tabs: [], active: "x", open: true })).toEqual(defaultPane());
+  });
+
+  it("migrates a split layout: the pane opens on what was beside the transcript, even unfocused", () => {
+    const s = defaultState();
+    splitTab(s, s.focused, "right", "panel:preview"); // what the agent's preview tool did
+    openTab(s, file("a.ts"), groups(s.root)[1]!.id);
+    activate(s, groups(s.root)[1]!.id, "panel:preview");
+    activate(s, groups(s.root)[0]!.id, TRANSCRIPT); // focus back on the conversation
+    const p = restorePane(JSON.parse(JSON.stringify(s)));
+    expect(ids(p)).toEqual([REVIEW, "panel:preview", "file:repo:r1:a.ts"]);
+    expect(p).toMatchObject({ active: "panel:preview", open: true, maximized: false });
+  });
+
+  it("migrates one group: open on what was shown instead of the transcript, closed otherwise", () => {
+    const s = defaultState();
+    openTab(s, file("a.ts"));
+    expect(restorePane(JSON.parse(JSON.stringify(s)))).toMatchObject({ active: "file:repo:r1:a.ts", open: true });
+    activate(s, s.focused, TRANSCRIPT);
+    expect(restorePane(JSON.parse(JSON.stringify(s)))).toMatchObject({ active: REVIEW, open: false });
+  });
+
+  it("migrates what is readable when some stored tabs are not", () => {
+    const raw = { root: { type: "group", id: "g", tabs: [null, 7, { kind: "panel", panel: "transcript", id: "forged" }, { kind: "panel", panel: "review" }, { kind: "file", scope: "x", owner: "r", path: "p" }], active: "panel:review" }, focused: "g" };
+    expect(restorePane(raw)).toEqual({ tabs: [{ id: REVIEW, kind: "panel", panel: "review" }], active: REVIEW, open: true, maximized: false });
+  });
+
+  it("gives an empty pane for shapes it does not know", () => {
+    for (const raw of [null, 3, "x", {}, { root: { type: "split" } }, { tabs: "no" }]) expect(restorePane(raw)).toEqual(defaultPane());
   });
 });

@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
-import { attentionItems } from "./attention";
+import { attentionItems, paletteSections, sessionTone } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -37,5 +37,35 @@ describe("attentionItems", () => {
   });
   test("decided handoffs and closed sessions do not count", () => {
     expect(attentionItems({ ...base, sessions: [sess({ id: "a" }), sess({ id: "c", state: "closed", pendingApprovals: 1 })], handoffs: [ho({ from: "a", status: "approved" })] })).toEqual([]);
+  });
+});
+
+describe("sessionTone", () => {
+  const item = (kind: "approval" | "error" | "handoff" | "done") => ({ sessionId: "a", kind, title: "a", count: 1, since: 0 });
+  test("what it waits on wins over what it does", () => {
+    expect(sessionTone(sess({ id: "a", state: "waiting-approval" }))).toBe("waiting");
+    expect(sessionTone(sess({ id: "a", state: "working", pendingApprovals: 1 }))).toBe("waiting");
+    expect(sessionTone(sess({ id: "a", state: "working" }), item("handoff"))).toBe("waiting");
+    expect(sessionTone(sess({ id: "a", state: "failed" }))).toBe("error");
+  });
+  test("working, done but not seen, or nothing to say", () => {
+    expect(sessionTone(sess({ id: "a", state: "working" }))).toBe("working");
+    expect(sessionTone(sess({ id: "a", state: "starting" }))).toBe("working");
+    expect(sessionTone(sess({ id: "a" }), item("done"))).toBe("done");
+    for (const state of ["idle", "suspended", "closed"] as const) expect(sessionTone(sess({ id: "a", state }))).toBe("idle");
+  });
+});
+
+describe("paletteSections", () => {
+  const sessions = [sess({ id: "new", title: "Échap ferme la Review" }), sess({ id: "run", state: "working", title: "Relais" }), sess({ id: "ap", title: "QEMU" }), sess({ id: "err", state: "failed", title: "Toasts" }), sess({ id: "gone", state: "closed", title: "Vieille" })];
+  const items = attentionItems({ ...base, sessions: [{ ...sessions[2]!, pendingApprovals: 1 }, sessions[3]!] });
+  const shape = (q?: string) => paletteSections(sessions, items, q).map((x) => [x.key, x.sessions.map((s) => s.id)]);
+  test("waiting on the person first, in the inbox's order, then at work, then the rest; closed left out", () => {
+    expect(shape()).toEqual([["attention", ["ap", "err"]], ["running", ["run"]], ["others", ["new"]]]);
+  });
+  test("the query filters titles, without case or accents, and empty sections go", () => {
+    expect(shape("  echap ")).toEqual([["others", ["new"]]]);
+    expect(shape("qe")).toEqual([["attention", ["ap"]]]);
+    expect(shape("nothing")).toEqual([]);
   });
 });

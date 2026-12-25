@@ -89,3 +89,8 @@ export function fileDiffOf(parts: { mount: string; diff: string }[], path: strin
   const chunk = part?.diff.split(/^(?=diff --git )/m).find((c) => parseDiff(c)[0]?.path === rel);
   return chunk ?? "";
 }
+
+/** Lines added and removed over a set of files (the header's "Review +N −M"). */
+export function diffTotals(files: Pick<DiffFile, "adds" | "dels">[]): { adds: number; dels: number } {
+  return { adds: files.reduce((n, f) => n + f.adds, 0), dels: files.reduce((n, f) => n + f.dels, 0) };
+}

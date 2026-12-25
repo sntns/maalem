@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
+import { type DiffFile, type DiffLine, diffTotals, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
 import { isMobile } from "@/lib/mobile";
@@ -29,7 +29,7 @@ const files = computed(() => {
   const parts = state.value ?? [];
   return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
 });
-const totals = computed(() => ({ adds: files.value.reduce((n, f) => n + f.adds, 0), dels: files.value.reduce((n, f) => n + f.dels, 0) }));
+const totals = computed(() => diffTotals(files.value));
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.

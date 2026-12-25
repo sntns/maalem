@@ -174,3 +174,124 @@ export function restore(raw: unknown): EditorState {
   }
   return defaultState();
 }
+
+/*
+ * The session pane (layout "A2"): the Transcript is the centre of the session page, and everything else
+ * (Review, the Aperçu, files) opens in one pane at its right, as that pane's tabs. No splits.
+ * Mutating functions, like the tree above, so the store can keep one reactive object.
+ */
+
+/** What the pane can show: every panel but the Transcript, which is the page itself. */
+export type PanePanel = Exclude<Panel, "transcript">;
+export type PaneSpec = { kind: "panel"; panel: PanePanel } | Extract<TabSpec, { kind: "file" }>;
+export type PaneState = {
+  tabs: Tab[];
+  active: string | null;
+  /** The pane is on screen. Closing it keeps its tabs, so it opens again as it was. */
+  open: boolean;
+  /** The pane takes the whole width (the Transcript and the side panel give way). Only while open. */
+  maximized: boolean;
+};
+
+export const REVIEW = tabKey({ kind: "panel", panel: "review" });
+
+export const defaultPane = (): PaneState => ({ tabs: [], active: null, open: false, maximized: false });
+
+/** Open a tab in the pane (or bring it to the front where it is) and show the pane. */
+export function openInPane(p: PaneState, spec: PaneSpec): Tab {
+  const tab = toTab(spec);
+  if (!p.tabs.some((t) => t.id === tab.id)) p.tabs.push(tab);
+  p.active = tab.id;
+  p.open = true;
+  return tab;
+}
+
+export function activatePaneTab(p: PaneState, tabId: string) {
+  if (p.tabs.some((t) => t.id === tabId)) p.active = tabId;
+}
+
+/** Hide the pane; its tabs stay for next time. */
+export function closePane(p: PaneState) {
+  p.open = false;
+  p.maximized = false;
+}
+
+/** Whether a tab is drawn under this session: files of another session's worktree are kept but not shown. */
+const visibleTo = (sessionId: string | null) => (t: Tab) => t.kind !== "file" || t.scope !== "session" || t.owner === sessionId;
+
+/** Close a tab; a visible neighbour takes its place, and the pane closes with the last tab this session can see. */
+export function closePaneTab(p: PaneState, tabId: string, sessionId: string | null) {
+  const shown = p.tabs.filter(visibleTo(sessionId));
+  const i = shown.findIndex((t) => t.id === tabId);
+  p.tabs = p.tabs.filter((t) => t.id !== tabId);
+  if (i < 0) return;
+  shown.splice(i, 1);
+  if (p.active === tabId) p.active = (shown[i] ?? shown[i - 1])?.id ?? null;
+  if (!shown.length) closePane(p);
+}
+
+/** The header's Review button: shows the Review, or hides the pane when the Review is what it shows. */
+export function toggleReview(p: PaneState) {
+  if (p.open && p.active === REVIEW) closePane(p);
+  else openInPane(p, { kind: "panel", panel: "review" });
+}
+
+/** Only an open pane with something in it can take the whole width. */
+export function setMaximized(p: PaneState, on: boolean) {
+  p.maximized = on && p.open && p.active !== null;
+}
+
+/**
+ * What to draw for the selected session: its tabs (see `visibleTo`), the active one, and whether the pane is
+ * open or maximized, which it never is with nothing to show.
+ */
+export function paneView(p: PaneState, sessionId: string | null): PaneState {
+  const tabs = p.tabs.filter(visibleTo(sessionId));
+  const active = tabs.some((t) => t.id === p.active) ? p.active : (tabs[0]?.id ?? null);
+  const open = p.open && active !== null;
+  return { tabs, active, open, maximized: open && p.maximized };
+}
+
+const PANE_PANELS: readonly string[] = ["review", "preview"] satisfies PanePanel[];
+/** A stored tab rebuilt from its parts (its id included), or null when it no longer means anything. */
+function paneTab(raw: unknown): Tab | null {
+  const t = raw as Record<string, unknown> | null;
+  if (!t || typeof t !== "object") return null;
+  if (t.kind === "panel" && typeof t.panel === "string" && PANE_PANELS.includes(t.panel)) return toTab({ kind: "panel", panel: t.panel as PanePanel });
+  if (t.kind === "file" && (t.scope === "repo" || t.scope === "session") && typeof t.owner === "string" && typeof t.path === "string") return toTab({ kind: "file", scope: t.scope, owner: t.owner, path: t.path });
+  return null;
+}
+function dedupe(tabs: Tab[]): Tab[] {
+  const seen = new Set<string>();
+  return tabs.filter((t) => !seen.has(t.id) && seen.add(t.id));
+}
+
+/**
+ * Read a stored pane. Layouts saved before the pane (groups and splits) become one pane: their tabs in order,
+ * without the Transcript; it opens on what was shown beside the Transcript (the Aperçu the agent opened, a file),
+ * or on what was shown instead of it. It never comes back maximized. Unknown shapes give an empty pane.
+ */
+export function restorePane(raw: unknown): PaneState {
+  try {
+    const r = raw as Record<string, unknown> | null;
+    if (r && Array.isArray(r.tabs)) {
+      const tabs = dedupe(r.tabs.map(paneTab).filter((t): t is Tab => t !== null));
+      const active = tabs.some((t) => t.id === r.active) ? (r.active as string) : (tabs[0]?.id ?? null);
+      return { tabs, active, open: r.open === true && active !== null, maximized: false };
+    }
+    if (r && r.root && typeof r.root === "object") {
+      const all = groups(r.root as Node).filter((g) => Array.isArray(g.tabs));
+      const tabs = dedupe(all.flatMap((g) => g.tabs.map(paneTab).filter((t): t is Tab => t !== null)));
+      const shown = (g: Group) => tabs.find((t) => t.id === g.active)?.id ?? null;
+      const isTranscript = (t: unknown) => !!t && typeof t === "object" && (t as Tab).kind === "panel" && (t as { panel?: unknown }).panel === "transcript";
+      const home = all.find((g) => g.tabs.some(isTranscript));
+      const beside = all.filter((g) => g !== home).map(shown).find((id) => id !== null);
+      const instead = home ? shown(home) : null;
+      const active = beside ?? instead ?? null;
+      return { tabs, active: active ?? tabs[0]?.id ?? null, open: active !== null, maximized: false };
+    }
+  } catch {
+    /* fall through */
+  }
+  return defaultPane();
+}

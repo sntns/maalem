@@ -17,4 +17,14 @@ describe("side panel", () => {
   test("gives way to a maximized pane without forgetting it was docked", () => {
     expect(m.panelShown({ sidebarOpen: true, view: "session", maximized: true })).toBe(false);
   });
+  test("a maximized pane only takes it away on the session page, which is where the pane is", () => {
+    expect(m.panelShown({ sidebarOpen: true, view: "task", maximized: true })).toBe(true);
+    expect(m.panelShown({ sidebarOpen: true, view: "external", maximized: true })).toBe(true);
+  });
+  test("Escape restores a maximized pane, unless it is for a field or something on top", () => {
+    expect(m.escapeRestoresPane({ maximized: true, inField: false, overlay: false })).toBe(true);
+    expect(m.escapeRestoresPane({ maximized: false, inField: false, overlay: false })).toBe(false);
+    expect(m.escapeRestoresPane({ maximized: true, inField: true, overlay: false })).toBe(false);
+    expect(m.escapeRestoresPane({ maximized: true, inField: false, overlay: true })).toBe(false);
+  });
 });

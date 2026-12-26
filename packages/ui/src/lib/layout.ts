@@ -26,5 +26,10 @@ export const sidebarOpen = remembered("maalem.sidebar.open", true);
 /** The side panel (sessions and their files, tasks) goes with a session, here or outside, or a task: the other pages take the whole width. */
 export const panelFits = (view: string) => view === "session" || view === "task" || view === "external";
 export const sessionsOpen = remembered("maalem.sessions.open", true);
-/** Whether the side panel is on screen: docked, on a page it goes with, and not given way to a maximized pane. Every reader asks this, never `sidebarOpen` alone. */
-export const panelShown = (o: { sidebarOpen: boolean; view: string; maximized: boolean }) => o.sidebarOpen && panelFits(o.view) && !o.maximized;
+/** Whether the side panel is on screen: docked, on a page it goes with, and not given way to a maximized pane (which only the session page has). Every reader asks this, never `sidebarOpen` alone. */
+export const panelShown = (o: { sidebarOpen: boolean; view: string; maximized: boolean }) => o.sidebarOpen && panelFits(o.view) && !(o.maximized && o.view === "session");
+/**
+ * Escape gives the Transcript back from a maximized pane, unless it is for something on top (a menu, a dialog, a picture shown
+ * large) or for the field being typed in. Read in the capture phase, before those close themselves.
+ */
+export const escapeRestoresPane = (o: { maximized: boolean; inField: boolean; overlay: boolean }) => o.maximized && !o.inField && !o.overlay;

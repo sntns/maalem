@@ -88,6 +88,8 @@ export const reviewFr = {
     closeOthers: "Fermer les autres",
     noTab: "Aucun onglet. Ouvrez un fichier dans la barre latérale.",
     closePane: "Fermer le panneau",
+    maximizePane: "Prendre toute la largeur",
+    restorePane: "Rendre sa place au Transcript (Échap)",
   },
   contextMenu: {
     filter: "Filtrer",

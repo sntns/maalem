@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Eye, GitCompareArrows, X } from "@lucide/vue";
+import { Eye, GitCompareArrows, Maximize2, Minimize2, X } from "@lucide/vue";
 import { allPreviewEntries, previewSub } from "@/lib/preview";
 import { previewView } from "@/lib/sessionviews";
 import { useI18n } from "vue-i18n";
@@ -63,6 +63,8 @@ function tabMenu(e: MouseEvent, t: Tab) {
         </button>
       </div>
       <div class="flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground">
+        <button v-if="editor.view.maximized" type="button" class="rounded bg-accent p-1 text-foreground" :title="tr('editor.restorePane')" :aria-label="tr('editor.restorePane')" @click="editor.setMaximized(false)"><Minimize2 class="size-3.5" /></button>
+        <button v-else type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.maximizePane')" :aria-label="tr('editor.maximizePane')" @click="editor.setMaximized(true)"><Maximize2 class="size-3.5" /></button>
         <button type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.closePane')" :aria-label="tr('editor.closePane')" @click="editor.closePane()"><X class="size-3.5" /></button>
       </div>
     </div>

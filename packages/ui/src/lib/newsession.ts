@@ -1,6 +1,6 @@
 import { reactive, ref } from "vue";
-import { activePanel } from "@/lib/activity";
-import { panelPart, sidebarOpen } from "@/lib/layout";
+import { activePanel, showSidePanel } from "@/lib/activity";
+import { panelPart } from "@/lib/layout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 
 /** The form for a new session, in the list of sessions; opened from several places. */
@@ -14,7 +14,7 @@ export function showSessions() {
   }
   activePanel.value = "explorer";
   panelPart.value = "sessions";
-  sidebarOpen.value = true;
+  showSidePanel();
 }
 export function askNewSession() {
   showSessions();

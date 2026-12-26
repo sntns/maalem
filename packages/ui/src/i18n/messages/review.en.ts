@@ -90,6 +90,8 @@ export const reviewEn: typeof reviewFr = {
     closeOthers: "Close others",
     noTab: "No tab. Open a file from the sidebar.",
     closePane: "Close the pane",
+    maximizePane: "Take the whole width",
+    restorePane: "Give the Transcript its place back (Esc)",
   },
   contextMenu: {
     filter: "Filter",

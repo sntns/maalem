@@ -9,7 +9,8 @@ import { copyText, openMenu } from "@/lib/contextmenu";
 import { sessionMenu } from "@/lib/sessionmenu";
 import { newSessionOpen as newSession } from "@/lib/newsession";
 import { repoFor } from "@/lib/history";
-import { keptOpen, sidebarOpen } from "@/lib/layout";
+import { keptOpen } from "@/lib/layout";
+import { sidePanelShown } from "@/lib/activity";
 import { isMobile } from "@/lib/mobile";
 import { ago } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
@@ -48,11 +49,11 @@ function keptMenu(e: MouseEvent, s: Outside) {
   ]);
 }
 // the list stays on screen: read again from time to time, when it comes back in view, and when a session was made (it may be one of them)
-const refresh = () => !document.hidden && (isMobile.value || sidebarOpen.value) && store.connected && store.loadRecent();
+const refresh = () => !document.hidden && (isMobile.value || sidePanelShown()) && store.connected && store.loadRecent();
 let timer: ReturnType<typeof setInterval>;
 onMounted(() => { store.loadRecent(); timer = setInterval(refresh, 20_000); });
 onBeforeUnmount(() => clearInterval(timer));
-watch([sidebarOpen, () => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
+watch([sidePanelShown, () => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
 // one opens the form to write: the cursor is in it, and Escape leaves it
 const form = ref<HTMLElement>();
 watch(form, (el) => el?.querySelector("textarea")?.focus());

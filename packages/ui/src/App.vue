@@ -33,8 +33,8 @@ import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { lightbox } from "@/lib/lightbox";
 import { activityItems } from "@/extensions/host";
-import { activate, visibleItems } from "@/lib/activity";
-import { columnWidth, panelFits, sidebarOpen } from "@/lib/layout";
+import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
+import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
 import { watchPreviewEntries } from "@/lib/preview";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
@@ -69,7 +69,7 @@ watch(
   { immediate: true },
 );
 const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
-const panelShown = computed(() => sidebarOpen.value && panelFits(store.view.kind));
+const panelShown = computed(() => sidePanelShown()); // a maximized pane folds it without forgetting it was docked
 function syncPanel() {
   // already in that state when the panel itself was dragged shut or open
   try {
@@ -83,7 +83,17 @@ watch(panelShown, syncPanel);
 watch(side, (p) => p && void nextTick(syncPanel)); // drawn again (a phone's width and back, another daemon): it starts from its first size
 // the pane at the right of the Transcript: its width is the person's (only what they drag is remembered), shut when it has nothing to show
 const paneWidth = columnWidth("pane", 560);
-const paneDragging = ref(false);
+// only a width the person settles on is remembered: the one at the end of a drag, unless that drag folded the Transcript (maximized)
+let lastPanePx = 0;
+// the splitter also folds and sizes panels on its own (before the page is measured): only a drag of the handle is the person's
+const handleDragging = ref(false);
+function paneDrag(on: boolean) {
+  const ended = handleDragging.value && !on;
+  handleDragging.value = on;
+  if (ended && lastPanePx && !editor.view.maximized) paneWidth.value = Math.round(lastPanePx);
+}
+// a drag always ends with the pointer going up, even when the splitter does not say so (or the handle was redrawn meanwhile)
+const dragOver = () => setTimeout(() => paneDrag(false));
 const pane = ref<{ collapse: () => void; expand: () => void; resize: (size: number) => void; isCollapsed: boolean }>();
 const paneShown = computed(() => !!store.selected && editor.view.open);
 function syncPane() {
@@ -96,12 +106,46 @@ function syncPane() {
 }
 watch(paneShown, syncPane);
 watch(pane, (p) => p && void nextTick(syncPane));
+// the person's width, or less when the window leaves the Transcript less than its minimum (a quarter of the row)
+const TRANSCRIPT_MIN = 0.25;
+function paneRoom() {
+  const row = document.getElementById("pane")?.parentElement?.getBoundingClientRect().width ?? 0;
+  return row ? Math.max(320, Math.min(paneWidth.value, Math.floor(row * (1 - TRANSCRIPT_MIN)) - 2)) : paneWidth.value;
+}
+// maximized, the pane takes the Transcript's place (and the side panel's, see panelShown); dragging the Transcript shut does the same
+const transcript = ref<{ collapse: () => void; expand: () => void }>();
+function syncMaximized() {
+  try {
+    if (editor.view.maximized) transcript.value?.collapse();
+    else {
+      // the pane first: a Transcript folded by a drag has no size to go back to, the room the pane gives back is it
+      pane.value?.resize(paneRoom());
+      transcript.value?.expand();
+    }
+  } catch {
+    /* nothing to do */
+  }
+}
+watch(() => editor.view.maximized, syncMaximized);
+watch(transcript, (p) => p && void nextTick(syncMaximized));
+// Escape gives the Transcript back, unless it is for a field or for something on top (an open menu stops it before it gets here)
+function onEscape(e: KeyboardEvent) {
+  if (e.key !== "Escape") return;
+  const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']");
+  const overlay = !!lightbox.value || !!document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']");
+  if (escapeRestoresPane({ maximized: editor.view.maximized, inField, overlay })) editor.setMaximized(false);
+}
 // a narrower window squeezes the pane; a wider one gives it back the width the person chose
 // (after the splitter has laid itself out for the new width, which it does on its own resize observer)
 let regainTimer: ReturnType<typeof setTimeout> | undefined;
 const regainPaneWidth = () => {
   clearTimeout(regainTimer);
-  regainTimer = setTimeout(() => paneShown.value && pane.value?.resize(paneWidth.value), 150);
+  regainTimer = setTimeout(() => {
+    if (!paneShown.value) return;
+    if (editor.view.maximized) return;
+    pane.value?.resize(paneRoom());
+    transcript.value?.expand(); // a narrow window may have folded it
+  }, 150);
 };
 const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.find((i) => i.key === (store.view as { key: string }).key && i.view) : undefined));
 const onKey = (e: KeyboardEvent) => {
@@ -121,7 +165,9 @@ const onKey = (e: KeyboardEvent) => {
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    if (panelFits(store.view.kind)) sidebarOpen.value = !sidebarOpen.value; // the other pages have no side panel
+    if (!panelFits(store.view.kind)) return; // the other pages have no side panel
+    if (editor.view.maximized) showSidePanel(); // it was only folded for the pane
+    else sidebarOpen.value = !sidebarOpen.value;
   }
 };
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
@@ -139,10 +185,14 @@ onMounted(() => {
   store.init();
   addEventListener("keydown", onKey);
   addEventListener("resize", regainPaneWidth);
+  document.addEventListener("keydown", onEscape, true);
+  addEventListener("pointerup", dragOver);
 });
 onBeforeUnmount(() => {
   removeEventListener("keydown", onKey);
   removeEventListener("resize", regainPaneWidth);
+  document.removeEventListener("keydown", onEscape, true);
+  removeEventListener("pointerup", dragOver);
 });
 </script>
 
@@ -213,9 +263,9 @@ onBeforeUnmount(() => {
           <SessionLinks />
           <SessionMessages />
           <ResizablePanelGroup direction="horizontal" class="min-h-0 flex-1">
-            <ResizablePanel id="transcript" :order="1" :min-size="25" class="flex min-w-0 flex-col"><SessionPanel panel="transcript" /></ResizablePanel>
-            <ResizableHandle id="pane-handle" :with-handle="paneShown" :disabled="!paneShown" :class="paneShown ? 'hover:bg-primary/60' : 'invisible w-0'" @dragging="(on: boolean) => (paneDragging = on)" />
-            <ResizablePanel id="pane" ref="pane" :order="2" size-unit="px" collapsible :collapsed-size="0" :default-size="paneShown ? paneWidth : 0" :min-size="320" :max-size="1600" class="flex min-w-0 flex-col" @resize="(px: number) => paneDragging && px && (paneWidth = Math.round(px))" @collapse="paneShown && editor.closePane()"><SessionPane /></ResizablePanel>
+            <ResizablePanel id="transcript" ref="transcript" :order="1" :min-size="TRANSCRIPT_MIN * 100" collapsible :collapsed-size="0" class="flex min-w-0 flex-col" @collapse="!editor.view.maximized && (handleDragging ? editor.setMaximized(true) : regainPaneWidth())" @expand="handleDragging && editor.view.maximized && editor.setMaximized(false)"><SessionPanel panel="transcript" /></ResizablePanel>
+            <ResizableHandle id="pane-handle" :with-handle="paneShown && !editor.view.maximized" :disabled="!paneShown || editor.view.maximized" :class="paneShown && !editor.view.maximized ? 'hover:bg-primary/60' : 'invisible w-0'" @dragging="paneDrag" />
+            <ResizablePanel id="pane" ref="pane" :order="2" size-unit="px" collapsible :collapsed-size="0" :default-size="paneShown ? paneWidth : 0" :min-size="320" :max-size="100000" class="flex min-w-0 flex-col" @resize="(px: number) => (lastPanePx = px)" @collapse="paneShown && editor.closePane()"><SessionPane /></ResizablePanel>
           </ResizablePanelGroup>
         </main>
       </ResizablePanel>

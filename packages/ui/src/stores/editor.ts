@@ -91,6 +91,7 @@ export const useEditor = defineStore("editor", () => {
     close: (t: string) => L.closePaneTab(state.value, t, maalem.selectedId),
     closeOthers: (t: string) => L.closeOtherPaneTabs(state.value, t, maalem.selectedId),
     closePane: () => L.closePane(state.value),
+    setMaximized: (on: boolean) => L.setMaximized(state.value, on),
     toggleReview: () => {
       front();
       L.toggleReview(state.value);

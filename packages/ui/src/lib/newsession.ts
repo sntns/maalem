@@ -1,7 +1,8 @@
 import { reactive, ref } from "vue";
 import { activePanel, showSidePanel } from "@/lib/activity";
-import { panelPart } from "@/lib/layout";
+import { panelFits, panelPart } from "@/lib/layout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
+import { useMaalem } from "@/stores/maalem";
 
 /** The form for a new session, in the list of sessions; opened from several places. */
 export const newSessionOpen = ref(false);
@@ -12,6 +13,9 @@ export function showSessions() {
     activePanel.value = "sessions";
     return;
   }
+  // from a page the side panel does not go with (settings, usage…), back to the session page, as `activate` does
+  const store = useMaalem();
+  if (!panelFits(store.view.kind)) store.view = { kind: "session" };
   activePanel.value = "explorer";
   panelPart.value = "sessions";
   showSidePanel();

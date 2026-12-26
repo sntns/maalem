@@ -36,6 +36,8 @@ import { activityItems } from "@/extensions/host";
 import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
 import { watchPreviewEntries } from "@/lib/preview";
+import { askNewSession } from "@/lib/newsession";
+import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
@@ -161,6 +163,12 @@ const onKey = (e: KeyboardEvent) => {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
     e.preventDefault();
     store.showSettings();
+    return;
+  }
+  // ⌘/Ctrl + N: a new session; only in the desktop app, a browser keeps it for a new window
+  if (inDesktopApp && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "n") {
+    e.preventDefault();
+    askNewSession();
     return;
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {

@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Settings, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Plus, Settings, type LucideIcon } from "@lucide/vue";
 import AccountMenu from "./AccountMenu.vue";
 import StateBadge from "./StateBadge.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { activityItems } from "@/extensions/host";
+import { ATTENTION_LABEL, TONE_CLASS, railSessions, sessionTone } from "@/lib/attention";
 import { activate, activityHidden, hideItem, hiddenItems, isActive, moveItem, showItem, sidePanelShown, visibleItems } from "@/lib/activity";
 import { menu, openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
+import { askNewSession } from "@/lib/newsession";
+import { sessionMenu } from "@/lib/sessionmenu";
+import { inDesktopApp, modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
@@ -15,8 +19,7 @@ import { useI18n } from "vue-i18n";
 const store = useMaalem();
 const { t } = useI18n();
 const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks };
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
-const mod = isMac ? "⌘" : "Ctrl+";
+const mod = modKey;
 
 const items = computed(() =>
   visibleItems.value.map((i, n) => {
@@ -35,6 +38,19 @@ const onEscape = (e: KeyboardEvent) => {
 };
 onMounted(() => addEventListener("keydown", onEscape));
 onBeforeUnmount(() => removeEventListener("keydown", onEscape));
+
+// the side panel hidden, its sessions stay one click away: a pastille each, coloured by what it does or waits on
+const rail = computed(() =>
+  sidePanelShown()
+    ? []
+    : railSessions(store.wsSessions, store.selectedId ?? "").map((s) => {
+        const item = store.attention.find((a) => a.sessionId === s.id);
+        const tone = sessionTone(s, item);
+        const said = item ? ATTENTION_LABEL[item.kind] : t(`stateBadge.${s.state}`);
+        return { id: s.id, title: s.title, initial: [...s.title.trim()][0]?.toUpperCase() ?? "?", tone, label: `${s.title} · ${said}`, current: s.id === store.selectedId && store.view.kind === "session", session: s };
+      }),
+);
+const newTip = computed(() => (inDesktopApp ? `${t("sessionPicker.newSession")} (${mod}N)` : t("sessionPicker.newSession")));
 
 const restItems = computed(() => items.value.filter((i) => i.key !== "explorer"));
 
@@ -74,6 +90,25 @@ function showTip(e: Event) {
       </button>
     </div>
     <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
+      <template v-if="!sidePanelShown() && store.workspace">
+        <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground [@media(max-height:820px)]:size-8" :data-tip="newTip" :aria-label="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-5" /></button>
+        <ul class="flex shrink-0 flex-col items-center gap-1" :aria-label="t('activityBar.sessionRail')">
+          <li v-for="p in rail" :key="p.id">
+            <button
+              type="button"
+              :data-tip="p.label"
+              :aria-label="p.label"
+              :aria-current="p.current ? 'page' : undefined"
+              :class="cn('relative grid size-8 place-items-center rounded-md bg-accent/60 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground', p.current && 'bg-accent text-foreground ring-2 ring-primary/70')"
+              @click="store.select(p.id)"
+              @contextmenu="openMenu($event, sessionMenu(p.session, { where: 'list' }))"
+            >
+              {{ p.initial }}
+              <span :class="cn('absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-card', TONE_CLASS[p.tone].dot, p.tone === 'waiting' && 'animate-pulse motion-reduce:animate-none')" />
+            </button>
+          </li>
+        </ul>
+      </template>
       <hr class="my-1 w-8 shrink-0 border-border" />
       <button
         v-for="i in restItems"

@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import ToolRow from "./ToolRow.vue";
 import { agentRuns, fmtDuration } from "@/lib/agentmap";
 import { choiceName, fmtTokens, optionOf } from "@/lib/sessionmeta";
+import { TONE_CLASS, stateTone } from "@/lib/attention";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -61,7 +62,7 @@ onBeforeUnmount(() => {
       <p class="mb-2 mt-0.5 text-xs text-muted-foreground">{{ t("agentMap.count", { count: runs.length + 1 }) }}<template v-if="active"> · {{ t("agentMap.running", { count: active }) }}</template></p>
 
       <div class="rounded-lg border px-3 py-2">
-        <div class="flex items-center gap-2 text-[0.8125rem]"><span :class="cn('size-1.5 rounded-full', store.selected?.state === 'working' ? 'animate-pulse bg-amber-400' : 'bg-emerald-500')" /><span class="min-w-0 flex-1 truncate font-medium">{{ store.selected?.title ?? t("agentMap.session") }}</span></div>
+        <div class="flex items-center gap-2 text-[0.8125rem]"><span :class="cn('size-1.5 rounded-full', TONE_CLASS[stateTone(store.selected?.state ?? 'idle')].dot, store.selected?.state === 'working' && 'animate-pulse')" /><span class="min-w-0 flex-1 truncate font-medium">{{ store.selected?.title ?? t("agentMap.session") }}</span></div>
         <p class="mt-0.5 pl-3.5 text-[0.6875rem] text-muted-foreground">{{ t("agentMap.main") }}<template v-if="mainInfo"> · {{ mainInfo }}</template></p>
       </div>
 

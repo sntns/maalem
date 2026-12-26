@@ -212,6 +212,7 @@ export const shellEn: typeof shellFr = {
   },
   activityBar: {
     sessionsAndFiles: "Workspace and sessions",
+    sessionRail: "Sessions of the workspace",
     label: "Activity bar",
     workspace: "Workspace",
     workspaceNamed: "Workspace: {name}",

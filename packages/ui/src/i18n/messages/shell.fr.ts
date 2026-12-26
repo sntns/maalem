@@ -210,6 +210,7 @@ export const shellFr = {
   },
   activityBar: {
     sessionsAndFiles: "Workspace et sessions",
+    sessionRail: "Sessions du workspace",
     label: "Barre d'activité",
     workspace: "Workspace",
     workspaceNamed: "Workspace : {name}",

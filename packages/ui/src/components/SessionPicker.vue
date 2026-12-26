@@ -8,6 +8,7 @@ import StateBadge from "./StateBadge.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { sessionMenu } from "@/lib/sessionmenu";
 import { newSessionOpen as newSession } from "@/lib/newsession";
+import { inDesktopApp, modKey } from "@/lib/titlebar";
 import { repoFor } from "@/lib/history";
 import { keptOpen } from "@/lib/layout";
 import { sidePanelShown } from "@/lib/activity";
@@ -89,7 +90,7 @@ function sessionMenuAt(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
     <div v-if="!bare || reviewerCount" class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <template v-if="!bare">{{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span></template>
       <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
-      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', newSession && 'bg-accent')" :aria-expanded="newSession" @click="newSession = !newSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
+      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', newSession && 'bg-accent')" :aria-expanded="newSession" :title="inDesktopApp ? `${t('sessionPicker.newSession')} (${modKey}N)` : undefined" @click="newSession = !newSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
     </div>
     <!-- the form takes the place of the list: two things to read at once were one too many -->
     <div v-if="newSession" ref="form" class="min-h-0 flex-1 overflow-y-auto">

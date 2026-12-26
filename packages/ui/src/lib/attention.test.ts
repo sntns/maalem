@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
-import { attentionItems, paletteSections, sessionTone } from "./attention";
+import { TONE_CLASS, attentionItems, paletteSections, railSessions, sessionTone, stateTone } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -53,6 +53,48 @@ describe("sessionTone", () => {
     expect(sessionTone(sess({ id: "a", state: "starting" }))).toBe("working");
     expect(sessionTone(sess({ id: "a" }), item("done"))).toBe("done");
     for (const state of ["idle", "suspended", "closed"] as const) expect(sessionTone(sess({ id: "a", state }))).toBe("idle");
+  });
+});
+
+describe("sessionTone and the attention item", () => {
+  const item = (kind: "approval" | "error" | "handoff" | "done") => ({ sessionId: "a", kind, title: "a", count: 1, since: 0 });
+  test("an unseen end of turn is green only once the agent has stopped", () => {
+    expect(sessionTone(sess({ id: "a", state: "idle" }), item("done"))).toBe("done");
+    expect(sessionTone(sess({ id: "a", state: "working" }), item("done"))).toBe("working");
+  });
+  test("an error item is red whatever the state says", () => {
+    expect(sessionTone(sess({ id: "a", state: "idle" }), item("error"))).toBe("error");
+  });
+});
+
+describe("TONE_CLASS", () => {
+  test("blue working, amber waiting, green done, red error, grey idle", () => {
+    expect(TONE_CLASS.working.dot).toContain("sky");
+    expect(TONE_CLASS.waiting.dot).toContain("amber");
+    expect(TONE_CLASS.done.dot).toContain("emerald");
+    expect(TONE_CLASS.error.dot).toContain("red");
+    expect(TONE_CLASS.idle.dot).toContain("muted");
+  });
+});
+
+describe("stateTone", () => {
+  test("the state alone gives the badge the colours of the rail", () => {
+    expect(stateTone("working")).toBe("working");
+    expect(stateTone("starting")).toBe("working");
+    expect(stateTone("waiting-approval")).toBe("waiting");
+    expect(stateTone("failed")).toBe("error");
+    for (const state of ["idle", "suspended", "closed"] as const) expect(stateTone(state)).toBe("idle");
+  });
+});
+
+describe("railSessions", () => {
+  test("one pastille per open session, reviewers left out, in the list's order", () => {
+    const sessions = [sess({ id: "b" }), sess({ id: "rev", reviewOf: "b" }), sess({ id: "gone", state: "closed" }), sess({ id: "a", state: "working" })];
+    expect(railSessions(sessions).map((s) => s.id)).toEqual(["b", "a"]);
+  });
+  test("the open session is kept even when it is closed, so the rail always shows where one is", () => {
+    const sessions = [sess({ id: "b" }), sess({ id: "gone", state: "closed" })];
+    expect(railSessions(sessions, "gone").map((s) => s.id)).toEqual(["b", "gone"]);
   });
 });
 

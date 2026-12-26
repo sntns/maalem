@@ -25,6 +25,7 @@ import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import SessionHeader from "@/components/SessionHeader.vue";
 import SessionPane from "@/components/SessionPane.vue";
+import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
 import StatusBar from "@/components/StatusBar.vue";
@@ -213,6 +214,7 @@ onBeforeUnmount(() => {
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
     </div>
     <ContextMenu />
+    <SessionPalette v-if="store.workspace" />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">…</div>
     <RelayDaemons v-else-if="store.auth === 'daemons'" />
     <LoginView v-else-if="store.auth === 'anonymous'" />

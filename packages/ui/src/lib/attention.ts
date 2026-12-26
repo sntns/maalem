@@ -100,7 +100,7 @@ export function railSessions(sessions: SessionSummary[], selectedId = ""): Sessi
 export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[] };
 
 /** Lower case, without accents: "Échap" matches "echap". */
-const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 /**
  * The session palette: what waits on the person first (in the inbox's order), then the sessions at work,

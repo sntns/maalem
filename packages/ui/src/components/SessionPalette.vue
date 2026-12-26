@@ -3,7 +3,7 @@ import { GitCompareArrows, Plus, Search } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { ATTENTION_LABEL, TONE_CLASS, fold, paletteSections, sessionTone, type SessionTone } from "@/lib/attention";
-import { fileIcon } from "@/lib/fileicon";
+import FileIcon from "@/components/FileIcon.vue";
 import { askNewSession } from "@/lib/newsession";
 import { paletteKey, previousSession, rankFiles } from "@/lib/palette";
 import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
@@ -28,7 +28,7 @@ const input = ref<HTMLInputElement>();
 const previous = ref<string>();
 watch(() => store.selectedId, (_, old) => old && (previous.value = old));
 
-interface Row { key: string; section: string; label: string; hint?: string; tone?: SessionTone; icon?: Component; iconClass?: string; shortcut?: string; keep?: boolean; run: () => void }
+interface Row { key: string; section: string; label: string; hint?: string; tone?: SessionTone; icon?: Component; file?: boolean; shortcut?: string; keep?: boolean; run: () => void }
 
 const toSession = () => store.view.kind !== "session" && (store.view = { kind: "session" });
 const rows = computed<Row[]>(() => {
@@ -36,8 +36,7 @@ const rows = computed<Row[]>(() => {
   if (mode.value === "files") {
     if (!id) return [];
     return rankFiles(store.files[id] ?? [], query.value).map((path) => {
-      const look = fileIcon(path.slice(path.lastIndexOf("/") + 1));
-      return { key: `f:${path}`, section: "files", label: path, icon: look.icon, iconClass: look.color, run: () => (toSession(), editor.openSessionFile(id, path)) };
+      return { key: `f:${path}`, section: "files", label: path, file: true, run: () => (toSession(), editor.openSessionFile(id, path)) };
     });
   }
   const items = store.attention;
@@ -178,7 +177,8 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               @click="run(r)"
             >
               <span v-if="r.tone" :class="cn('size-2 shrink-0 rounded-full', TONE_CLASS[r.tone].dot)" />
-              <component :is="r.icon" v-else-if="r.icon" :class="cn('size-4 shrink-0 text-muted-foreground', r.iconClass)" />
+              <FileIcon v-else-if="r.file" :name="r.label" />
+              <component :is="r.icon" v-else-if="r.icon" class="size-4 shrink-0 text-muted-foreground" />
               <span :class="cn('min-w-0 flex-1 truncate', r.section === 'files' && 'font-mono text-[0.8125rem]')">{{ r.label }}</span>
               <span v-if="r.hint" class="shrink-0 text-xs text-muted-foreground">{{ r.hint }}</span>
               <kbd v-if="r.shortcut" class="shrink-0 rounded border px-1.5 text-[0.6875rem] text-muted-foreground">{{ r.shortcut }}</kbd>

@@ -34,7 +34,6 @@ export const coreFr = {
     ask: "Demandez quelque chose à l’agent…",
     tabToAccept: "Tab ↹ pour accepter",
     takeSuggestion: "Utiliser la suggestion",
-    takeSuggestionTitle: "Utiliser cette suggestion (Tab)",
     queueLabel: "Messages en file d'attente",
     moveFirst: "Passer en premier",
     removeFromQueue: "Retirer de la file",

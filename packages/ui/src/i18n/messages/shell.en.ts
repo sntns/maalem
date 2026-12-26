@@ -233,8 +233,7 @@ export const shellEn: typeof shellFr = {
     settings: "Settings",
     settingsShortcut: "Settings ({mod},)",
     account: "Account",
-    connectedToDaemon: "Connected to the daemon",
-    offline: "Offline",
+    offline: "Connection to the daemon lost, reconnecting…",
   },
   extensionsList: {
     title: "Extensions",
@@ -322,6 +321,7 @@ export const shellEn: typeof shellFr = {
     reviewTitle: "Show the Review beside the Transcript, or hide it",
   },
   app: {
+    unreachable: "Cannot reach the server, retrying…",
     renameLabel: "Session name",
     by: "by {name}",
     confinedTitle: "Confined agent. Write: {writable}.\nRead denied: {denyRead}.\nThe network stays open.",

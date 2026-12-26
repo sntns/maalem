@@ -1,6 +1,6 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { describeRule } from "@/lib/protocolText";
-import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent } from "@maalem/protocol";
+import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
   | { kind: "user"; key: string; text: string; by?: string }
@@ -43,6 +43,8 @@ export type TranscriptItem =
       reason?: string;
     }
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
+  /** The files a turn changed, or what changed outside one (`outside`); `seq` is the log entry's, to ask for its diff. */
+  | { kind: "changes"; key: string; seq: number; parts: TurnPart[]; outside: boolean }
   | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
@@ -57,6 +59,7 @@ interface ToolContent {
 
 interface Update {
   sessionUpdate?: string;
+  messageId?: string;
   /** A text chunk for messages, a list of blocks for tool calls. */
   content?: { text?: string } | ToolContent[];
   toolCallId?: string;
@@ -116,6 +119,16 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
   const perms = new Map<string, Extract<TranscriptItem, { kind: "permission" }>>();
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
+  /** The person's last message that came through the agent, to add its other blocks to it. */
+  let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
+
+  /** What each restart of the agent writes again ("resumed", "Remote Control connected"): with nothing in between, once is enough. */
+  const restarts = new Map<TranscriptItem, "resumed" | "remote">();
+  const restart = (what: "resumed" | "remote", item: TranscriptItem) => {
+    for (let i = out.length - 1; i >= 0 && restarts.has(out[i]!); i--) if (restarts.get(out[i]!) === what) out.splice(i, 1);
+    restarts.set(item, what);
+    out.push(item);
+  };
 
   for (const ev of events) {
     const key = String(ev.seq);
@@ -132,10 +145,25 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         const chunk = Array.isArray(u.content) ? undefined : u.content?.text;
         if (u.sessionUpdate === "agent_message_chunk" && chunk && /Remote Control connected/.test(chunk)) {
           streaming = null;
-          out.push({ kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
+          restart("remote", { kind: "notice", key, title: t("transcriptLib.remoteControl"), url: chunk.match(/https?:\/\/\S+/)?.[0] });
           break;
         }
-        if (toolMetaOf(u).parentId && /^agent_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
+        if (toolMetaOf(u).parentId && /^(user|agent)_(message|thought)_chunk$/.test(u.sessionUpdate ?? "")) break;
+        // what the person wrote elsewhere (the Claude app, through Remote Control) comes back from the agent, not as a `user_prompt`
+        if (u.sessionUpdate === "user_message_chunk") {
+          streaming = null;
+          const text = chunk ?? t("transcriptLib.attachment");
+          const id = u.messageId;
+          // a picture travels apart from its words, sometimes under another id
+          if (relayed && ((id && relayed.id === id) || (chunk === undefined && relayed.seq === ev.seq - 1))) {
+            relayed.item.text += `\n${text}`;
+            relayed.seq = ev.seq;
+          } else {
+            relayed = { item: { kind: "user", key, text }, id, seq: ev.seq };
+            out.push(relayed.item);
+          }
+          break;
+        }
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";
           const reuse = streaming && streaming.kind === kind ? streaming : null;
@@ -212,6 +240,10 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         }
         break;
       }
+      case "turn_changes":
+        if (!d.outside) streaming = null;
+        out.push({ kind: "changes", key, seq: ev.seq, parts: (d.parts ?? []) as TurnPart[], outside: !!d.outside });
+        break;
       case "turn_end":
         streaming = null;
         // a normal end of turn is the absence of activity, not an event worth a line
@@ -239,7 +271,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         out.push({ kind: "note", key, text: t(d.action === "hide" ? "preview.noteHidden" : "preview.noteShown", { panel: String(d.panel).split(":").pop()!, url: typeof d.url === "string" ? d.url : "" }) });
         break;
       case "session_resumed":
-        out.push({ kind: "note", key, text: t("transcriptLib.resumed") });
+        restart("resumed", { kind: "note", key, text: t("transcriptLib.resumed") });
         break;
       case "imported": {
         const before = d as { entries?: SessionEvent[]; earlier?: number };

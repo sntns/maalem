@@ -2,19 +2,25 @@
 import { formatTag } from "@/i18n";
 import { useI18n } from "vue-i18n";
 import WorkingIndicator from "./WorkingIndicator.vue";
+import Loading from "./Loading.vue";
 import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
 import PermissionCard from "./PermissionCard.vue";
 import ToolGroup from "./ToolGroup.vue";
+import TurnChanges from "./TurnChanges.vue";
 import { cn } from "@/lib/utils";
 import { copyText, openMenu } from "@/lib/contextmenu";
+import { sessionFileOf, type FileLink } from "@/lib/filelink";
 import { ago } from "@/lib/sessionmeta";
 import { groupTools } from "@/lib/toolview";
 import { tailStart } from "@/lib/transcripttail";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
+import { toast } from "vue-sonner";
 
 const store = useMaalem();
+const editor = useEditor();
 const { t } = useI18n();
 const box = ref<HTMLElement>();
 const allBlocks = computed(() => groupTools(store.transcript));
@@ -32,6 +38,14 @@ async function showMore(all: boolean) {
   if (el) el.scrollTop = el.scrollHeight - before; // keep what the reader was looking at in place
 }
 const roots = computed(() => [store.selected?.cwd ?? "", ...(store.selected?.mounts.map((m) => m.worktree) ?? [])]);
+// a file the agent links to opens in a tab, at its line
+function openLinked(link: FileLink) {
+  const s = store.selected;
+  if (!s) return;
+  const path = sessionFileOf(link.path, s, store.files[s.id]);
+  if (path) editor.openSessionFile(s.id, path, link.line);
+  else toast.warning(t("transcriptView.notASessionFile", { path: link.path }));
+}
 // notices the reader closed, remembered per session
 const dismissed = ref(new Set<string>());
 const dkey = computed(() => `maalem.dismissed.${store.selectedId}`);
@@ -120,7 +134,8 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
 
 <template>
   <div ref="box" class="h-full overflow-y-auto px-4 py-3" @scroll.passive="onScroll">
-    <p v-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
+    <Loading v-if="store.loading && !store.transcript.length" :label="t('transcriptView.loading')" />
+    <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
     <div ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
@@ -135,7 +150,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <div class="rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
           </div>
           <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'reply')">
-            <Markdown :text="b.item.text" />
+            <Markdown :text="b.item.text" @file="openLinked" />
             <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[0.6875rem] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
           </div>
           <div v-else-if="b.item.kind === 'thought'" class="text-sm">
@@ -146,6 +161,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <div v-if="openThoughts[b.item.key]" class="mt-1.5 border-l-2 pl-3 italic text-muted-foreground whitespace-pre-wrap">{{ b.item.text }}</div>
           </div>
           <PermissionCard v-else-if="b.item.kind === 'permission'" :item="b.item" />
+          <TurnChanges v-else-if="b.item.kind === 'changes'" :item="b.item" />
           <ul v-else-if="b.item.kind === 'plan'" class="flex flex-col gap-1 rounded-lg border bg-card/40 p-3 text-sm">
             <li v-for="(e, i) in b.item.entries" :key="i" :class="cn('flex items-start gap-2', e.status === 'completed' && 'text-muted-foreground line-through')">
               <component :is="planIcon(e.status)" :class="cn('mt-0.5 size-4 shrink-0', e.status === 'completed' ? 'text-emerald-400' : e.status === 'in_progress' ? 'text-sky-400' : 'text-muted-foreground')" />

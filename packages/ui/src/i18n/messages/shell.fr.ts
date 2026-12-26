@@ -231,8 +231,7 @@ export const shellFr = {
     settings: "Paramètres",
     settingsShortcut: "Paramètres ({mod},)",
     account: "Compte",
-    connectedToDaemon: "Connecté au démon",
-    offline: "Hors ligne",
+    offline: "Connexion au daemon perdue, reconnexion en cours…",
   },
   extensionsList: {
     title: "Extensions",
@@ -320,6 +319,7 @@ export const shellFr = {
     reviewTitle: "Afficher la Review à droite du Transcript, ou la masquer",
   },
   app: {
+    unreachable: "Serveur injoignable, nouvel essai…",
     renameLabel: "Nom de la session",
     by: "par {name}",
     confinedTitle: "Agent confiné. Écriture : {writable}.\nLecture interdite : {denyRead}.\nLe réseau reste ouvert.",

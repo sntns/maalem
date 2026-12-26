@@ -5,6 +5,7 @@ import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, 
 import { computed, nextTick, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
+import ReviewScopeBar from "./ReviewScopeBar.vue";
 import ReviewTree from "./ReviewTree.vue";
 import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
@@ -24,7 +25,30 @@ import { useMaalem } from "@/stores/maalem";
 
 const { t } = useI18n();
 const store = useMaalem();
-const state = computed(() => (store.selectedId ? store.diffs[store.selectedId] : undefined));
+// "all" is the diff the daemon keeps pushing; a narrower scope is asked for, again whenever that one moves
+const whole = computed(() => (store.selectedId ? store.diffs[store.selectedId] : undefined));
+const turns = computed(() => (store.selectedId ? (store.events[store.selectedId] ?? []).filter((e) => e.kind === "turn_changes") : []));
+const scope = computed(() => store.reviewScope.scope);
+const seq = computed(() => (scope.value === "turn" ? store.reviewScope.seq ?? turns.value.at(-1)?.seq : undefined));
+type Narrow = Awaited<ReturnType<typeof store.reviewDiff>> & { key: string };
+const narrow = ref<Narrow | null>(null);
+const narrowKey = computed(() => `${store.selectedId}:${scope.value}:${seq.value ?? ""}`);
+let asked = 0;
+watch(
+  [narrowKey, whole],
+  async () => {
+    const id = store.selectedId;
+    if (!id || (scope.value === "turn" && !seq.value)) return void (narrow.value = null);
+    const key = narrowKey.value;
+    const mine = ++asked;
+    const got = await store.reviewDiff(id, scope.value, seq.value);
+    if (mine === asked) narrow.value = { ...got, key };
+  },
+  { immediate: true },
+);
+const answer = computed(() => (narrow.value?.key === narrowKey.value ? narrow.value : null));
+const commits = computed(() => answer.value?.commits ?? []);
+const state = computed(() => (scope.value === "all" ? whole.value : scope.value === "turn" && !seq.value ? [] : answer.value?.parts));
 // One diff per repository; with several repos, file paths are qualified `<repo>/<path>` (same as the daemon's file API).
 const files = computed(() => {
   const parts = state.value ?? [];
@@ -38,7 +62,8 @@ const wide = computed(() => editor.view.maximized);
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
 const tokens = shallowReactive<Record<string, (ThemedToken[] | null)[]>>({});
-const inFlight = new Set<string>();
+/** The file each was coloured from ("" = its diff alone): coloured again when it is read, or read again. */
+const colouredFrom = new Map<string, string>();
 
 function fingerprint(f: DiffFile): string {
   let h = 2166136261;
@@ -50,25 +75,9 @@ const keyOf = new WeakMap<DiffFile, string>();
 // A session can change a hundred files: only those that came near the screen are drawn and coloured. All of them at once are more
 // than a hundred thousand elements, and every resize of a panel then takes a quarter of a second.
 const near = reactive(new Set<string>());
-watch(() => store.selectedId, () => near.clear()); // before the colours below: another session starts from its own first files
+watch(() => `${store.selectedId}:${store.reviewScope.scope}:${store.reviewScope.seq}`, () => near.clear()); // before the colours below: another session starts from its own first files
 const heightOf = (f: DiffFile) => f.lines.length * 20 + 8;
 
-watch(
-  [files, () => near.size],
-  ([fs]) => {
-    for (const f of fs) {
-      if (!near.has(f.path)) continue;
-      const key = fingerprint(f);
-      keyOf.set(f, key);
-      if (key in tokens || inFlight.has(key)) continue;
-      inFlight.add(key);
-      highlightDiffFile(f)
-        .then((t) => (tokens[key] = t))
-        .finally(() => inFlight.delete(key));
-    }
-  },
-  { immediate: true },
-);
 
 // ---- review comments
 interface Anchor { path: string; side: "old" | "new"; line: number; lineText: string }
@@ -86,6 +95,8 @@ const sameAnchor = (a: Anchor | null, b: Anchor | null) => !!a && !!b && a.path 
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
 const anchored = computed(() => anchorComments(files.value, visible.value));
+// a comment on a line that another scope shows is not an orphan: only the whole session's diff can say a line is gone
+const orphans = computed(() => anchorComments((whole.value ?? []).flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: (whole.value?.length ?? 0) > 1 ? `${p.mount}/${f.path}` : f.path }))), visible.value).orphans);
 const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(path, i)) ?? [];
 // reviewer agents: another session reads this diff and proposes comments for a person to triage
 const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === store.selectedId));
@@ -131,12 +142,35 @@ function need(path: string) {
   needed.add(key(path));
   store.loadSessionFile(store.selectedId, path);
 }
-watch(state, () => { for (const f of files.value) if (needed.has(key(f.path))) store.loadSessionFile(store.selectedId!, f.path); });
+/** The diff each file was last read for: it is read again when its own changes, not at every step of the agent. */
+const readFor = new Map<string, string>();
 const contentOf = (path: string) => {
   if (!needed.has(key(path))) return undefined; // what was read for another view may be out of date: asked for again
   const c = store.selectedId ? store.sessionFile(store.selectedId, path) : null;
   return c ? (c.binary || c.truncated ? "" : c.content) : undefined; // "": too large to unfold
 };
+watch(
+  [files, () => files.value.map((f) => (near.has(f.path) ? contentOf(f.path) : undefined))],
+  ([fs, contents]) => {
+    const sid = store.selectedId;
+    fs.forEach((f, i) => {
+      if (!sid || !near.has(f.path)) return;
+      const id = fingerprint(f);
+      keyOf.set(f, id);
+      // a new or deleted file is whole in its diff
+      if (f.status !== "added" && f.status !== "deleted" && f.lines.length) need(f.path);
+      if (needed.has(key(f.path)) && readFor.get(key(f.path)) !== id) {
+        if (readFor.has(key(f.path))) store.loadSessionFile(sid, f.path);
+        readFor.set(key(f.path), id);
+      }
+      const from = contents[i] ?? "";
+      if (colouredFrom.get(id) === from) return;
+      colouredFrom.set(id, from);
+      void highlightDiffFile(f, from).then((x) => { if (colouredFrom.get(id) === from) tokens[id] = x; }).catch(() => {});
+    });
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -145,9 +179,11 @@ const contentOf = (path: string) => {
   <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" @goto="goto" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
     <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
+    <ReviewScopeBar :scope="scope" :seq="seq" :turns="turns" :commits="commits" />
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
-    <div v-else-if="!files.length" class="grid place-items-center p-10 text-sm text-muted-foreground">
-      {{ t("diffView.noChanges") }}
+    <p v-else-if="answer?.error && scope !== 'all'" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
+    <div v-else-if="!files.length && !store.sessionComments.length" class="grid place-items-center p-10 text-center text-sm text-muted-foreground">
+      {{ scope === "turn" && !turns.length ? t("reviewScope.noTurn") : scope === "pending" && commits.length ? t("reviewScope.noPending") : t("diffView.noChanges") }}
     </div>
     <div v-else class="flex flex-col">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-xs text-muted-foreground">
@@ -190,9 +226,9 @@ const contentOf = (path: string) => {
             <Button size="sm" :disabled="!canSend" @click="sendReview"><Send class="size-4" /> {{ t("diffView.sendReview") }}</Button>
           </div>
         </template>
-        <div v-if="anchored.orphans.length" class="flex flex-col gap-1.5 border-t pt-2">
+        <div v-if="orphans.length" class="flex flex-col gap-1.5 border-t pt-2">
           <p class="text-xs text-muted-foreground">{{ t("diffView.orphans") }}</p>
-          <div v-for="c in anchored.orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
+          <div v-for="c in orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
               <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
@@ -209,7 +245,7 @@ const contentOf = (path: string) => {
           </div>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${store.selectedId}:${f.path}`" default-open class="border-t">
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" default-open class="border-t">
         <CollapsibleTrigger class="group/file sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
           <span class="min-w-0 truncate">{{ f.path }}</span>

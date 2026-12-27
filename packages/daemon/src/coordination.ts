@@ -106,8 +106,9 @@ const TOOLS: McpTool[] = [
 ];
 
 /**
- * What crosses between the sessions of a task. Agents can only *propose* (messages, contract versions); a human approves
- * each one, and only then does it reach another session's inbox or the contract.
+ * What crosses between sessions (messages, and the contract of a task). Agents can only *propose*; a human approves each one
+ * before it reaches another session or the contract, except a message between two sessions a person linked, when the workspace
+ * allows direct delivery.
  */
 export class Coordinator implements McpHandler {
   readonly tools = [...TOOLS, REVIEW_TOOL];

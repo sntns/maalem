@@ -70,13 +70,13 @@ Both are thin adapters (`ForgeAdapter`, `extensions/forge/src/model.ts`) behind 
 }
 ```
 
-`bun run e2e:acp-agent` is a working example: it declares `packages/daemon/fixtures/scripted-agent.ts` (a minimal ACP agent with no model) and drives a full session through it. Built-in extensions load unless listed in `disable`. The loaded extensions and their agents are listed in the Team page.
+`bun run e2e:acp-agent` is a working example: it declares `packages/daemon/fixtures/scripted-agent.ts` (a minimal ACP agent with no model) and drives a full session through it. Built-in extensions load unless listed in `disable`. An extension that fails to load is reported in the daemon's log and to the page.
 
 ## Built-in extensions
 
 Create `extensions/<id>/` with a `package.json` (exports `./daemon`, and `./ui` if it has a UI half), add it to the
 daemon's dependencies and to `packages/daemon/src/builtin.ts` (and `packages/ui/src/extensions/builtin.ts` for the UI
-half). Run `bun install`. UI code may import the app's `@/components/ui/*` and `@/lib/utils`; Tailwind scans `extensions/`.
+half). Run `bun install`. A built-in UI half may import the app's own pieces (`@/components/ui/*`, `SelectMenu`, `Markdown`, `HighlightedLine`, `@/lib/utils`, `@/lib/diff`, `@/lib/highlight`, `@/i18n`), never its stores; an external extension gets only what `UiApi` gives. Tailwind scans `extensions/`.
 
 ## External extensions
 

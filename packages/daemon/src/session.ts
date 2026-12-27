@@ -5,32 +5,28 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { invalid, DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary, type PendingAsk, type TurnPart } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
+import { Approvals } from "./session-approvals.js";
+import { TurnChanges } from "./session-changes.js";
+import { errMsg, type Emit } from "./session-emit.js";
+import { AgentOptions } from "./session-options.js";
 import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
 import { stripEnv } from "./env.js";
 import { isAuthRequired, isOwnLogin, loginMethods, runLogin, type LoginMethod, type LoginRun } from "./agent-login.js";
-import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
 import { baseOf } from "./folder-changes.js";
 import { carryPending, refuseTooLarge } from "./carry.js";
 import { commitOf, createWorktree, removeWorktree } from "./git.js";
-import { changedBetween, dropTrees, keepTrees, takeSnapshot, type Snapshot } from "./snapshots.js";
+import { dropTrees } from "./snapshots.js";
 import { startPoints } from "./start-point.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
 
 export type { Mount };
-
-const MAX_ASK_TITLE = 300;
-
-interface PendingPermission {
-  resolve: (r: acp.RequestPermissionResponse) => void;
-  ask: PendingAsk;
-}
 
 /** A session to go on with that an agent kept outside Maalem. */
 export interface Adoption {
@@ -77,10 +73,6 @@ export interface SessionServices {
  * session outlives the daemon and the agent process: after a restart it comes back `suspended`,
  * and `resume()` restarts the agent and restores its context with `session/resume`.
  */
-/** A summary lists this many files per repository; the diff itself has them all. */
-const MAX_TURN_FILES = 300;
-const OUTSIDE_QUIET_MS = 15_000;
-
 export class Session {
   readonly id: string;
   readonly createdAt: number;
@@ -105,7 +97,6 @@ export class Session {
 
   private listeners = new Set<(e: SessionEvent) => void>();
   private stateListeners = new Set<() => void>();
-  private pending = new Map<string, PendingPermission>();
   /** The agent as it was launched (kept after `kill()` until its exit is reported) and the link to talk to it (gone at `kill()`). */
   private run?: LaunchedAgent;
   private link?: AgentLink;
@@ -120,6 +111,9 @@ export class Session {
   private resuming?: Promise<void>;
 
   private files: WorktreeFiles;
+  private approvals: Approvals;
+  private options: AgentOptions;
+  private changes: TurnChanges;
 
   /** The daemon is about to bring this session back (it does so one by one): a stop before its turn must not make it forget. */
   resumeDue = false;
@@ -139,11 +133,6 @@ export class Session {
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
     this.queued = foldPromptQueue(init.events);
-    try {
-      this.chosen = row.config ? (JSON.parse(row.config) as Record<string, string | boolean>) : {};
-    } catch {
-      this.chosen = {};
-    }
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
@@ -154,6 +143,25 @@ export class Session {
     }));
     this.cwd = row.cwd ?? row.worktree_dir;
     this.files = new WorktreeFiles(this.mounts, this.cwd);
+    const emit: Emit = (kind, data, patch) => this.emit(kind, data, patch);
+    this.approvals = new Approvals({
+      emit,
+      state: () => this.state,
+      setState: (s) => this.setState(s),
+      rules: () => this.services.rulesFor?.(this.workspaceId) ?? [],
+      roots: () => [this.cwd, ...this.mounts.map((m) => m.dir)],
+      isOwnTool: (params) => this.services.isOwnTool?.(params, this.services.agentFor(this.agentId)?.toolMeta?.(params.toolCall._meta).name) ?? false,
+      optionMode: (optionId) => this.services.agentFor(this.agentId)?.permissionOptionMode?.(optionId),
+    });
+    this.options = new AgentOptions({
+      emit,
+      agent: () => (this.link && this.acpSessionId ? { link: this.link, sessionId: this.acpSessionId } : undefined),
+      save: (chosen) => {
+        if (!this.deleted) this.store.sessions.updateSession(this.id, { config: JSON.stringify(chosen) });
+      },
+      defaultMode: () => this.services.defaultMode?.(this.workspaceId),
+    }, row.config);
+    this.changes = new TurnChanges({ id: this.id, mounts: this.mounts, emit, deleted: () => this.deleted });
     const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
     this.adoptedId = adopted?.externalId;
     this.readFrom(adopted?.reviewFrom);
@@ -382,9 +390,9 @@ export class Session {
       ...(this.continueCommand() ? { continueCommand: this.continueCommand()! } : {}),
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,
-      ...(this.pendingConfig.size ? { pendingConfig: Object.fromEntries(this.pendingConfig) } : {}),
-      pendingApprovals: this.pending.size,
-      ...(this.pending.size ? { ask: this.pending.values().next().value!.ask } : {}),
+      ...(this.options.pending.size ? { pendingConfig: Object.fromEntries(this.options.pending) } : {}),
+      pendingApprovals: this.approvals.size,
+      ...(this.approvals.first ? { ask: this.approvals.first } : {}),
       inboxPending: this.store.coordination.pendingInbox(this.id).length,
       lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
       resumable: isResumable(this.state, this.mounts.every((m) => existsSync(m.dir))),
@@ -430,7 +438,7 @@ export class Session {
         this.run = undefined;
         this.link = undefined;
         this.emit("agent_exit", { code, signal });
-        this.dropPending("agent exited");
+        this.approvals.drop("agent exited");
         if (!this.expectedExit && this.state !== "closed" && this.state !== "suspended") this.setState("failed");
       },
     });
@@ -462,11 +470,12 @@ export class Session {
         const { name, parentId } = provider.toolMeta?.((params.update as { _meta?: unknown })._meta) ?? {};
         this.emit("update", { ...params.update, ...(name ? { toolName: name } : {}), ...(parentId ? { parentToolCallId: parentId } : {}) });
         this.adoptAgentTitle(params.update);
-        this.watchOutsideTurns(params.update);
-        this.rememberAgentMode(params.update);
+        // during a turn started here, its end says what changed; while the agent session opens, its updates are history
+        if (!turnRunning(this.state, this.turnClaimed) && this.state !== "starting" && !this.options.restoring) this.changes.watchOutside(params.update);
+        this.options.rememberAgentMode(params.update);
       },
       quota: (pools) => this.services.onQuota?.(pools),
-      permission: (params) => this.askPermission(params),
+      permission: (params) => this.approvals.ask(params),
       readTextFile: async (params) => {
         const p = this.files.scoped(params.path);
         let content = await readFile(p, "utf8");
@@ -490,11 +499,11 @@ export class Session {
   /** Attach to the agent-side session: restore it if we know it, otherwise create it. */
   private async openAgentSession(): Promise<void> {
     // while this runs, what the agent reports are its defaults: they must not replace what was chosen
-    this.restoring = true;
+    this.options.restoring = true;
     try {
       await this.attachAgentSession();
     } finally {
-      this.restoring = false;
+      this.options.restoring = false;
     }
   }
 
@@ -528,8 +537,8 @@ export class Session {
         } else {
           throw new Error("agent cannot resume sessions");
         }
-        await this.applyMode(modes);
-        await this.restoreOptions(configOptions);
+        await this.options.applyMode(modes);
+        await this.options.restore(configOptions);
         // first in line: it goes out as soon as the agent is idle (at once after a daemon restart)
         if (lost && !this.queued.some((q) => q.text === BACKGROUND_LOST_NOTICE)) this.emit("prompt_queued", { id: randomUUID(), text: BACKGROUND_LOST_NOTICE, front: true });
         return;
@@ -544,40 +553,8 @@ export class Session {
     this.stillOpen();
     this.acpSessionId = created.sessionId;
     this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null }, { acp_session_id: created.sessionId });
-    await this.applyMode(created.modes);
-    await this.restoreOptions((created as { configOptions?: unknown }).configOptions);
-  }
-
-  /** Puts back what was chosen for this session where the agent starts with something else. The model goes first. */
-  private async restoreOptions(reported: unknown): Promise<void> {
-    const current = new Map((Array.isArray(reported) ? (reported as { id: string; currentValue?: unknown }[]) : []).map((o) => [o.id, o.currentValue]));
-    const order = (id: string) => (id === "model" ? 0 : id === "mode" ? 2 : 1);
-    for (const [id, value] of Object.entries(this.chosen).sort(([a], [b]) => order(a) - order(b))) {
-      // an option the agent no longer lists is left alone; `mode` is set again even when already right, to tell the page
-      if (!current.has(id) || (current.get(id) === value && id !== "mode")) continue;
-      await this.applyConfig(id, value).catch((err) => this.emit("error", { message: `could not restore "${id}": ${errMsg(err)}` }));
-    }
-  }
-
-  /** What was chosen for this session, by config id: saved with it, so a resumed agent gets it back. */
-  private chosen: Record<string, string | boolean> = {};
-  private restoring = false;
-
-  private remember(configId: string, value: string | boolean): void {
-    if (this.chosen[configId] === value) return;
-    this.chosen[configId] = value;
-    if (!this.deleted) this.store.sessions.updateSession(this.id, { config: JSON.stringify(this.chosen) });
-  }
-
-  /** The agent changes its mode on its own too (a plan approved, "allow all edits"): that choice is kept as well. */
-  private rememberAgentMode(update: unknown): void {
-    if (this.restoring) return;
-    const u = update as { sessionUpdate?: string; currentModeId?: unknown; configOptions?: unknown };
-    const mode =
-      u.sessionUpdate === "current_mode_update" ? u.currentModeId
-      : u.sessionUpdate === "config_option_update" && Array.isArray(u.configOptions) ? (u.configOptions as { id: string; currentValue?: unknown }[]).find((o) => o.id === "mode")?.currentValue
-      : undefined;
-    if (typeof mode === "string") this.remember("mode", mode);
+    await this.options.applyMode(created.modes);
+    await this.options.restore((created as { configOptions?: unknown }).configOptions);
   }
 
   /** Our coordination tools, offered only when the agent can reach HTTP MCP servers and the session belongs to a task. */
@@ -586,71 +563,13 @@ export class Session {
     return this.services.mcpServersFor(this.id);
   }
 
-  /** The adapter may start permissive (Claude's is "auto"). Maalem is about control: default to manual. */
-  private async applyMode(modes: acp.SessionModeState | null | undefined): Promise<void> {
-    const chosen = typeof this.chosen.mode === "string" ? this.chosen.mode : undefined;
-    const wanted = chosen ?? this.services.defaultMode?.(this.workspaceId) ?? process.env.MAALEM_MODE ?? "default";
-    const available = modes?.availableModes?.map((m) => m.id) ?? [];
-    let mode = modes?.currentModeId;
-    if (mode !== wanted && available.includes(wanted)) {
-      await this.link!.setMode({ sessionId: this.acpSessionId!, modeId: wanted });
-      mode = wanted;
-    }
-    this.emit("mode", { mode }, mode ? { mode } : undefined);
-    // the mode a session started in is its own from then on: changing the default later does not move it
-    if (mode === wanted && available.includes(wanted)) this.remember("mode", wanted);
-  }
-
-  private askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
-    const decision = decidePermission(params, {
-      isOwnTool: this.services.isOwnTool?.(params, this.services.agentFor(this.agentId)?.toolMeta?.(params.toolCall._meta).name) ?? false,
-      rules: this.services.rulesFor?.(this.workspaceId) ?? [],
-      roots: [this.cwd, ...this.mounts.map((m) => m.dir)],
-    });
-    if (decision.kind === "answer") {
-      this.emit(decision.event, { toolCall: params.toolCall, optionId: decision.optionId, ...(decision.rule ? { rule: decision.rule } : {}) });
-      return Promise.resolve({ outcome: { outcome: "selected", optionId: decision.optionId } });
-    }
-    const id = randomUUID().slice(0, 8);
-    return new Promise((resolve) => {
-      this.pending.set(id, { resolve, ask: { id, title: (params.toolCall.title ?? "").slice(0, MAX_ASK_TITLE), options: params.options.map((o) => ({ optionId: o.optionId, kind: o.kind, name: o.name })) } });
-      this.setState("waiting-approval");
-      this.emit("permission", { id, toolCall: params.toolCall, options: params.options, ...(decision.rule ? { rule: decision.rule } : {}) });
-    });
-  }
-
-  /**
-   * What answering `id` with `optionId` would switch the agent to (undefined: nothing). Throws when the agent did not offer
-   * that option: an answer is one of the choices shown, never something a page makes up.
-   */
+  /** See `Approvals.modeOf`. */
   permissionModeOf(id: string, optionId: string): string | undefined {
-    const p = this.pending.get(id);
-    if (!p) return undefined; // already answered: resolvePermission does nothing either
-    if (!p.ask.options.some((o) => o.optionId === optionId)) throw invalid("the agent did not offer this choice");
-    return this.services.agentFor(this.agentId)?.permissionOptionMode?.(optionId);
+    return this.approvals.modeOf(id, optionId);
   }
 
   resolvePermission(id: string, optionId: string | null, by?: string): boolean {
-    const p = this.pending.get(id);
-    if (!p) return false;
-    this.pending.delete(id);
-    p.resolve(
-      optionId
-        ? { outcome: { outcome: "selected", optionId } }
-        : { outcome: { outcome: "cancelled" } },
-    );
-    this.emit("permission_resolved", { id, optionId, ...(by ? { by } : {}) });
-    if (this.pending.size === 0 && this.state === "waiting-approval") this.setState("working");
-    return true;
-  }
-
-  /** Answer every open approval with "cancelled" (used once the agent is gone or going away). */
-  private dropPending(reason: string): void {
-    for (const [id, p] of [...this.pending]) {
-      this.pending.delete(id);
-      p.resolve({ outcome: { outcome: "cancelled" } });
-      this.emit("permission_resolved", { id, optionId: null, reason });
-    }
+    return this.approvals.resolve(id, optionId, by);
   }
 
   // ---------- lifecycle ----------
@@ -674,7 +593,7 @@ export class Session {
         await this.launch();
         await this.openAgentSession();
         this.stillOpen();
-        void this.recordChanges(true); // the picture the next changes are compared with
+        void this.changes.record(true); // the picture the next changes are compared with
         this.setState("idle");
       } catch (err) {
         this.kill();
@@ -699,14 +618,14 @@ export class Session {
     }
     this.emit("suspended", { reason: "daemon shutdown", active });
     this.kill();
-    this.dropPending("session suspended");
+    this.approvals.drop("session suspended");
     this.setState("suspended");
   }
 
   /** End the session for good (history stays readable). With `removeTree`, delete everything. */
   async close(removeTree: boolean): Promise<void> {
     this.kill();
-    this.dropPending("session closed");
+    this.approvals.drop("session closed");
     this.setState("closed");
     if (removeTree) {
       // one repository each, so they can go at the same time; wait for all before saying that one failed
@@ -717,53 +636,6 @@ export class Session {
       this.deleted = true;
       await Promise.all(this.mounts.map((m) => dropTrees(m.repoRoot, this.id)));
       this.store.sessions.deleteSession(this.id);
-    }
-  }
-
-  // ---------- what changed, and when ----------
-
-  /** Where each worktree stood the last time it was looked at. */
-  private marks = new Map<string, Snapshot>();
-  private recording: Promise<void> = Promise.resolve();
-  private outsideTimer?: ReturnType<typeof setTimeout>;
-
-  /**
-   * Writes a `turn_changes` entry for what changed in the worktrees since the last picture, and takes the next one. `outside`: not
-   * during a turn started here (the agent driven from elsewhere, background work, or a person's own edits). Never throws: a
-   * repository that cannot be pictured only means no summary.
-   */
-  private recordChanges(outside: boolean): Promise<void> {
-    clearTimeout(this.outsideTimer);
-    this.recording = this.recording.then(async () => {
-      const parts: TurnPart[] = [];
-      for (const m of this.mounts) {
-        try {
-          const now = await takeSnapshot(m.dir);
-          const before = this.marks.get(m.name);
-          this.marks.set(m.name, now);
-          if (!before) continue;
-          const files = await changedBetween(m.dir, before, now);
-          if (!files.length) continue;
-          await keepTrees(m.dir, this.id, [before.tree, now.tree]);
-          parts.push({ mount: m.name, from: before.tree, to: now.tree, files: files.slice(0, MAX_TURN_FILES), ...(files.length > MAX_TURN_FILES ? { more: files.length - MAX_TURN_FILES } : {}) });
-        } catch (err) {
-          this.marks.delete(m.name);
-          if (existsSync(m.dir)) console.error(`[${this.id}] could not record the changes in ${m.name}:`, errMsg(err));
-        }
-      }
-      if (parts.length && !this.deleted) this.emit("turn_changes", { parts, ...(outside ? { outside: true } : {}) });
-    });
-    return this.recording;
-  }
-
-  /** Turns started elsewhere (the Claude app driving this session) have no end we are told of: look once the tools go quiet. */
-  private watchOutsideTurns(update: { sessionUpdate?: string; status?: string | null }): void {
-    if (turnRunning(this.state, this.turnClaimed) || this.state === "starting" || this.restoring) return;
-    if (update.sessionUpdate === "user_message_chunk") void this.recordChanges(true);
-    else if (update.sessionUpdate === "tool_call_update" && update.status === "completed") {
-      clearTimeout(this.outsideTimer);
-      this.outsideTimer = setTimeout(() => void this.recordChanges(true), OUTSIDE_QUIET_MS);
-      this.outsideTimer.unref?.();
     }
   }
 
@@ -827,7 +699,7 @@ export class Session {
   private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
-    await this.applyPendingConfig(); // left over by a turn that failed
+    await this.options.applyPending(); // left over by a turn that failed
     if (!this.title) {
       this.setTitle(text.slice(0, 80), "prompt");
     }
@@ -839,7 +711,7 @@ export class Session {
     this.preparing = true;
     this.setState("working");
     try {
-      await this.recordChanges(true); // what changed since the last turn, and where this one starts from
+      await this.changes.record(true); // what changed since the last turn, and where this one starts from
     } finally {
       this.preparing = false;
     }
@@ -859,12 +731,12 @@ export class Session {
       const r = res;
       this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null });
       // not waited for: the turn is over now, and the next one takes its place in line behind this picture before it starts
-      void this.recordChanges(false);
-      await this.applyPendingConfig(); // still `working`: the next queued prompt goes out after it
+      void this.changes.record(false);
+      await this.options.applyPending(); // still `working`: the next queued prompt goes out after it
       this.setState("idle");
     } catch (err) {
       if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
-      void this.recordChanges(false);
+      void this.changes.record(false);
       this.reportFailure(err);
       this.setState("failed");
     }
@@ -987,39 +859,17 @@ export class Session {
   /** Model, effort, permission mode… : whatever the agent lists in its config options. */
   async setConfigOption(configId: string, value: string | boolean): Promise<void> {
     if (!canChangeOptions(this.state)) {
-      this.remember(configId, value); // saved at once: a restart during the turn keeps it
-      this.pendingConfig.delete(configId);
+      this.options.remember(configId, value); // saved at once: a restart during the turn keeps it
+      this.options.pending.delete(configId);
       // given to the agent while it works; one that cannot take it then gets it when the turn ends, before the next prompt
-      if (this.link && this.acpSessionId && (await this.applyConfig(configId, value).then(() => true, () => false))) return;
-      this.pendingConfig.set(configId, value);
+      if (this.link && this.acpSessionId && (await this.options.apply(configId, value).then(() => true, () => false))) return;
+      this.options.pending.set(configId, value);
       return;
     }
-    this.pendingConfig.delete(configId); // this later choice replaces one still waiting
+    this.options.pending.delete(configId); // this later choice replaces one still waiting
     await this.resume();
-    await this.applyConfig(configId, value);
-    this.remember(configId, value); // once the agent took it
-  }
-
-  /** Changes asked during a turn, by config id (kept in memory: a daemon restart forgets them). */
-  private pendingConfig = new Map<string, string | boolean>();
-
-  /** The model goes first: what the other options offer depends on it. A change the agent refuses is reported, not retried. */
-  private async applyPendingConfig(): Promise<void> {
-    while (this.pendingConfig.size) {
-      const configId = this.pendingConfig.has("model") ? "model" : this.pendingConfig.keys().next().value!;
-      const value = this.pendingConfig.get(configId)!;
-      this.pendingConfig.delete(configId);
-      await this.applyConfig(configId, value).catch((err) => this.emit("error", { message: `could not change "${configId}": ${errMsg(err)}` }));
-    }
-  }
-
-  private async applyConfig(configId: string, value: string | boolean): Promise<void> {
-    if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
-    const res = await this.link.setConfigOption((typeof value === "boolean" ? { sessionId: this.acpSessionId, configId, type: "boolean", value } : { sessionId: this.acpSessionId, configId, value }) as never);
-    this.emit("update", { sessionUpdate: "config_option_update", configOptions: (res as { configOptions: unknown }).configOptions });
-    if (configId === "mode" && typeof value === "string") {
-      this.emit("mode", { mode: value }, { mode: value });
-    }
+    await this.options.apply(configId, value);
+    this.options.remember(configId, value); // once the agent took it
   }
 
   /** The account's usage limits, read through this session's agent. Empty when the agent has none. */
@@ -1033,7 +883,7 @@ export class Session {
   async cancel(): Promise<void> {
     if (!this.link || !this.acpSessionId) return;
     if (this.preparing) this.cancelAsked = true;
-    for (const id of [...this.pending.keys()]) this.resolvePermission(id, null);
+    this.approvals.cancelAll();
     await this.link.cancel(this.acpSessionId);
   }
 
@@ -1069,8 +919,4 @@ export function repairRow(row: SessionRow, events: SessionEvent[], store: Pick<S
   console.warn(`[${row.id}] the session row disagreed with its event log on ${Object.keys(patch).join(", ")}: repaired from the log`);
   store.sessions.updateSession(row.id, patch);
   return { ...row, ...patch };
-}
-
-function errMsg(err: unknown): string {
-  return String(err instanceof Error ? err.message : err);
 }

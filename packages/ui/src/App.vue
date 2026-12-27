@@ -143,13 +143,9 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <div v-else-if="isMobile" class="window-below flex h-full min-h-0 min-w-0 flex-col">
       <Onboarding v-if="wizardOpen" class="min-h-0 flex-1" />
       <template v-else-if="store.view.kind === 'session'">
-        <template v-if="mobileDetail">
-          <MobileSession class="min-h-0 flex-1" />
-          <StatusBar v-if="store.isRemote" />
-        </template>
+        <MobileSession v-if="mobileDetail" class="min-h-0 flex-1" />
         <template v-else>
           <div class="flex min-h-0 flex-1"><SessionSidebar /></div>
-          <StatusBar v-if="store.isRemote" />
           <MobileNav />
         </template>
       </template>
@@ -169,7 +165,6 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <RaceView v-else-if="store.view.kind === 'race'" />
           <AuditView v-else-if="store.view.kind === 'audit'" />
         </div>
-        <StatusBar v-if="store.isRemote" />
       </template>
     </div>
     <div v-else class="flex h-full min-w-0 flex-col">

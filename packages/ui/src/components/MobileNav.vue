@@ -17,7 +17,7 @@ const CORE: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "explorer", label: "nav.files", icon: FolderTree },
   { key: "tasks", label: "nav.tasks", icon: ListChecks },
 ];
-const badge = (key: string) => (key === "sessions" ? store.attention.length : key === "tasks" ? store.pendingHandoffs.length : 0);
+const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.length : 0);
 const onList = computed(() => store.view.kind === "session" && !mobileDetail.value);
 
 function go(key: string) {

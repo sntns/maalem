@@ -3,16 +3,20 @@ import { computed, ref, watch, type Ref } from "vue";
 import { toast } from "vue-sonner";
 import type { createRelay } from "./relay";
 import { t } from "@/i18n";
-import { ATTENTION_LABEL, attentionItems } from "@/lib/attention";
+import { ATTENTION_LABEL, attentionItems, elsewhereItems, type ElsewhereItem } from "@/lib/attention";
+import type { SocketLike } from "@/lib/connection";
 import { createDaemonWatch } from "@/lib/daemonwatch";
 import { closeNotification, notificationsAllowed, notificationsSupported, showNotification, askNativeNotifications, watchNotificationClicks, type NotificationClick } from "@/lib/desktopnotify";
 import { createNotifier } from "@/lib/notifier";
 import { RtcSocket } from "@/lib/rtcsocket";
 import { createSeen } from "@/lib/seen";
 
+/** The daemon that served the page, when it is not reached through the hosted service. */
+const LOCAL = "local";
+
 /**
  * What waits on the person: the inbox of this workspace, the desktop notifications (every workspace), and what the other daemons
- * of the hosted service are waiting for.
+ * of the hosted service (or the other workspaces of this one) are waiting for.
  */
 export function createAttention(d: {
   send: (m: ClientMessage) => void;
@@ -24,6 +28,7 @@ export function createAttention(d: {
   wsSessions: Ref<SessionSummary[]>;
   handoffs: Ref<HandoffInfo[]>;
   tasks: Ref<TaskInfo[]>;
+  workspaces: Ref<WorkspaceInfo[]>;
   workspace: Ref<WorkspaceInfo | undefined>;
   selectedId: Ref<string | null>;
   view: Ref<{ kind: string }>;
@@ -32,7 +37,7 @@ export function createAttention(d: {
   openWorkspace: (id: string) => void;
   switchDaemon: (id: string, workspace: string, session?: string) => void;
 }) {
-  const { send, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon } = d;
+  const { send, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspaces, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon } = d;
   const { relay, chosen: chosenDaemon, refreshDaemons } = d.relay;
   // Attention inbox: a view of session state (lib/attention.ts). What the human has looked at is remembered per browser.
   const { seenAt, lastVisit, touchVisit, markSeen } = createSeen(localStorage);
@@ -55,7 +60,7 @@ export function createAttention(d: {
   /** A notification was clicked: the page brings that session forward (App.vue). */
   const notificationOpened = ref<{ session: string }>();
   function onNotification(c: NotificationClick) {
-    const elsewhere = c.daemon && c.daemon !== chosenDaemon() ? c.daemon : undefined;
+    const elsewhere = c.daemon && c.daemon !== (chosenDaemon() ?? LOCAL) ? c.daemon : undefined;
     // answered without going there: the watching connection reaches that daemon
     if (c.permission && c.optionId) {
       const msg = { t: "permission", session: c.session, id: c.permission, optionId: c.optionId } as const;
@@ -69,15 +74,18 @@ export function createAttention(d: {
   }
   // Through the hosted service, the other daemons (and the other workspaces of this one) are watched: see lib/daemonwatch.ts
   const watching = createDaemonWatch({
-    socket: (id) => new RtcSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/app/ws`, id),
+    socket: (id) => {
+      const ws = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+      return id === LOCAL ? (new WebSocket(`${ws}/ws`) as unknown as SocketLike) : new RtcSocket(`${ws}/app/ws`, id);
+    },
     failed: (_daemon, message) => void toast.error(message),
   });
   watch(
-    () => (auth.value === "ready" && relay.value ? relay.value.daemons.filter((d) => d.online).map((d) => d.id).join(" ") : ""),
+    () => (auth.value !== "ready" ? "" : relay.value ? relay.value.daemons.filter((d) => d.online).map((d) => d.id).join(" ") : LOCAL),
     (ids) => watching.set(ids ? ids.split(" ") : []),
     { immediate: true },
   );
-  /** What waits where the page does not look: other daemons, and the other workspaces of this one. */
+  /** What each watched daemon says waits. */
   const waitingElsewhere = computed(() =>
     Object.entries(watching.state.value).map(([daemon, w]) => {
       const items = attentionItems({ sessions: w.sessions, handoffs: w.handoffs, lastTurnEnd: w.turnEnds, seenAt: seenAt.value, lastVisit: lastVisit.value });
@@ -86,8 +94,25 @@ export function createAttention(d: {
     }),
   );
   /** The page shows these itself (its own list and notifications). */
-  const onScreen = (daemon: string, workspaceId?: string) => daemon === currentDaemon.value && workspaceId === workspace.value?.id;
+  const here = () => currentDaemon.value ?? LOCAL;
+  const onScreen = (daemon: string, workspaceId?: string) => daemon === here() && workspaceId === workspace.value?.id;
   const elsewhereCount = (daemon: string, workspaceId: string) => (onScreen(daemon, workspaceId) ? 0 : (waitingElsewhere.value.find((x) => x.daemon === daemon)?.items.filter((i) => i.workspaceId === workspaceId).length ?? 0));
+  /** The same, as one list for the page: everything but the workspace on screen. */
+  const elsewhere = computed(() => {
+    const places = relay.value
+      ? relay.value.daemons.map((d) => ({ daemon: d.id, name: d.name, workspaces: d.workspaces }))
+      : [{ daemon: LOCAL, workspaces: workspaces.value }];
+    return elsewhereItems(waitingElsewhere.value, places, { daemon: here(), workspaceId: workspace.value?.id });
+  });
+  /** Go to what waits elsewhere. */
+  const openElsewhere = (i: ElsewhereItem) => onNotification({ session: i.sessionId, daemon: i.daemon, ...(i.workspaceId ? { workspace: i.workspaceId } : {}) });
+  /** Answer an approval from the list, wherever it is. */
+  function answer(i: { sessionId: string; daemon?: string; ask?: { id: string } }, optionId: string) {
+    if (!i.ask) return;
+    const msg = { t: "permission", session: i.sessionId, id: i.ask.id, optionId } as const;
+    if (i.daemon && i.daemon !== here()) watching.send(i.daemon, msg);
+    else send(msg);
+  }
   const remoteNotifiers = new Map<string, ReturnType<typeof createNotifier>>();
   const notifierOf = (daemon: string) => remoteNotifiers.get(daemon) ?? remoteNotifiers.set(daemon, createNotifier()).get(daemon)!;
   watch(watching.opened, (now, before) => {
@@ -106,9 +131,9 @@ export function createAttention(d: {
       const show = notifierOf(daemon).pick(items, { enabled, focused: false, selectedId: null, supported }) as typeof items;
       const news = show.filter((i) => !onScreen(daemon, i.workspaceId));
       if (!news.length) continue;
-      const name = relay.value?.daemons.find((d) => d.id === daemon)?.name ?? "";
+      const nameOf = (workspaceId?: string) => relay.value?.daemons.find((d) => d.id === daemon)?.name ?? workspaces.value.find((w) => w.id === workspaceId)?.name ?? "";
       void notificationsAllowed().then((ok) => {
-        if (ok) for (const i of news) void showNotification(`Maalem · ${name} — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification, { daemon, workspace: i.workspaceId });
+        if (ok) for (const i of news) void showNotification(`Maalem · ${nameOf(i.workspaceId)} — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification, { daemon, workspace: i.workspaceId });
       });
     }
   });
@@ -141,5 +166,5 @@ export function createAttention(d: {
       if (ok) for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);
     });
   });
-  return { attention, everywhere, markSeen, notificationOpened, elsewhereCount };
+  return { attention, everywhere, markSeen, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer };
 }

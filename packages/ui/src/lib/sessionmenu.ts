@@ -1,9 +1,10 @@
-import { Copy, ExternalLink, GitBranch, History, Link2, Pencil, Play, Square, SquareTerminal, Swords, Trash2 } from "@lucide/vue";
+import { Copy, ExternalLink, GitBranch, GitCompareArrows, History, Link2, Pencil, Play, Square, SquareTerminal, Swords, Trash2 } from "@lucide/vue";
 import type { SessionSummary } from "@maalem/protocol";
 import { t } from "@/i18n";
 import { copyText, type MenuItem } from "@/lib/contextmenu";
 import { linksOpen } from "@/lib/history";
 import { isMobile } from "@/lib/mobile";
+import { openChanges } from "@/lib/sessionviews";
 import { useMaalem } from "@/stores/maalem";
 
 /**
@@ -25,6 +26,7 @@ export function sessionMenu(s: SessionSummary, o: { where: "list" | "page"; resu
     (s.state === "working" || s.state === "waiting-approval") && { label: t("sessionPicker.interrupt"), icon: Square, action: () => (store.select(s.id), store.cancel()) },
     { separator: true },
     page && !isMobile.value && { label: links ? `${t("app.links")} · ${links}` : t("app.links"), icon: Link2, action: () => (linksOpen.value = !linksOpen.value) },
+    page && { label: t("sessionHeader.changes"), icon: GitCompareArrows, action: openChanges },
     page && { label: t("app.history"), icon: History, action: () => (store.view = { kind: "audit", scope: { session: s.id } }) },
     page && !!s.raceId && { label: t("app.race"), icon: Swords, action: () => store.showRace(s.raceId!) },
     page && { separator: true },

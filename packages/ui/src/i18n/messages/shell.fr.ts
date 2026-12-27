@@ -314,9 +314,12 @@ export const shellFr = {
     previous: "⌃Tab : revenir à la session précédente",
   },
   sessionHeader: {
+    changes: "Voir les changements (pas encore sur main)",
+    unread: "{count} tour à relire | {count} tours à relire",
+    unreadTitle: "Relire le premier tour pas encore relu",
+    changesTitle: "Ce que la session a changé (pas encore sur main)",
     switchTitle: "{title} : changer de session (double-clic pour renommer)",
     allSessions: "Toutes les sessions ({count})",
-    reviewTitle: "Afficher la Review à droite du Transcript, ou la masquer",
   },
   app: {
     unreachable: "Serveur injoignable, nouvel essai…",

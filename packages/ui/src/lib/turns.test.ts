@@ -1,7 +1,7 @@
 import type { SessionEvent, TurnFile, TurnPart } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
 import { buildTranscript, type TranscriptItem } from "./transcript";
-import { defaultTarget, openingSentence, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
+import { defaultTarget, openingSentence, reviewEntry, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
 
 const file = (path: string, o: Partial<TurnFile> = {}): TurnFile => ({ path, status: "M", adds: 1, dels: 0, ...o });
 const part = (files: TurnFile[], o: Partial<TurnPart> = {}): TurnPart => ({ mount: "app", from: "a", to: "b", files, ...o });
@@ -226,5 +226,17 @@ describe("turnNav", () => {
     expect(turnNav(turns, 2, new Set([5, 7])).nextUnread).toBe(5);
     expect(turnNav(turns, 7, new Set([2, 7])).nextUnread).toBe(2);
     expect(turnNav(turns, 7, new Set([7])).nextUnread).toBeUndefined();
+  });
+});
+
+describe("reviewEntry", () => {
+  test("turns to read: the pastille, whatever the session's totals", () => {
+    expect(reviewEntry({ unread: 3, reviewer: false, adds: 41, dels: 12 })).toEqual({ kind: "unread", count: 3 });
+  });
+  test("nothing to read: the session's totals, quietly", () => {
+    expect(reviewEntry({ unread: 0, reviewer: false, adds: 41, dels: 12 })).toEqual({ kind: "changes", adds: 41, dels: 12 });
+  });
+  test("a reviewer agent's session has no turns to read: its totals only", () => {
+    expect(reviewEntry({ unread: 2, reviewer: true, adds: 1, dels: 0 })).toEqual({ kind: "changes", adds: 1, dels: 0 });
   });
 });

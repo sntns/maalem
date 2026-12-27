@@ -138,3 +138,8 @@ export function turnNav(turns: Turn[], seq: number | undefined, unread: Readonly
   const nextUnread = (toRead.find((t) => t.seq > at) ?? toRead[0])?.seq;
   return { current: turns.find((t) => t.seq === seq), index, total: numbered.length, prev, next, nextUnread };
 }
+
+/** What the session header offers for the Review: the turns left to read, else the session's totals (which open what main lacks). */
+export function reviewEntry(o: { unread: number; reviewer: boolean; adds: number; dels: number }): { kind: "unread"; count: number } | { kind: "changes"; adds: number; dels: number } {
+  return o.unread > 0 && !o.reviewer ? { kind: "unread", count: o.unread } : { kind: "changes", adds: o.adds, dels: o.dels };
+}

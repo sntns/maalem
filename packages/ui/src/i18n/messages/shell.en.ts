@@ -316,9 +316,12 @@ export const shellEn: typeof shellFr = {
     previous: "⌃Tab: back to the previous session",
   },
   sessionHeader: {
+    changes: "See the changes (not on main yet)",
+    unread: "{count} turn to review | {count} turns to review",
+    unreadTitle: "Review the first turn not read yet",
+    changesTitle: "What the session changed (not on main yet)",
     switchTitle: "{title}: go to another session (double-click to rename)",
     allSessions: "All sessions ({count})",
-    reviewTitle: "Show the Review beside the Transcript, or hide it",
   },
   app: {
     unreachable: "Cannot reach the server, retrying…",

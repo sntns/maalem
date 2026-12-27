@@ -83,12 +83,6 @@ export function closeOtherPaneTabs(p: PaneState, tabId: string, sessionId: strin
   if (p.tabs.some((t) => t.id === tabId)) p.active = tabId;
 }
 
-/** The header's Review button: shows the Review, or hides the pane when the Review is what it shows. */
-export function toggleReview(p: PaneState) {
-  if (p.open && p.active === REVIEW) closePane(p);
-  else openInPane(p, { kind: "panel", panel: "review" });
-}
-
 /** Only an open pane with something in it can take the whole width. */
 export function setMaximized(p: PaneState, on: boolean) {
   p.maximized = on && p.open && p.active !== null;

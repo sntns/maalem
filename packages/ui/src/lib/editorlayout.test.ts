@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activatePaneTab, closeOtherPaneTabs, closePane, closePaneTab, defaultPane, openInPane, paneView, restorePane, REVIEW, setMaximized, toggleReview, type PaneState } from "./editorlayout";
+import { activatePaneTab, closeOtherPaneTabs, closePane, closePaneTab, defaultPane, openInPane, paneView, restorePane, REVIEW, setMaximized, type PaneState } from "./editorlayout";
 
 const file = (path: string) => ({ kind: "file", scope: "repo", owner: "r1", path }) as const;
 const TRANSCRIPT_ID = "panel:transcript";
@@ -21,18 +21,6 @@ describe("session pane", () => {
     openInPane(p, file("a.ts"));
     expect(ids(p)).toEqual(["file:repo:r1:a.ts", REVIEW]);
     expect(p).toMatchObject({ active: "file:repo:r1:a.ts", open: true });
-  });
-
-  it("Review toggles the pane, or comes to the front", () => {
-    const p = defaultPane();
-    toggleReview(p);
-    expect(p).toMatchObject({ open: true, active: REVIEW });
-    openInPane(p, file("a.ts"));
-    toggleReview(p);
-    expect(p).toMatchObject({ open: true, active: REVIEW });
-    toggleReview(p);
-    expect(p.open).toBe(false);
-    expect(ids(p)).toEqual([REVIEW, "file:repo:r1:a.ts"]); // kept for next time
   });
 
   it("closing a tab activates a neighbour; the last one closes the pane", () => {

@@ -53,7 +53,7 @@ const rows = computed<Row[]>(() => {
     { key: "a:new", section: "actions", label: t("sessionPicker.newSession"), icon: Plus, shortcut: inDesktopApp ? `${modKey}N` : undefined, run: askNewSession },
     ...(id
       ? [
-          { key: "a:review", section: "actions", label: t("palette.openReview"), icon: GitCompareArrows, run: () => (toSession(), openTurn()) },
+          { key: "a:review", section: "actions", label: store.unseenTurns.length && !store.selected?.reviewOf ? t("sessionHeader.unread", { count: store.unseenTurns.length }) : t("palette.openReview"), icon: GitCompareArrows, run: () => (toSession(), openTurn()) },
           { key: "a:files", section: "actions", label: t("palette.searchFile"), icon: Search, shortcut: `${modKey}P`, keep: true, run: () => show("files") },
         ]
       : []),

@@ -1,5 +1,6 @@
 import { Eye, GitCompareArrows, Globe, Images, MessagesSquare, Monitor, Send, Server, Smartphone, SquareTerminal, type LucideIcon } from "@lucide/vue";
 import { computed } from "vue";
+import { t } from "@/i18n";
 import * as L from "@/lib/editorlayout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { previewEntries, previewSub } from "@/lib/preview";
@@ -10,11 +11,15 @@ import { useMaalem } from "@/stores/maalem";
 export type SessionView = { key: string; panel: L.Panel; sub?: string; label: string; icon: LucideIcon };
 const SUB_ICONS: Record<string, LucideIcon> = { services: Server, web: Globe, api: Send, artifacts: Images, "ext:android:android": Smartphone, "ext:terminal:terminal": SquareTerminal, "ext:vm:vm": Monitor };
 export const previewView = (e: { key: string; label: string }): SessionView => ({ key: `preview:${e.key}`, panel: "preview", sub: e.key, label: e.label, icon: SUB_ICONS[e.key] ?? Eye });
-export const sessionViews = computed<SessionView[]>(() => [
+export const sessionViews = computed<SessionView[]>(() => {
+  const store = useMaalem();
+  return [
   { key: "transcript", panel: "transcript", label: "Transcript", icon: MessagesSquare },
-  { key: "review", panel: "review", label: "Review", icon: GitCompareArrows },
+  // with turns left to read, the chip says how many (a phone has no header button)
+  { key: "review", panel: "review", label: store.unseenTurns.length && !store.selected?.reviewOf ? t("sessionHeader.unread", { count: store.unseenTurns.length }) : "Review", icon: GitCompareArrows },
   ...previewEntries.value.map(previewView),
-]);
+  ];
+});
 
 /** Which view is on screen: the pane's when it shows one, else the Transcript (null when another page or a file is). */
 export function shownPanel(): L.Panel | null {
@@ -39,6 +44,15 @@ export function openTurn(seq?: number) {
   if (!store.selectedId) return;
   store.setReviewScope(seq !== undefined ? { scope: "turn", seq } : { ...store.defaultReviewTarget });
   useEditor().openPanel("review"); // also brings the session page to the front
+  mobileDetail.value = true;
+}
+
+/** Opens the Review on everything the default branch does not have yet (the session's changes, not one turn). */
+export function openChanges() {
+  const store = useMaalem();
+  if (!store.selectedId) return;
+  store.setReviewScope({ scope: "pending" });
+  useEditor().openPanel("review");
   mobileDetail.value = true;
 }
 

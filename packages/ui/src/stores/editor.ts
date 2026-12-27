@@ -92,11 +92,5 @@ export const useEditor = defineStore("editor", () => {
     closeOthers: (t: string) => L.closeOtherPaneTabs(state.value, t, maalem.selectedId),
     closePane: () => L.closePane(state.value),
     setMaximized: (on: boolean) => L.setMaximized(state.value, on),
-    toggleReview: () => {
-      front();
-      // opening it: on the first turn not read yet (see openTurn)
-      if (!(state.value.open && state.value.active === L.REVIEW)) maalem.setReviewScope({ ...maalem.defaultReviewTarget });
-      L.toggleReview(state.value);
-    },
   };
 });

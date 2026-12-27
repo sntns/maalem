@@ -367,6 +367,8 @@ export const MIGRATIONS: Migration[] = [
     db.exec("CREATE TABLE daemon_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
     db.query("INSERT INTO daemon_meta (key, value) VALUES ('turns_seen_from', ?)").run(JSON.stringify(Date.now()));
   },
+  // v20: a review comment written on one turn's diff keeps that turn (a deleted line is numbered in that turn's picture)
+  "ALTER TABLE comments ADD COLUMN turn_seq INTEGER;",
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

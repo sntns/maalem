@@ -29,6 +29,13 @@ export function shownPanel(): L.Panel | null {
   if (!t) return "transcript";
   return t.kind === "panel" ? t.panel : null;
 }
+/** The turn the Review shows right now (it is on screen, on one turn), so its card in the Transcript can be brought into view. */
+export function reviewedTurn(): number | undefined {
+  if (shownPanel() !== "review") return undefined;
+  const store = useMaalem(), s = store.reviewScope;
+  // as the Review reads it: a turn scope without a seq shows the last turn
+  return s.scope === "turn" ? s.seq ?? store.turns.at(-1)?.seq : undefined;
+}
 export function isShown(v: SessionView): boolean {
   // beside an open pane the Transcript is still on screen, except on a phone (one thing at a time) or behind a maximized pane
   if (v.panel === "transcript") return useMaalem().view.kind === "session" && (isMobile.value ? !useEditor().shownTab : !useEditor().view.maximized);

@@ -100,7 +100,7 @@ export const reviewFr = {
     copied: "Copié",
     copyFailed: "Copie impossible",
   },
-  turnChanges: { turnNo: "Tour {n}", unread: "à relire", read: "relu", files: "{count} fichier modifié | {count} fichiers modifiés", outside: "en dehors d'un message envoyé d'ici", incoming: "{count} venu de la branche principale | {count} venus de la branche principale", view: "Voir le diff", more: "{count} autre fichier | {count} autres fichiers", show: "Détailler les fichiers" },
+  turnChanges: { turnNo: "Tour {n}", unread: "à relire", read: "relu", files: "{count} fichier modifié | {count} fichiers modifiés", outside: "en dehors d'un message envoyé d'ici", incoming: "{count} venu de la branche principale | {count} venus de la branche principale", view: "Voir le diff", more: "{count} autre fichier | {count} autres fichiers", show: "Détailler les fichiers", inReview: "affiché dans la Review" },
   turnStrip: { label: "Tous les tours", touches: "Ce tour a touché {file}", files: "{count} fichier | {count} fichiers" },
   reviewBar: { byTurn: "Tour par tour", pending: "Pas encore sur main", all: "Depuis le début", turn: "Tour {n}", of: "sur {total}", outside: "Hors d'un message", outsideWhat: "Changements faits hors d'un message envoyé d'ici (vos modifications, ou l'agent piloté ailleurs).", opening: "L'agent, au début du tour", prev: "Tour précédent", next: "Tour suivant (le marque relu)", readNext: "Relu, tour suivant →", read: "Relu", allRead: "Tout est relu", readAll: "Tout marquer relu ({count})", reviewWhenIdle: "Quand l'agent a fini son tour", readAgain: "Marquer à relire", checks: "Checks", commits: "{count} commit | {count} commits", onMain: "sur main", otherTab: "onglet", more: "Plus", failing: "{count} check en échec | {count} checks en échec", noPending: "Tout ce que la session a fait est sur la branche principale.", noTurn: "Aucun tour enregistré pour l'instant : les changements sont notés à partir du prochain message." },
   diffView: {
@@ -122,6 +122,7 @@ export const reviewFr = {
     generalPlaceholder: "Remarque générale (optionnelle)…",
     agentMustBeIdle: "L'agent doit être inactif pour recevoir la revue.",
     sendReview: "Envoyer la revue à l'agent",
+    deletedInTurn: "Ligne supprimée au tour {n} : y aller",
     orphans: "Hors du diff actuel (code modifié depuis, souvent déjà traité) :",
     statusProposed: "proposé",
     statusSent: "envoyé",

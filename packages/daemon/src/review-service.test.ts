@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CommentStatus, ReviewComment, UserInfo } from "@maalem/protocol";
-import { ReviewService, turnsSeenFrom, type Reviewer, type ReviewTarget } from "./review-service.js";
+import { ReviewService, turnsSeenFrom, type Reviewer, type ReviewTarget, turnRequests } from "./review-service.js";
 
 const member = (id: string): UserInfo => ({ id, name: id, role: "member" }) as UserInfo;
 const admin = { id: "root", name: "root", role: "admin" } as UserInfo;
@@ -62,6 +62,23 @@ describe("ReviewService comments", () => {
     expect(store[0]).toMatchObject({ id: "c1", session: "s1", status: "open", author: "ana", createdAt: 7, text: "why?" });
     expect(changed).toEqual(["s1"]);
     expect(t.notes[0]).toEqual(["review_comment", { path: "a.ts", line: 3, side: "new", text: "why?", by: "ana" }]);
+  });
+  test("a comment written on a turn keeps it; a seq that is not a turn of the session is refused", () => {
+    const { svc, store } = make();
+    const t = new Target();
+    t.events.push({ seq: 4, ts: 1, kind: "user_prompt", data: { text: "go" } }, { seq: 6, ts: 2, kind: "turn_changes", data: { parts: [] } });
+    svc.add(t, member("ana"), { ...add, side: "old", turn: 6 });
+    expect(store[0]).toMatchObject({ side: "old", turn: 6 });
+    expect(t.notes[0]![1]).toMatchObject({ turn: 6 });
+    expect(() => svc.add(t, member("ana"), { ...add, turn: 4 })).toThrow("not a turn of this session");
+    expect(store).toHaveLength(1);
+  });
+  test("a turn outside a prompt answered no request: its deleted lines are not named by one", () => {
+    const m = turnRequests([
+      { seq: 1, kind: "user_prompt", data: { text: "first" } }, { seq: 2, kind: "turn_changes", data: { parts: [] } },
+      { seq: 3, kind: "turn_changes", data: { parts: [], outside: true } },
+    ]);
+    expect([...m]).toEqual([[2, "first"]]);
   });
   test("only the author or an admin deletes a person's comment; anyone may discard an agent's proposal", () => {
     const { svc, store } = make();

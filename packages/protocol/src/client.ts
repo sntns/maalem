@@ -230,6 +230,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     line: z.number().int().positive(),
     lineText: z.string().max(2000),
     text: z.string().trim().min(1).max(10_000),
+    /** Written on one turn's diff: the `seq` of its `turn_changes` (a deleted line's number belongs to that turn's picture). */
+    turn: z.number().int().positive().optional(),
   }),
   z.object({ t: z.literal("comment_delete"), session: sessionId, id: z.string() }),
   /** Mark a comment resolved (human decision) or reopen it. */

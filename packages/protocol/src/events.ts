@@ -79,7 +79,7 @@ export interface EventPayloads {
   check_finished: { runId: string; status: string; exitCode?: number; durationMs?: number; output: string };
   check_override: { mount: string; reason: string; by: string; detail: string };
   // ---- review
-  review_comment: { path: string; line: number; side: string; text: string; by: string; proposed?: boolean };
+  review_comment: { path: string; line: number; side: string; text: string; by: string; proposed?: boolean; turn?: number };
   review_comment_deleted: { path?: string; line?: number; by: string };
   review_comment_status: { path: string; line: number; from: string; status: string; by: string; proposed?: boolean };
   review_requested: { by: string; reviewer: string; agent: string };

@@ -13,12 +13,18 @@ export const lineKey = (path: string, lineIndex: number) => `${path}\0${lineInde
  * Attach each comment to a line of the current diff. Exact match = same side, same number, same text.
  * Otherwise the same code on the same side is searched in that file (nearest line wins), and the comment
  * is flagged `moved`. No match (code changed or left the diff) -> orphan, listed separately.
+ * A deleted line commented on one turn's diff is numbered in that turn's picture: it is only placed on that turn (`turn`,
+ * the seq of the turn shown), never on another diff that happens to delete the same text.
  */
-export function anchorComments(files: DiffFile[], comments: ReviewComment[]): { at: Map<string, Anchored[]>; orphans: ReviewComment[] } {
+export function anchorComments(files: DiffFile[], comments: ReviewComment[], turn?: number): { at: Map<string, Anchored[]>; orphans: ReviewComment[] } {
   const at = new Map<string, Anchored[]>();
   const orphans: ReviewComment[] = [];
   const byPath = new Map(files.map((f) => [f.path, f]));
   for (const c of comments) {
+    if (c.side === "old" && c.turn !== undefined && c.turn !== turn) {
+      orphans.push(c);
+      continue;
+    }
     const file = byPath.get(c.path);
     const no = (i: number) => {
       const l = file!.lines[i]!;

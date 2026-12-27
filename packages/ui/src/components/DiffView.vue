@@ -103,9 +103,13 @@ const sameAnchor = (a: Anchor | null, b: Anchor | null) => !!a && !!b && a.path 
 
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
-const anchored = computed(() => anchorComments(files.value, visible.value));
+// on a turn, its own deleted lines' comments are placed (lib/review.ts); elsewhere they are listed with their turn
+const anchored = computed(() => anchorComments(files.value, visible.value, seq.value));
 // a comment on a line that another scope shows is not an orphan: only the whole session's diff can say a line is gone
-const orphans = computed(() => anchorComments((whole.value ?? []).flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: (whole.value?.length ?? 0) > 1 ? `${p.mount}/${f.path}` : f.path }))), visible.value).orphans);
+// (a deleted line of a turn is only placed on its turn: listed here elsewhere, with a way to it)
+const placedHere = computed(() => new Set([...anchored.value.at.values()].flat().map((x) => x.comment.id)));
+const orphans = computed(() => anchorComments((whole.value ?? []).flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: (whole.value?.length ?? 0) > 1 ? `${p.mount}/${f.path}` : f.path }))), visible.value).orphans.filter((c) => !placedHere.value.has(c.id)));
+const turnNo = (s?: number) => (s === undefined ? undefined : store.turns.find((x) => x.seq === s)?.n);
 const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(path, i)) ?? [];
 // reviewer agents: another session reads this diff and proposes comments for a person to triage
 const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === store.selectedId));
@@ -127,7 +131,7 @@ function startDraft(a: Anchor) {
 }
 function saveDraft() {
   if (!draft.value || !draftText.value.trim()) return;
-  store.addComment({ ...draft.value, text: draftText.value.trim() });
+  store.addComment({ ...draft.value, text: draftText.value.trim(), ...(seq.value !== undefined ? { turn: seq.value } : {}) });
   draft.value = null;
 }
 // The agent can't take a new prompt while it works or waits on an approval.
@@ -257,6 +261,7 @@ watch(
           <div v-for="c in orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
+              <button v-if="c.side === 'old' && turnNo(c.turn)" type="button" class="text-[0.6875rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" @click="openTurn(c.turn)">{{ t("diffView.deletedInTurn", { n: turnNo(c.turn) }) }}</button>
               <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
               <p class="whitespace-pre-wrap break-words text-sm">{{ c.text }}</p>
             </div>

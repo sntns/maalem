@@ -13,7 +13,7 @@ export function createReview(d: { send: (m: ClientMessage) => void; selectedId: 
   const onSelected = (m: (session: string) => ClientMessage) => {
     if (selectedId.value) send(m(selectedId.value));
   };
-  const addComment = (c: { path: string; side: "old" | "new"; line: number; lineText: string; text: string }) => onSelected((session) => ({ t: "comment_add", session, ...c }));
+  const addComment = (c: { path: string; side: "old" | "new"; line: number; lineText: string; text: string; turn?: number }) => onSelected((session) => ({ t: "comment_add", session, ...c }));
   const removeComment = (id: string) => onSelected((session) => ({ t: "comment_delete", session, id }));
   const setCommentStatus = (id: string, status: "open" | "resolved") => onSelected((session) => ({ t: "comment_status", session, id, status }));
   /** Another agent reads this session's diff and proposes review comments; a person accepts or dismisses each one. */

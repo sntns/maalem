@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { AppWindow, Check, ChevronDown, FolderGit2, Laptop, Plus } from "@lucide/vue";
+import { AppWindow, Check, ChevronDown, FolderGit2, Laptop, Plus, X } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import SelectMenu from "@/components/SelectMenu.vue";
 import { openMenuUnder } from "@/lib/contextmenu";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
@@ -13,9 +14,16 @@ const store = useMaalem();
 const { t } = useI18n();
 const newWorkspace = ref("");
 const creatingWorkspace = ref(false);
+/** The daemon to create it on: the one on screen unless another is picked. */
+const target = ref("");
+const targets = computed(() => (store.currentDaemon ? (store.relay?.daemons ?? []).filter((d) => d.online || d.id === store.currentDaemon) : []));
+function askName() {
+  target.value = store.currentDaemon ?? "";
+  creatingWorkspace.value = true;
+}
 function addWorkspace() {
   if (!newWorkspace.value.trim()) return;
-  store.createWorkspace(newWorkspace.value.trim());
+  store.createWorkspaceOn(target.value || undefined, newWorkspace.value.trim());
   newWorkspace.value = "";
   creatingWorkspace.value = false;
 }
@@ -43,14 +51,19 @@ const menu = (e: MouseEvent) =>
     { separator: true },
     store.workspace && { label: t("explorer.manageRepos"), icon: FolderGit2, action: () => store.showWorkspace() },
     store.workspace && { label: t("workspaceSelect.openInWindow"), icon: AppWindow, action: () => store.openWorkspaceWindow(store.workspace!.id) },
-    store.isAdmin && { label: t("workspaceSelect.new"), icon: Plus, action: () => (creatingWorkspace.value = true) },
+    store.isAdmin && { label: t("workspaceSelect.new"), icon: Plus, action: askName },
   ]);
 </script>
 
 <template>
   <div v-if="store.workspaces.length || others.length" class="min-w-0 flex-1">
-    <form v-if="creatingWorkspace" @submit.prevent="addWorkspace">
-      <input v-model="newWorkspace" @vue:mounted="$event.el.focus()" :placeholder="t('workspaceSelect.namePlaceholder')" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc.prevent="creatingWorkspace = false" @blur="creatingWorkspace = false" />
+    <form v-if="creatingWorkspace" class="flex flex-col gap-1 py-1" @submit.prevent="addWorkspace">
+      <SelectMenu v-if="targets.length > 1" v-model="target" :label="t('workspaceSelect.daemon')" :options="targets.map((d) => ({ value: d.id, label: d.name }))" class="h-7 w-full" />
+      <div class="flex items-center gap-1">
+        <!-- with a daemon to pick, leaving the field must not close the form: it has its own button then -->
+        <input v-model="newWorkspace" @vue:mounted="$event.el.focus()" :placeholder="t('workspaceSelect.namePlaceholder')" class="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" @keydown.esc.prevent="creatingWorkspace = false" @blur="targets.length > 1 || (creatingWorkspace = false)" />
+        <button v-if="targets.length > 1" type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent" :aria-label="t('common.close')" @click="creatingWorkspace = false"><X class="size-4" /></button>
+      </div>
     </form>
     <button v-else type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
       <span class="truncate">{{ store.workspace?.name ?? t("workspaceSelect.label") }}</span>

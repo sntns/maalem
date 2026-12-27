@@ -107,6 +107,7 @@ export const shellFr = {
     openInWindow: "Ouvrir ce workspace dans une nouvelle fenêtre",
     new: "Nouveau workspace",
     namePlaceholder: "Nom du workspace, Entrée pour créer",
+    daemon: "Démon qui reçoit le workspace",
   },
   hosted: {
     title: "Service hébergé",

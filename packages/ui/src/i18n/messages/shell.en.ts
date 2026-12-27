@@ -108,6 +108,7 @@ export const shellEn: typeof shellFr = {
     label: "Workspace",
     openInWindow: "Open this workspace in a new window",
     new: "New workspace",
+    daemon: "Daemon that gets the workspace",
     namePlaceholder: "Workspace name, Enter to create",
   },
   hosted: {

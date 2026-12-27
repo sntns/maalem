@@ -127,4 +127,25 @@ describe("createDiffLoader", () => {
     h.loader.want("turn:1");
     expect(h.asked).toEqual(["turn:1", "turn:2", "turn:3", "turn:1"]);
   });
+
+  test("a move while on its way, then closed before the answer: asked again when opened", async () => {
+    const h = harness();
+    h.loader.want("pending");
+    h.loader.moved();
+    h.loader.deactivate();
+    await h.answer(0, "old");
+    expect(h.asked).toEqual(["pending"]);
+    h.loader.activate();
+    expect(h.asked).toEqual(["pending", "pending"]);
+  });
+
+  test("a move while another view is wanted: going back does not show the answer from before the move", async () => {
+    const h = harness();
+    h.loader.want("pending");
+    h.loader.want("all");
+    h.loader.moved(); // "pending" is still on its way, asked before the move
+    h.loader.want("pending");
+    await h.answer(0, "before");
+    expect(h.asked.filter((k) => k === "pending")).toHaveLength(2);
+  });
 });

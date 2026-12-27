@@ -15,7 +15,13 @@ export const useEditor = defineStore("editor", () => {
     () => maalem.workspace?.id,
     (ws) => {
       const saved = localStorage.getItem(keyOf(ws));
-      state.value = saved ? L.restorePane(JSON.parse(saved)) : L.defaultPane();
+      let stored: unknown = null;
+      try {
+        stored = saved ? JSON.parse(saved) : null;
+      } catch {
+        /* a damaged entry: start from an empty pane rather than fail to open the page */
+      }
+      state.value = stored ? L.restorePane(stored) : L.defaultPane();
       if (isMobile.value) L.closePane(state.value); // a phone opens a session on its Transcript, whatever a desktop left open
     },
     { immediate: true },

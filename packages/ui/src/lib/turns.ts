@@ -162,11 +162,12 @@ export function offerReview(o: {
   byOther: boolean;
   /** The person's setting `review.autoOpen`. */
   enabled: boolean;
-  hasUnread: boolean;
+  /** The turn that just ended is one this person has to read (not only an older one passed over before). */
+  liveToRead: boolean;
   mobile: boolean;
   /** The session's page is the one shown. */
   onScreen: boolean;
-  /** The pane is closed or already on the Review: opening takes nothing from the person. */
+  /** The pane is closed: opening takes nothing from the person. */
   paneFree: boolean;
   typing: boolean;
   /** The window is visible and has the focus. */
@@ -175,7 +176,7 @@ export function offerReview(o: {
   if (o.liveTurn <= o.offeredUpTo) return "none";
   if (o.state === "failed") return "skip";
   if (o.state !== "idle" || o.queued > 0 || o.inboxPending > 0) return "none"; // not handed back yet: more may come
-  if (o.reviewer || o.byOther || !o.enabled || !o.hasUnread) return "skip";
+  if (o.reviewer || o.byOther || !o.enabled || !o.liveToRead) return "skip";
   if (o.mobile || !o.onScreen || !o.paneFree) return "skip";
   return o.visible && !o.typing ? "open" : "wait"; // writing to the agent: wait until it is sent (a new turn starts) or emptied
 }

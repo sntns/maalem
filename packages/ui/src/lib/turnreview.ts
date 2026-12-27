@@ -33,10 +33,11 @@ export function watchTurnReview() {
       reviewer: !!s.reviewOf,
       byOther: !!turn?.by && turn.by !== store.me?.id,
       enabled: store.setting<boolean>("review.autoOpen") !== false,
-      hasUnread: onScreen && store.unseenTurns.length > 0,
+      // the turn just handed back, not an older one already passed over: a reply that wrote nothing opens nothing
+      liveToRead: onScreen && store.unseenTurns.some((t) => t.seq === live),
       mobile: isMobile.value,
       onScreen,
-      paneFree: !editor.view.open, // the pane already shows something (the Review included): leave it as it is
+      paneFree: !editor.view.open, // an open pane (the Review included) is left as it is
       typing: composerHasText(),
       visible: document.visibilityState === "visible" && document.hasFocus(),
     });

@@ -243,7 +243,7 @@ describe("reviewEntry", () => {
 
 describe("offerReview", () => {
   // the agent handed back with a new turn, on screen, nothing in the way
-  const ok = { liveTurn: 9, offeredUpTo: 4, state: "idle", queued: 0, inboxPending: 0, reviewer: false, byOther: false, enabled: true, hasUnread: true, mobile: false, onScreen: true, paneFree: true, typing: false, visible: true };
+  const ok = { liveTurn: 9, offeredUpTo: 4, state: "idle", queued: 0, inboxPending: 0, reviewer: false, byOther: false, enabled: true, liveToRead: true, mobile: false, onScreen: true, paneFree: true, typing: false, visible: true };
 
   test("the agent handed back with a turn to read: open", () => {
     expect(offerReview(ok)).toBe("open");
@@ -264,7 +264,7 @@ describe("offerReview", () => {
     expect(offerReview({ ...ok, typing: true })).toBe("wait");
   });
   test("not for a failed turn, a reviewer's session, someone else's prompt, turned off, or nothing left to read", () => {
-    for (const o of [{ state: "failed" }, { reviewer: true }, { byOther: true }, { enabled: false }, { hasUnread: false }]) expect(offerReview({ ...ok, ...o })).toBe("skip");
+    for (const o of [{ state: "failed" }, { reviewer: true }, { byOther: true }, { enabled: false }, { liveToRead: false }]) expect(offerReview({ ...ok, ...o })).toBe("skip");
   });
   test("in the way and away at once: skipped, not kept for later", () => {
     expect(offerReview({ ...ok, paneFree: false, visible: false })).toBe("skip");

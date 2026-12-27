@@ -4,7 +4,7 @@
  * shows. Rules:
  * - an `immutable` key (a turn: two kept trees) is asked once and kept, up to `max` of them;
  * - an answer is shown only if its key is still the one wanted, whatever came in between;
- * - the same key is never asked twice at once; a move while it is on its way asks again when it comes back;
+ * - the same key is never asked twice at once; a move while it is on its way (wanted or not) asks again when it comes back;
  * - off screen nothing is asked: what was wanted or moved meanwhile is asked when it comes back, as is a failed answer;
  * - a failed answer (`error`) is shown but never kept.
  */
@@ -40,7 +40,8 @@ export function createDiffLoader<T extends { error?: string }>(o: {
       }
       if (wanted !== key) return;
       display(key, a);
-      if (flight.again && active) ask(key);
+      // moved while on its way: ask again now, or when the view comes back
+      if (flight.again) active ? ask(key) : (dirty = true);
     });
   }
 
@@ -57,11 +58,11 @@ export function createDiffLoader<T extends { error?: string }>(o: {
   }
 
   function moved() {
+    // whatever is on its way was asked before the move, even for a view not wanted right now
+    for (const [k, f] of onTheWay) if (!o.immutable(k)) f.again = true;
     if (wanted === null || o.immutable(wanted)) return;
     if (!active) return void (dirty = true);
-    const flight = onTheWay.get(wanted);
-    if (flight) flight.again = true;
-    else ask(wanted);
+    if (!onTheWay.has(wanted)) ask(wanted);
   }
 
   function activate() {

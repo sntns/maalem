@@ -114,7 +114,14 @@ try {
   lionel.send({ t: "repo_add", path: repoRoot });
   
   await new Promise((r) => setTimeout(r, 500));
-  bob.send({ t: "create", repo: repoRoot });
+  await bob.expectError("a member cannot name a folder of the machine", () => bob.send({ t: "create", repo: repoRoot }), "only an admin");
+  lionel.send({ t: "workspace_create", name: "Team" });
+  await lionel.waitFor("workspace", () => lionel.workspaces.some((w) => w.name === "Team"));
+  const team = lionel.workspaces.find((w) => w.name === "Team")!.id;
+  const registered = lionel.repos.find((r) => r.path === repoRoot)!.id;
+  lionel.send({ t: "workspace_add_repo", id: team, repoId: registered });
+  await lionel.waitFor("repo in workspace", () => lionel.workspaces.find((w) => w.id === team)!.repoIds.includes(registered));
+  bob.send({ t: "create", workspaceId: team });
   await bob.waitFor("bob session", () => bob.sessions.length === 1);
   const S = bob.sessions[0].id as string;
   check(bob.sessions[0].createdBy === bobId, "a session records who started it");

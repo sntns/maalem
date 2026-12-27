@@ -56,6 +56,8 @@ export interface App {
   sessions: Map<string, Session>;
   /** Open pages. */
   clients: Set<WebSocket>;
+  /** Sockets that only asked what waits on the person (`watch`). */
+  watchers: Set<WebSocket>;
   /** Who is behind each open page. */
   who: Map<WebSocket, UserInfo>;
   coordinator: Coordinator;
@@ -112,6 +114,21 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const store = new Store();
   const sessions = new Map<string, Session>();
   const clients = new Set<WebSocket>();
+  const watchers = new Set<WebSocket>();
+  /** What each watcher was last told: the session list changes more often than what waits. */
+  const told = new WeakMap<WebSocket, string>();
+  const tellWatcher = (ws: WebSocket) => {
+    const open = listSessions().filter((s) => s.state !== "closed" && !s.reviewOf);
+    const turnEnds: Record<string, number> = {};
+    for (const s of open) {
+      const end = sessions.get(s.id)?.events.findLast((e) => e.kind === "turn_end");
+      if (end) turnEnds[s.id] = end.ts;
+    }
+    const text = JSON.stringify({ t: "waiting", sessions: open, handoffs: store.coordination.listHandoffs().filter((h) => h.status === "pending"), turnEnds } satisfies ServerMessage);
+    if (told.get(ws) === text) return;
+    told.set(ws, text);
+    ws.send(text);
+  };
   const who = new Map<WebSocket, UserInfo>();
   const team = new Team(store, store.dataDir);
   const bootstrapToken = team.bootstrap(process.env.MAALEM_OWNER?.trim() || os.userInfo().username || "owner");
@@ -122,6 +139,12 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     taskWorkspace: (id) => store.tasks.workspaceOf(id),
   };
   const send = (ws: WebSocket, msg: ServerMessage) => {
+    if (watchers.has(ws)) {
+      if (ws.readyState !== ws.OPEN) return;
+      if (msg.t === "sessions" || msg.t === "handoffs") tellWatcher(ws);
+      else if (msg.t === "pong") ws.send(JSON.stringify(msg));
+      return;
+    }
     if (ws.readyState !== ws.OPEN) return;
     const out = scopeMessage(msg, scopes.get(ws), look);
     if (out) ws.send(JSON.stringify(out.t === "event" ? { ...out, ev: slimEvent(out.ev) } : out.t === "events" ? { ...out, list: out.list.map(slimEvent) } : out));
@@ -411,7 +434,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const app: App = {
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
-    send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
+    watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
   };

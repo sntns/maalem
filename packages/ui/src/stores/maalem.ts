@@ -2,6 +2,7 @@ import { UNTITLED, isAdminRole, checksGate, foldChecks, foldPromptQueue, isServe
 import type { PreviewState, ExternalConversation, ExternalSession, KeptSession, FolderChanges, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { beforeLeaving } from "@/lib/backstack";
+import { createDaemonWatch } from "@/lib/daemonwatch";
 import { readPlace, writePlace } from "@/lib/place";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
 import { Connection } from "@/lib/connection";
@@ -153,9 +154,68 @@ export const useMaalem = defineStore("maalem", () => {
   /** A notification was clicked: the page brings that session forward (App.vue). */
   const notificationOpened = ref<{ session: string }>();
   function onNotification(c: NotificationClick) {
-    if (c.permission && c.optionId) send({ t: "permission", session: c.session, id: c.permission, optionId: c.optionId });
-    else notificationOpened.value = { session: c.session };
+    const elsewhere = c.daemon && c.daemon !== chosenDaemon() ? c.daemon : undefined;
+    // answered without going there: the watching connection reaches that daemon
+    if (c.permission && c.optionId) {
+      const msg = { t: "permission", session: c.session, id: c.permission, optionId: c.optionId } as const;
+      if (elsewhere) watching.send(elsewhere, msg);
+      else send(msg);
+    } else if (elsewhere) switchDaemon(elsewhere, c.workspace ?? "", c.session);
+    else {
+      if (c.workspace) openWorkspace(c.workspace);
+      notificationOpened.value = { session: c.session };
+    }
   }
+  // Through the hosted service, the other daemons (and the other workspaces of this one) are watched: see lib/daemonwatch.ts
+  const watching = createDaemonWatch({
+    socket: (id) => new RtcSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/app/ws`, id),
+  });
+  watch(
+    () => (auth.value === "ready" && relay.value ? relay.value.daemons.filter((d) => d.online).map((d) => d.id).join(" ") : ""),
+    (ids) => watching.set(ids ? ids.split(" ") : []),
+    { immediate: true },
+  );
+  /** What waits where the page does not look: other daemons, and the other workspaces of this one. */
+  const waitingElsewhere = computed(() =>
+    Object.entries(watching.state.value).map(([daemon, w]) => {
+      const items = attentionItems({ sessions: w.sessions, handoffs: w.handoffs, lastTurnEnd: w.turnEnds, seenAt: seenAt.value, lastVisit: lastVisit.value });
+      const workspaceOf = new Map(w.sessions.map((x) => [x.id, x.workspaceId]));
+      return { daemon, items: items.map((i) => ({ ...i, workspaceId: workspaceOf.get(i.sessionId) })) };
+    }),
+  );
+  /** The page shows these itself (its own list and notifications). */
+  const onScreen = (daemon: string, workspaceId?: string) => daemon === currentDaemon.value && workspaceId === workspace.value?.id;
+  const elsewhereCount = (daemon: string, workspaceId: string) => (onScreen(daemon, workspaceId) ? 0 : (waitingElsewhere.value.find((x) => x.daemon === daemon)?.items.filter((i) => i.workspaceId === workspaceId).length ?? 0));
+  const remoteNotifiers = new Map<string, ReturnType<typeof createNotifier>>();
+  const notifierOf = (daemon: string) => remoteNotifiers.get(daemon) ?? remoteNotifiers.set(daemon, createNotifier()).get(daemon)!;
+  watch(watching.opened, (now, before) => {
+    for (const id of Object.keys(now)) if (now[id] !== before?.[id]) notifierOf(id).quiet();
+  });
+  let remoteAsking = new Set<string>();
+  watch(waitingElsewhere, (all) => {
+    const enabled = setting<boolean>("ui.notifications") === true;
+    const supported = notificationsSupported();
+    const asked = new Set(all.flatMap((x) => x.items.filter((i) => i.kind === "approval").map((i) => i.sessionId)));
+    for (const id of remoteAsking) if (!asked.has(id)) void closeNotification(id);
+    remoteAsking = asked;
+    const names = { allow: t("attention.allow"), reject: t("attention.reject") };
+    for (const { daemon, items } of all) {
+      // all of them go through the notifier: one that leaves the screen later is not news then
+      const show = notifierOf(daemon).pick(items, { enabled, focused: false, selectedId: null, supported }) as typeof items;
+      const news = show.filter((i) => !onScreen(daemon, i.workspaceId));
+      if (!news.length) continue;
+      const name = relay.value?.daemons.find((d) => d.id === daemon)?.name ?? "";
+      void notificationsAllowed().then((ok) => {
+        if (ok) for (const i of news) void showNotification(`Maalem · ${name} — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification, { daemon, workspace: i.workspaceId });
+      });
+    }
+  });
+  if (typeof document !== "undefined") {
+    setInterval(() => document.visibilityState === "visible" && watching.checkAlive(), 20_000);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && watching.checkAlive());
+  }
+  // the list says which daemons are there, and what their workspaces are
+  setInterval(() => auth.value === "ready" && relay.value && document.visibilityState === "visible" && void refreshDaemons(), 30_000);
   if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (e) => {
       const m = e.data as ({ t?: string } & NotificationClick) | undefined;
@@ -539,13 +599,13 @@ export const useMaalem = defineStore("maalem", () => {
    * Another daemon's workspace, picked in the workspace menu. The page starts over: nothing it holds (sessions, logs,
    * open files) belongs to the other daemon.
    */
-  function switchDaemon(id: string, workspace: string) {
+  function switchDaemon(id: string, workspace: string, session?: string) {
     rememberDaemon(id);
     for (const storage of [sessionStorage, localStorage]) {
       if (workspace) storage.setItem("maalem.workspace", workspace);
       else storage.removeItem("maalem.workspace");
     }
-    writePlace({}, sessionStorage, localStorage);
+    writePlace(session ? { session, detail: true } : {}, sessionStorage, localStorage);
     const url = new URL(location.href);
     if (workspace) url.searchParams.set("w", workspace);
     else url.searchParams.delete("w");
@@ -832,5 +892,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, elsewhereCount, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, openPath, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

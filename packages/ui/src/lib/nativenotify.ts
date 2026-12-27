@@ -52,6 +52,6 @@ export function nativeClicks(bridge: Bridge, onClick: (c: NotificationClick) => 
   bridge.addListener(PLUGIN, "localNotificationActionPerformed", (e) => {
     const { actionId, notification } = e as { actionId: string; notification: { extra?: NotificationData } };
     const data = notification.extra;
-    if (data?.session) onClick({ session: data.session, permission: data.permission, optionId: data.choices?.[actionId] });
+    if (data?.session) onClick({ session: data.session, permission: data.permission, optionId: data.choices?.[actionId], daemon: data.daemon, workspace: data.workspace });
   });
 }

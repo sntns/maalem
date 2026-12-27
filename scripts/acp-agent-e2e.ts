@@ -375,6 +375,28 @@ try {
   check(foldAudit(p.events[bs] ?? [], () => "Tester").some((x) => x.code.startsWith("budget.reached") && x.params.scope === "session"), "the audit timeline mentions the budget");
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: null });
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.mode", value: null });
+
+  // a socket that only watches, as a page keeps one for each daemon it does not show
+  const watcher = new Page();
+  watcher.autoAnswer = "allow";
+  const told: any[] = [];
+  watcher.onMessage = (m) => told.push(m);
+  await watcher.opened();
+  watcher.send({ t: "watch" });
+  await watcher.until("first notice", () => told.some((m) => m.t === "waiting"));
+  p.autoAnswer = "none" as never;
+  const answering = p.onMessage;
+  p.onMessage = undefined as never;
+  p.send({ t: "prompt", session: sid, text: "write notes/w.txt watched" });
+  await watcher.until("approval", () => told.some((m) => m.t === "waiting" && m.sessions.find((x: any) => x.id === sid)?.ask));
+  const asked = told.findLast((m) => m.t === "waiting").sessions.find((x: any) => x.id === sid);
+  check(asked.pendingApprovals === 1 && asked.workspaceId === ws.id, "a watching socket is told a session waits for an approval");
+  watcher.send({ t: "permission", session: sid, id: asked.ask.id, optionId: asked.ask.options.find((o: any) => o.kind === "allow_once").optionId });
+  await watcher.until("turn end", () => told.some((m) => m.t === "waiting" && m.turnEnds[sid] && m.sessions.some((x: any) => x.id === sid && !x.ask && x.state === "idle")));
+  check(true, "it answers from there, and hears the turn end");
+  check(!told.slice(told.findIndex((m) => m.t === "waiting")).some((m) => !["waiting", "pong"].includes(m.t)), "and gets nothing else", JSON.stringify([...new Set(told.map((m) => m.t))]));
+  p.onMessage = answering;
+  p.autoAnswer = "allow";
 } catch (e) {
   failed++;
   console.log(`FAIL  ${(e as Error).message}`);

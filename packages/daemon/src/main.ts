@@ -141,6 +141,7 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
   ws.on("close", () => {
     clients.delete(ws);
     app.scopes.delete(ws);
+    app.watchers.delete(ws);
     who.delete(ws);
     app.pushUsers();
   });

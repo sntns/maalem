@@ -75,6 +75,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "repo_files":
     case "repo_file":
     case "pong":
+    case "waiting": // only ever sent to a `watch` socket, which asks for every workspace
     case "ui_file":
     case "incompatible":
     case "error":

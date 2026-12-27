@@ -13,7 +13,7 @@ export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, log_earlier: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, history_done: 1, kept: 1, folder_changes: 1, folder_diff: 1, checks: 1,
   preview: 1, preview_state: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1,
   contract: 1, diff: 1, review_diff: 1, agent_check_result: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, repo_file: 1, file: 1, tool_images: 1,
-  comments: 1, pong: 1, ui_file: 1, incompatible: 1, error: 1,
+  comments: 1, pong: 1, waiting: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
 
 /** What a page may safely hand to its message handler: an object whose `t` is a message type this version knows. */
@@ -99,6 +99,8 @@ export type ServerMessage =
   | { t: "tool_images"; session: string; toolCallId: string; images: { mime: string; data: string }[] }
   | { t: "comments"; session: string; list: ReviewComment[] }
   | { t: "pong" }
+  /** To a `watch` socket: enough to tell what waits (`turnEnds` = when each session's last turn ended). */
+  | { t: "waiting"; sessions: SessionSummary[]; handoffs: HandoffInfo[]; turnEnds: Record<string, number> }
   | { t: "ui_file"; path: string; found: boolean; mime?: string; /** base64 */ data?: string }
   /** Answer to a `hello` whose protocol version is not the daemon's: nothing else is sent to that page. */
   | { t: "incompatible"; server: number; client: number }

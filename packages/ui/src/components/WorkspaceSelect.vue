@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AppWindow, Check, ChevronDown, FolderGit2, Laptop, Plus, X } from "@lucide/vue";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { openMenuUnder } from "@/lib/contextmenu";
 import { useMaalem } from "@/stores/maalem";
@@ -29,24 +29,21 @@ function addWorkspace() {
 }
 const others = computed(() => (store.currentDaemon ? (store.relay?.daemons ?? []).filter((d) => d.id !== store.currentDaemon && d.workspaces.length) : []));
 const here = computed(() => (others.value.length ? store.relay?.daemons.find((d) => d.id === store.currentDaemon)?.name : undefined));
-// the service only says what the daemons hold when asked
-let timer: ReturnType<typeof setInterval> | undefined;
-onMounted(() => {
-  if (!store.relay) return;
-  void store.refreshDaemons();
-  timer = setInterval(() => document.visibilityState === "visible" && void store.refreshDaemons(), 30_000);
-});
-onBeforeUnmount(() => clearInterval(timer));
+// the service only says what the daemons hold when asked (the store asks again from time to time)
+onMounted(() => store.relay && void store.refreshDaemons());
+/** How many things wait in a workspace one is not looking at. */
+const count = (daemon: string | undefined, workspace: string) => (daemon ? store.elsewhereCount(daemon, workspace) : 0);
+const waiting = computed(() => (store.relay?.daemons ?? []).some((d) => d.workspaces.some((w) => count(d.id, w.id))));
 const header = (label: string) => ({ label, icon: Laptop, disabled: true, action: () => {} });
 const menu = (e: MouseEvent) =>
   openMenuUnder(e, [
     here.value !== undefined && header(here.value),
-    ...store.workspaces.map((w) => ({ label: w.name, ...(w.id === store.workspace?.id ? { icon: Check } : {}), action: () => store.openWorkspace(w.id) })),
+    ...store.workspaces.map((w) => ({ label: w.name, ...(w.id === store.workspace?.id ? { icon: Check } : {}), ...(count(store.currentDaemon, w.id) ? { hint: `● ${count(store.currentDaemon, w.id)}` } : {}), action: () => store.openWorkspace(w.id) })),
     ...others.value.flatMap((d) => [
       { separator: true as const },
       header(d.online ? d.name : `${d.name} · ${t("relay.offline")}`),
       // the daemon's name again beside each: a filtered menu drops the headers
-      ...d.workspaces.map((w) => ({ label: w.name, hint: d.name, disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) })),
+      ...d.workspaces.map((w) => ({ label: w.name, hint: count(d.id, w.id) ? `● ${count(d.id, w.id)} · ${d.name}` : d.name, disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) })),
     ]),
     { separator: true },
     store.workspace && { label: t("explorer.manageRepos"), icon: FolderGit2, action: () => store.showWorkspace() },
@@ -68,6 +65,7 @@ const menu = (e: MouseEvent) =>
     <button v-else type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
       <span class="truncate">{{ store.workspace?.name ?? t("workspaceSelect.label") }}</span>
       <span v-if="here" class="truncate text-xs font-normal text-muted-foreground">{{ here }}</span>
+      <span v-if="waiting" class="size-2 shrink-0 rounded-full bg-amber-500" />
       <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
     </button>
   </div>

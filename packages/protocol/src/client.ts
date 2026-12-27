@@ -144,6 +144,11 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Ask the agent for the account's usage limits (plan windows, per-model weekly limits). */
   /** Liveness check: the page asks, the daemon answers `pong`. A socket that slept with the tab or the laptop looks open but is dead. */
   z.object({ t: z.literal("ping") }),
+  /**
+   * Instead of `hello`: this socket only wants to know what waits on the person, in every workspace (`waiting`), and
+   * gets nothing else. A page keeps one per daemon of the hosted service, to notify about those it does not show.
+   */
+  z.object({ t: z.literal("watch") }),
   /** A file of the UI build this daemon serves (`/` is index.html), so a page that came through the hosted service can run the same build as the daemon. */
   z.object({ t: z.literal("ui_file"), path: z.string().min(1).max(300) }),
   z.object({ t: z.literal("quota_status"), session: sessionId }),

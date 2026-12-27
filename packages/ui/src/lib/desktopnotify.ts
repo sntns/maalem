@@ -5,12 +5,17 @@ import { nativeAllowed, nativeBridge, nativeClicks, nativeClose, nativeShow } fr
 export interface NotificationData {
   session: string;
   permission?: string;
+  /** Set when the session is on another daemon, or another workspace, than the page shows. */
+  daemon?: string;
+  workspace?: string;
   /** The option id behind each action button. */
   choices?: Record<string, string>;
 }
 export interface NotificationClick {
   session: string;
   permission?: string;
+  daemon?: string;
+  workspace?: string;
   /** Set when an answer button was used. */
   optionId?: string;
 }
@@ -69,8 +74,9 @@ export function watchNotificationClicks(onClick: (c: NotificationClick) => void)
   if (bridge) nativeClicks(bridge, onClick);
 }
 
-export async function showNotification(title: string, item: AttentionItem, label: string, names: { allow: string; reject: string }, onClick: (c: NotificationClick) => void): Promise<void> {
-  const { body, actions, data } = describe(item, label, names);
+export async function showNotification(title: string, item: AttentionItem, label: string, names: { allow: string; reject: string }, onClick: (c: NotificationClick) => void, from?: { daemon: string; workspace?: string }): Promise<void> {
+  const { body, actions, data: own } = describe(item, label, names);
+  const data: NotificationData = { ...own, ...from };
   const tag = tagOf(item.sessionId);
   const bridge = nativeBridge();
   if (bridge) return nativeShow(bridge, title, body, actions, data);
@@ -81,7 +87,7 @@ export async function showNotification(title: string, item: AttentionItem, label
   n.onclick = () => {
     window.focus();
     n.close();
-    onClick({ session: data.session });
+    onClick({ session: data.session, ...from });
   };
   plain.set(tag, n);
 }

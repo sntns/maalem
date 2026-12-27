@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { ExtensionSummary } from "@maalem/protocol";
 import type { UiApi, UiExtension } from "@maalem/ext-api";
 import * as Vue from "vue";
@@ -100,7 +101,7 @@ export async function sync(list: ExtensionSummary[]) {
       ext.activate(apiFor(e.id));
     } catch (err) {
       console.error(`extension ${e.id}: UI half failed to load`, err);
-      toast.error(`Extension ${e.name} : ${err instanceof Error ? err.message : err}`);
+      toast.error(t("store.extensionFailed", { name: e.name, error: err instanceof Error ? err.message : String(err) }));
     }
   }
 }

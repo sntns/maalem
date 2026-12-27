@@ -159,6 +159,7 @@ export const workspaceFr = {
     stale: "périmé",
   },
   coordination: {
+    contentPlaceholder: "Ex. POST /login -> {'{'} token: string, expiresAt: number {'}'}",
     title: "Coordination",
     toValidate: "{count} à valider",
     help: "Les agents d'une tâche peuvent se proposer des messages et des changements du contrat. Rien ne passe d'une session à l'autre sans votre accord, et vous pouvez modifier le texte.",

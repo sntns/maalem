@@ -161,6 +161,7 @@ export const workspaceEn: typeof workspaceFr = {
     stale: "stale",
   },
   coordination: {
+    contentPlaceholder: "E.g. POST /login -> {'{'} token: string, expiresAt: number {'}'}",
     title: "Coordination",
     toValidate: "{count} to review",
     help: "The agents of a task can propose messages and contract changes to each other. Nothing goes from one session to another without your approval, and you can edit the text.",

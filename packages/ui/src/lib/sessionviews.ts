@@ -1,5 +1,6 @@
 import { Eye, GitCompareArrows, Globe, Images, MessagesSquare, Monitor, Send, Server, Smartphone, SquareTerminal, type LucideIcon } from "@lucide/vue";
 import { computed } from "vue";
+import { t } from "@/i18n";
 import * as L from "@/lib/editorlayout";
 import { mobileDetail } from "@/lib/mobile";
 import { previewEntries, previewSub } from "@/lib/preview";
@@ -11,8 +12,8 @@ export type SessionView = { key: string; panel: L.Panel; sub?: string; label: st
 const SUB_ICONS: Record<string, LucideIcon> = { services: Server, web: Globe, api: Send, artifacts: Images, "ext:android:android": Smartphone, "ext:terminal:terminal": SquareTerminal, "ext:vm:vm": Monitor };
 export const previewView = (e: { key: string; label: string }): SessionView => ({ key: `preview:${e.key}`, panel: "preview", sub: e.key, label: e.label, icon: SUB_ICONS[e.key] ?? Eye });
 export const sessionViews = computed<SessionView[]>(() => [
-  { key: "transcript", panel: "transcript", label: "Transcript", icon: MessagesSquare },
-  { key: "review", panel: "review", label: "Review", icon: GitCompareArrows },
+  { key: "transcript", panel: "transcript", label: t("session.transcript"), icon: MessagesSquare },
+  { key: "review", panel: "review", label: t("session.review"), icon: GitCompareArrows },
   ...previewEntries.value.map(previewView),
 ]);
 

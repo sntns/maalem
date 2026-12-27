@@ -3,6 +3,7 @@ import { History, ShieldQuestion } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import HandoffCard from "./HandoffCard.vue";
+import { formatTag } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,7 +36,7 @@ function save() {
   store.saveContract(props.taskId, draft.value, summary.value.trim(), notify.value);
 }
 const authorOf = (a: string) => (a === "human" ? t("coordination.aHuman") : a.startsWith("user:") ? store.userName(a) : store.sessionLabel(a));
-const ago = (t: number) => new Date(t).toLocaleString();
+const ago = (at: number) => new Date(at).toLocaleString(formatTag.value);
 </script>
 
 <template>
@@ -58,7 +59,7 @@ const ago = (t: number) => new Date(t).toLocaleString();
       </div>
       <div class="flex flex-col gap-2 p-3">
         <i18n-t keypath="coordination.contractHelp" tag="p" scope="global" class="text-xs text-muted-foreground"><template #tool><code>contract_get</code></template></i18n-t>
-        <Textarea v-model="draft" rows="8" placeholder="Ex. POST /login -> { token: string, expiresAt: number }" class="font-mono text-xs" />
+        <Textarea v-model="draft" rows="8" :placeholder="t('coordination.contentPlaceholder')" class="font-mono text-xs" />
         <div class="flex flex-wrap items-center gap-2">
           <Input v-model="summary" :placeholder="t('coordination.summaryPlaceholder')" class="h-8 max-w-xs text-xs" />
           <label class="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><input v-model="notify" type="checkbox" class="accent-primary" /> {{ t("coordination.notify") }}</label>

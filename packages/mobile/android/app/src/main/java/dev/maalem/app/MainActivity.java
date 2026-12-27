@@ -2,9 +2,12 @@ package dev.maalem.app;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
@@ -36,12 +39,28 @@ public class MainActivity extends BridgeActivity {
             }
         });
 
+        // the page tells which theme it paints (`lib/theme.ts`): what is behind the system bars follows
+        getBridge().getWebView().addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void setDark(boolean dark) {
+                runOnUiThread(() -> paintBars(dark));
+            }
+        }, "MaalemApp");
+
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 back();
             }
         });
+    }
+
+    /** The colours are the page's background, dark and light. */
+    private void paintBars(boolean dark) {
+        int color = dark ? Color.rgb(9, 9, 11) : Color.WHITE;
+        getWindow().getDecorView().setBackgroundColor(color);
+        View page = (View) getBridge().getWebView().getParent();
+        page.setBackgroundColor(color);
     }
 
     private static boolean leavesForGithub(String from, Uri to) {

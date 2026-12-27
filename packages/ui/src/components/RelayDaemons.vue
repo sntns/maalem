@@ -51,9 +51,7 @@ const { t } = useI18n();
   height: 100%; display: flex; justify-content: center; overflow: auto; padding: 2rem 1.25rem;
   color: var(--text); background: radial-gradient(120% 90% at 50% 0, var(--bg2), var(--bg));
 }
-@media (prefers-color-scheme: light) {
-  .brand-page { --bg: #eef6f4; --bg2: #ddebe8; --card: #fff; --line: #c4dad7; --text: #043a46; --muted: #3f6f7b; --accent: #2f7384; --btn: #043a46; --btn-text: #d4eae3; --soft: #e8f2ef; }
-}
+:global(html:not(.dark) .brand-page) { --bg: #eef6f4; --bg2: #ddebe8; --card: #fff; --line: #c4dad7; --text: #043a46; --muted: #3f6f7b; --accent: #2f7384; --btn: #043a46; --btn-text: #d4eae3; --soft: #e8f2ef; }
 .brand-wrap { width: 100%; max-width: 34rem; margin: auto 0; display: flex; flex-direction: column; align-items: center; }
 .brand { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.5rem; color: var(--text); text-decoration: none; }
 .brand b { font-size: 1.6rem; letter-spacing: 0.02em; }

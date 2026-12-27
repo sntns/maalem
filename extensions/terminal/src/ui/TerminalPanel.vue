@@ -72,12 +72,25 @@ const unsub = [
   }),
 ];
 
-onMounted(() => {
+/** The page's colours, as the terminal can read them (it does not know `oklch`). */
+function pageColors() {
   const css = getComputedStyle(document.body);
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const rgb = (color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+  };
+  return { background: rgb(css.backgroundColor), foreground: rgb(css.color) };
+}
+
+onMounted(() => {
   term = new Terminal({
     cursorBlink: true,
     ...look(),
-    theme: { background: css.backgroundColor, foreground: css.color },
+    theme: pageColors(),
+    minimumContrastRatio: 4.5, // the usual terminal colours are made for a dark background
     scrollback: 5000,
   });
   fit = new FitAddon();
@@ -87,9 +100,12 @@ onMounted(() => {
   term.onResize(({ cols, rows }) => current && api.send("resize", { id: current, cols, rows }));
   observer = new ResizeObserver(refit);
   observer.observe(host.value!);
-  // The zoom and code font settings are applied to the root element's style.
-  styles = new MutationObserver(refit);
-  styles.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+  // The zoom and code font settings are applied to the root element's style, the theme to its class.
+  styles = new MutationObserver(() => {
+    if (term) term.options.theme = pageColors();
+    refit();
+  });
+  styles.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
   open();
   term.focus();
 });

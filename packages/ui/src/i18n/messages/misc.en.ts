@@ -115,6 +115,15 @@ export const miscEn: typeof miscFr = {
     github: { pollSeconds: { label: "GitHub refresh", description: "Interval, in seconds, between two reads of the list and of the open request while the tab is visible (mind the API's rate limits)." } },
     gitlab: { pollSeconds: { label: "GitLab refresh", description: "Interval, in seconds, between two reads of the list and of the open request while the tab is visible (mind the API's rate limits)." } },
     ui: {
+      theme: {
+        label: "Theme",
+        description: "Colours of the interface: dark, light, or as the system.",
+        options: {
+          dark: "Dark",
+          light: "Light",
+          system: "System"
+        }
+      },
       zoom: {
         label: "Interface zoom",
         description: "Scale of all text and spacing, as a percentage."

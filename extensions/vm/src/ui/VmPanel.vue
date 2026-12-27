@@ -83,6 +83,19 @@ function detach() {
   state.value = "";
 }
 
+/** The page's colours, as the terminal can read them (it does not know `oklch`). */
+function pageColors() {
+  const css = getComputedStyle(document.body);
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const rgb = (color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+  };
+  return { background: rgb(css.backgroundColor), foreground: rgb(css.color) };
+}
+
 function connect() {
   detach();
   const target = end.value;
@@ -91,7 +104,6 @@ function connect() {
   error.value = "";
   state.value = "connecting";
   if (target.kind === "serial") {
-    const css = getComputedStyle(document.body);
     const root = getComputedStyle(document.documentElement);
     term = new Terminal({
       cursorBlink: true,
@@ -99,7 +111,8 @@ function connect() {
       scrollback: 5000,
       fontSize: Math.round((parseFloat(root.fontSize) || 16) * 0.75),
       fontFamily: root.getPropertyValue("--font-mono") || "ui-monospace, Menlo, monospace",
-      theme: { background: css.backgroundColor, foreground: css.color },
+      theme: pageColors(),
+      minimumContrastRatio: 4.5, // the usual terminal colours are made for a dark background
     });
     fit = new FitAddon();
     term.loadAddon(fit);
@@ -178,6 +191,9 @@ onMounted(() => {
 });
 onActivated(start);
 onDeactivated(stop);
+const themed = new MutationObserver(() => term && (term.options.theme = pageColors()));
+themed.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+onBeforeUnmount(() => themed.disconnect());
 onBeforeUnmount(() => {
   stop();
   detach();

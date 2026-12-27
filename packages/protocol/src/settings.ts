@@ -32,6 +32,7 @@ export type SettingDef = Base &
 
 /** The settings of the core. Extensions declare theirs in their daemon half (`settings`). */
 export const CORE_SETTINGS: SettingDef[] = [
+  { key: "ui.theme", label: "Thème", description: "Couleurs de l'interface : sombre, clair, ou comme le système.", category: "Apparence", scopes: ["user"], type: "enum", default: "dark", options: [{ value: "dark", label: "Sombre" }, { value: "light", label: "Clair" }, { value: "system", label: "Système" }] },
   { key: "ui.zoom", label: "Zoom de l'interface", description: "Échelle de tout le texte et des espacements, en pourcentage.", category: "Apparence", scopes: ["user"], type: "number", default: 100, min: 70, max: 160, step: 5 },
   { key: "ui.codeFontFamily", label: "Police du code", description: "Police à chasse fixe du code et des diffs (par exemple « JetBrains Mono »). Vide : Geist Mono. Elle doit être installée sur votre machine.", category: "Apparence", scopes: ["user"], type: "string", default: "", maxLength: 100 },
   { key: "ui.language", label: "Langue de l'interface", description: "Langue des menus et des messages. Par défaut : anglais. « Automatique » suit celle du navigateur. Les textes qui ne sont pas encore traduits restent en français.", category: "Apparence", scopes: ["user"], type: "enum", default: "en", options: [{ value: "auto", label: "Automatique" }, { value: "fr", label: "Français" }, { value: "en", label: "English" }] },

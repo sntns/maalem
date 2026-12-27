@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dark, setTheme, type ThemeChoice } from "@/lib/theme";
 import { ChevronsUpDown, GitBranch, History, Link2, Play, ShieldCheck, SquareTerminal, Swords } from "@lucide/vue";
 import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
@@ -109,6 +110,7 @@ const onKey = (e: KeyboardEvent) => {
     if (panelFits(store.view.kind)) sidebarOpen.value = !sidebarOpen.value; // the other pages have no side panel
   }
 };
+watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
 watch(
   () => [store.setting<number>("ui.zoom"), store.setting<string>("ui.codeFontFamily")] as const,
@@ -131,7 +133,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
   <!-- what scrolls does so inside: nothing may make the page itself scroll (`clip`, unlike `hidden`, cannot be scrolled by code either) -->
   <div class="relative h-[var(--app-height,100dvh)] overflow-clip bg-background text-foreground">
     <div class="window-drag" /><!-- first, so that what one can click is taken out of it -->
-    <Toaster position="top-right" theme="dark" />
+    <Toaster position="top-right" :theme="dark ? 'dark' : 'light'" />
     <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
       <span>{{ t("app.incompatible", { server: store.incompatible.server, client: store.incompatible.client }) }}</span>
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>

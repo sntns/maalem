@@ -142,7 +142,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     if (watchers.has(ws)) {
       if (ws.readyState !== ws.OPEN) return;
       if (msg.t === "sessions" || msg.t === "handoffs") tellWatcher(ws);
-      else if (msg.t === "pong") ws.send(JSON.stringify(msg));
+      // an approval given from a notification that is refused must not look like it worked
+      else if (msg.t === "pong" || msg.t === "error") ws.send(JSON.stringify(msg));
       return;
     }
     if (ws.readyState !== ws.OPEN) return;

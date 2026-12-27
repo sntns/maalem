@@ -13,7 +13,7 @@ export interface Waiting {
  * One small connection (`watch`) to each daemon of the hosted service, so that the page hears what waits on the person
  * on the machines and workspaces it does not show. Nothing but that travels on them.
  */
-export function createDaemonWatch(d: { socket: (daemon: string) => SocketLike; retryMs?: number }) {
+export function createDaemonWatch(d: { socket: (daemon: string) => SocketLike; retryMs?: number; failed?: (daemon: string, message: string) => void }) {
   const links = new Map<string, Connection>();
   const state = shallowRef<Record<string, Waiting>>({});
   /** Grows at each (re)connection of a daemon: what comes then was already waiting, it is not news. */
@@ -38,6 +38,9 @@ export function createDaemonWatch(d: { socket: (daemon: string) => SocketLike; r
       onMessage: (msg) => {
         const m = msg as { t?: string } & Waiting;
         // a daemon too old to be watched answers with an error: ignored, like anything else
+        // an answer given through this connection was refused (the "cannot watch" of an old daemon is not one)
+        const e = msg as { t?: string; message?: string; code?: string };
+        if (e?.t === "error" && e.code === "forbidden" && e.message) d.failed?.(id, e.message);
         if (m?.t === "waiting") state.value = { ...state.value, [id]: { sessions: m.sessions, handoffs: m.handoffs, turnEnds: m.turnEnds } };
       },
       // revoked: nothing to retry

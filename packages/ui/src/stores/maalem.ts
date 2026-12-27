@@ -169,6 +169,7 @@ export const useMaalem = defineStore("maalem", () => {
   // Through the hosted service, the other daemons (and the other workspaces of this one) are watched: see lib/daemonwatch.ts
   const watching = createDaemonWatch({
     socket: (id) => new RtcSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/app/ws`, id),
+    failed: (_daemon, message) => void toast.error(message),
   });
   watch(
     () => (auth.value === "ready" && relay.value ? relay.value.daemons.filter((d) => d.online).map((d) => d.id).join(" ") : ""),

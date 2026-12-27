@@ -9,6 +9,7 @@ import { invalid, DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSe
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
+import { stripEnv } from "./env.js";
 import { isAuthRequired, isOwnLogin, loginMethods, runLogin, type LoginMethod, type LoginRun } from "./agent-login.js";
 import { decidePermission } from "./permission-policy.js";
 import { WorktreeFiles, type Mount } from "./worktree-files.js";
@@ -950,7 +951,7 @@ export class Session {
     this.note("auth_login", { method: m.id, state: "started", by });
     let lines = 0;
     const run = runLogin(m, {
-      env: { ...process.env, ...launch.env },
+      env: { ...stripEnv(process.env), ...launch.env },
       cwd: this.cwd,
       onText: (text) => {
         if (lines++ < 60) this.note("auth_login", { method: m.id, state: "output", text: text.trim().slice(0, 600) });

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { AgentProvider } from "@maalem/ext-api";
 import { buildPolicy, confine, detectEngine, summarize, type ConfinementSummary } from "./confine.js";
 import type { Mount } from "./worktree-files.js";
+import { stripEnv } from "./env.js";
 
 export interface AgentProcess {
   child: ChildProcessWithoutNullStreams;
@@ -27,6 +28,6 @@ export function spawnAgent(o: { provider: AgentProvider; cwd: string; mounts: re
     launch = confine(launch, policy, engine);
     confinement = summarize(policy, engine);
   }
-  const child = spawn(launch.command, launch.args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...launch.env } });
+  const child = spawn(launch.command, launch.args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...stripEnv(process.env), ...launch.env } });
   return { child, confinement };
 }

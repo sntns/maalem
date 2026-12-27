@@ -136,8 +136,16 @@ export const useMaalem = defineStore("maalem", () => {
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
   const transcript = computed(() => buildTranscript(log.conversation(selectedId.value ?? "")));
-  /** The selected session's turns, for the turn-by-turn review (lib/turns.ts). */
-  const turns = computed(() => turnsOf((selected.value?.mounts.length ?? 0) > 1, transcript.value));
+  /**
+   * The selected session's turns, for the turn-by-turn review (lib/turns.ts). Counted over the whole log the page holds: a long
+   * session's first load leaves out only the older conversation's text (`partial`), never its prompts and turns, so the numbers
+   * and what is left to read do not depend on how much of the conversation is drawn (older turns just have no opening sentence).
+   */
+  const turns = computed(() => {
+    const id = selectedId.value ?? "";
+    const whole = log.partial[id] === undefined ? transcript.value : buildTranscript(log.events[id] ?? []);
+    return turnsOf((selected.value?.mounts.length ?? 0) > 1, whole);
+  });
   const { attention, everywhere, markSeen, turnOffered, markOffered, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer } = createAttention({ send, relay: relaySlice, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspaces, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon });
   /** The last turn of each session that ended while this page was open. */
   const liveTurn = ref<Record<string, number>>({});

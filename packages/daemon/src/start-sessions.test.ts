@@ -159,7 +159,8 @@ describe("startSessions", () => {
   });
   test("without a workspace one is found or made from the repositories", async () => {
     const d = deps({ provider: undefined });
-    const p = await planStart(req({ repoIds: ["a"] }), member, d);
+    await expect(planStart(req({ repoIds: ["a"] }), member, d)).rejects.toThrow("choose a workspace");
+    const p = await planStart(req({ repoIds: ["a"] }), admin, d);
     let ws = "";
     await startSessions(p, { workspaceFor: (ids) => (ids.join(",") === "a" ? "made" : "?"), insertTask: () => {}, deleteTask: () => {}, forget: () => {}, create: async (o) => ((ws = o.workspaceId), new Fake("s")), track: () => {} });
     expect(ws).toBe("made");

@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary, type PendingAsk, type TurnPart } from "@maalem/protocol";
+import { invalid, DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary, type PendingAsk, type TurnPart } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { clientCapabilities, launchProcess, type AgentLink, type AgentLauncher, type ClientSide, type LaunchedAgent } from "./agent-link.js";
@@ -616,6 +616,17 @@ export class Session {
       this.setState("waiting-approval");
       this.emit("permission", { id, toolCall: params.toolCall, options: params.options, ...(decision.rule ? { rule: decision.rule } : {}) });
     });
+  }
+
+  /**
+   * What answering `id` with `optionId` would switch the agent to (undefined: nothing). Throws when the agent did not offer
+   * that option: an answer is one of the choices shown, never something a page makes up.
+   */
+  permissionModeOf(id: string, optionId: string): string | undefined {
+    const p = this.pending.get(id);
+    if (!p) return undefined; // already answered: resolvePermission does nothing either
+    if (!p.ask.options.some((o) => o.optionId === optionId)) throw invalid("the agent did not offer this choice");
+    return this.services.agentFor(this.agentId)?.permissionOptionMode?.(optionId);
   }
 
   resolvePermission(id: string, optionId: string | null, by?: string): boolean {

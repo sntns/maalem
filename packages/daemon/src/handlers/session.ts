@@ -97,6 +97,9 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     s.moveQueued(m.id, m.to);
   },
   permission(m, { s, me }) {
+    // the same rule as choosing a mode: an answer that makes the agent stop asking is an admin's to give
+    if (m.optionId && !canUseMode(s.permissionModeOf(m.id, m.optionId), can.manageRepos(me)))
+      throw forbidden("only an admin can let the agent act without asking");
     s.resolvePermission(m.id, m.optionId ?? null, me.id);
   },
   async cancel(_m, { s }) {
@@ -165,7 +168,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     if (m.taskId) void app.pushDelivery(m.taskId);
   },
   async close(m, { app, me, s }) {
-    if (m.remove && !can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can remove it");
+    if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can close or remove it");
     await s.close(Boolean(m.remove));
     if (s.adoptedId) app.pushKept();
     if (m.remove) {

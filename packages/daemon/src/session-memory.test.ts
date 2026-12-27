@@ -482,6 +482,21 @@ describe("Session against an in-memory agent", () => {
     await waitFor("idle", () => s.state === "idle");
   });
 
+  test("an approval is answered with an offered choice only, and says which mode that choice would set", async () => {
+    setup();
+    const s = await start();
+    await go(s, "plan");
+    const answer = agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: "t1", title: "Leave plan mode" }, options: [{ optionId: "ok", kind: "allow_once", name: "Allow" }] } as acp.RequestPermissionRequest);
+    await waitFor("the question", () => s.state === "waiting-approval");
+    const ask = s.summary().ask!;
+    expect(() => s.permissionModeOf(ask.id, "made-up")).toThrow("did not offer");
+    expect(s.permissionModeOf(ask.id, "ok")).toBeUndefined(); // the scripted provider maps no option to a mode
+    s.resolvePermission(ask.id, "ok");
+    await answer;
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+  });
+
   test("an agent that is not available fails the start with a clear message", async () => {
     setup();
     services.agentFor = () => undefined;

@@ -87,6 +87,11 @@ export interface AgentProvider {
    * (the core knows no agent's convention; without this, tool names are not known and subagent calls are not nested).
    */
   toolMeta?(meta: unknown): { name?: string; parentId?: string | null };
+  /**
+   * The permission mode that picking this option of a permission request puts the agent in (Claude's "leave plan mode and
+   * stop asking"). The daemon refuses such a choice to whoever may not use the mode; without this it cannot tell.
+   */
+  permissionOptionMode?(optionId: string): string | undefined;
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
   quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
 }

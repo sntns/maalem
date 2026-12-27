@@ -32,6 +32,10 @@ describe("planStart", () => {
     expect(plan.racers).toEqual([{ agent: "claude-code", model: undefined }]);
     expect(plan.isRace).toBe(false);
   });
+  test("only an admin may name a folder of the machine", async () => {
+    await expect(planStart(req({ workspaceId: "w1", repo: "/home/x/a" }), member, deps())).rejects.toThrow("only an admin");
+    expect((await planStart(req({ workspaceId: "w1", repo: "/r/a" }), admin, deps())).repos.map((r) => r.id)).toEqual(["a"]);
+  });
   test("a task decides the repositories and the workspace", async () => {
     const plan = await planStart(req({ taskId: "t1" }), member, deps());
     expect(plan.repos.map((r) => r.id)).toEqual(["a"]);

@@ -54,6 +54,7 @@ watch(text, () => nextTick(fit));
 onMounted(fit);
 onActivated(fit);
 
+// Enter is a new line: only the send button sends
 function submit() {
   const t = text.value.trim();
   if (!t || !store.selected) return; // while the agent works, the daemon queues it
@@ -87,7 +88,7 @@ function submit() {
         class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
         :placeholder="placeholder"
         :disabled="!store.selected"
-        @keydown.enter.exact.prevent="submit"
+        enterkeyhint="enter"
         @keydown.tab.exact="acceptSuggestion"
         @keydown.tab.shift.prevent="modes?.cycleMode()"
       />

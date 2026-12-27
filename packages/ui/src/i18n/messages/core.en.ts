@@ -35,7 +35,7 @@ export const coreEn: typeof coreFr = {
     showRace: "Show the race",
   },
   composer: {
-    busy: "The agent is working… Enter queues your message",
+    busy: "The agent is working… what you send is queued",
     resume: "Sending a message resumes the session…",
     ask: "Ask the agent something…",
     tabToAccept: "Tab ↹ to accept",
@@ -44,7 +44,7 @@ export const coreEn: typeof coreFr = {
     moveFirst: "Move to the front",
     removeFromQueue: "Remove from the queue",
     interrupt: "Interrupt the agent",
-    send: "Send (Enter)",
+    send: "Send",
   },
   settings: {
     language: "Language",

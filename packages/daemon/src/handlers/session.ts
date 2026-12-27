@@ -161,7 +161,8 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     s.rename(m.title, me.id);
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
-  session_task(m, { app, s }) {
+  session_task(m, { app, me, s }) {
+    if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can move it to a task");
     if (m.taskId && !app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     s.setTask(m.taskId ?? undefined);
     app.broadcast({ t: "sessions", list: app.listSessions() });

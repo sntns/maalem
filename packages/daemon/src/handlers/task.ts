@@ -6,19 +6,23 @@ import type { Handlers } from "./types.js";
 
 /** Tasks, coordination between sessions, and delivery (commit, push, PR, merge). */
 export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete" | "handoff_decide" | "contract_save" | "task_order" | "delivery_inspect" | "delivery_commit" | "delivery_push" | "delivery_pr" | "delivery_merge"> = {
-  task_create(m, { app }) {
+  task_create(m, { app, me }) {
     const { store } = app;
     const workspace = m.workspaceId ? app.workspaceById(m.workspaceId) : undefined;
     const known = new Set(workspace ? workspace.repoIds : store.workspaces.listRepos().map((r) => r.id));
+    // without a workspace one is found or made for the repositories, and making one is an admin's
+    if (!workspace && !can.manageRepos(me)) throw forbidden("choose a workspace for the task");
     if (m.repoIds.some((id) => !known.has(id))) throw new Error(workspace ? "a repository of the task is not in the workspace" : "unknown repository in task scope");
     store.tasks.insertTask({ id: randomUUID().slice(0, 8), title: m.title, description: m.description ?? "", status: "open", repoIds: m.repoIds, createdAt: Date.now(), workspaceId: workspace?.id ?? app.workspaceFor(m.repoIds) });
     app.pushTasks();
   },
   task_update(m, { app }) {
     const { store } = app;
-    if (!store.tasks.listTasks().some((t) => t.id === m.id)) throw notFound(`unknown task ${m.id}`);
-    const known = new Set(store.workspaces.listRepos().map((r) => r.id));
-    if (m.repoIds?.some((id) => !known.has(id))) throw notFound("unknown repository in task scope");
+    const task = store.tasks.listTasks().find((t) => t.id === m.id);
+    if (!task) throw notFound(`unknown task ${m.id}`);
+    const known = new Set(task.workspaceId ? app.workspaceById(task.workspaceId).repoIds : store.workspaces.listRepos().map((r) => r.id));
+    // what the task already holds stays valid: only what is added must be the workspace's
+    if (m.repoIds?.some((id) => !known.has(id) && !task.repoIds.includes(id))) throw notFound("unknown repository in task scope");
     store.tasks.updateTask(m.id, { title: m.title, description: m.description, status: m.status, repoIds: m.repoIds });
     app.pushTasks();
   },

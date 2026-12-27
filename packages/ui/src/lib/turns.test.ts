@@ -1,7 +1,7 @@
 import type { SessionEvent, TurnFile, TurnPart } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
 import { buildTranscript, type TranscriptItem } from "./transcript";
-import { defaultTarget, offerReview, openingSentence, reviewEntry, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
+import { defaultTarget, offerReview, openingSentence, reviewEntry, tagsAround, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
 
 const file = (path: string, o: Partial<TurnFile> = {}): TurnFile => ({ path, status: "M", adds: 1, dels: 0, ...o });
 const part = (files: TurnFile[], o: Partial<TurnPart> = {}): TurnPart => ({ mount: "app", from: "a", to: "b", files, ...o });
@@ -268,5 +268,19 @@ describe("offerReview", () => {
   });
   test("in the way and away at once: skipped, not kept for later", () => {
     expect(offerReview({ ...ok, paneFree: false, visible: false })).toBe("skip");
+  });
+});
+
+describe("tagsAround", () => {
+  test("all of them when they fit", () => {
+    expect(tagsAround([2, 4, 5], 4)).toEqual({ shown: [2, 4, 5], hidden: 0 });
+  });
+  test("too many: the ones around the turn shown, and how many are left out", () => {
+    expect(tagsAround([1, 2, 3, 4, 5, 6, 7, 8, 9], 5, 5)).toEqual({ shown: [3, 4, 5, 6, 7], hidden: 4 });
+    expect(tagsAround([1, 2, 3, 4, 5, 6, 7, 8, 9], 9, 5)).toEqual({ shown: [5, 6, 7, 8, 9], hidden: 4 });
+    expect(tagsAround([1, 2, 3, 4, 5, 6, 7, 8, 9], undefined, 5)).toEqual({ shown: [5, 6, 7, 8, 9], hidden: 4 });
+    // the turn shown did not write this file: the ones nearest to it
+    expect(tagsAround([1, 2, 3, 10, 11, 12, 20, 21, 22], 11, 5)).toEqual({ shown: [3, 10, 11, 12, 20], hidden: 4 });
+    expect(tagsAround([1, 2, 3, 10, 11, 12, 20, 21, 22], 13, 5)).toEqual({ shown: [10, 11, 12, 20, 21], hidden: 4 });
   });
 });

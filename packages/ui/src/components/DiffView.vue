@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import ReviewBar from "./ReviewBar.vue";
 import ReviewTree from "./ReviewTree.vue";
+import TurnStrip from "./TurnStrip.vue";
 import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
 import WhenNear from "./WhenNear.vue";
@@ -17,6 +18,8 @@ import { type DiffFile, type DiffLine, parseDiff, STATUS_LETTER, statusColour } 
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
 import { createDiffLoader } from "@/lib/diffloader";
+import { openTurn } from "@/lib/sessionviews";
+import { turnsByFile } from "@/lib/turns";
 import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { formatTag } from "@/i18n";
@@ -136,8 +139,17 @@ function sendReview() {
 // Switching session drops an unsaved draft: it would point at another worktree.
 watch(() => store.selectedId, () => (draft.value = null));
 
+/** The file last gone to from the tree: the turn strip underlines the turns that touched it. */
+const lookedAt = ref<string>();
+watch(() => store.selectedId, () => (lookedAt.value = undefined));
+const byFile = computed(() => turnsByFile(store.turns));
+const goToTurn = (n: number) => {
+  const target = store.turns.find((x) => x.n === n);
+  if (target) openTurn(target.seq);
+};
 // the tree jumps to a file's diff
 async function goto(path: string) {
+  lookedAt.value = path;
   near.add(path);
   await nextTick();
   // at once: a smooth scroll would go past, and draw, every file on the way
@@ -186,9 +198,10 @@ watch(
 <template>
   <div class="flex h-full min-h-0">
   <SideColumn name="review">
-  <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" @goto="goto" /></template>
+  <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" :touched-by="byFile.byFile" :capped="byFile.capped" :turn="scope === 'turn' ? shownTurn?.n : undefined" @goto="goto" @turn="goToTurn" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
     <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" :failing-checks="failingChecks" class="sticky top-0 z-30 bg-background" @toggle="(w) => (w === 'checks' ? (showChecks = !showChecks) : (showCommits = !showCommits))" @review="store.startReview(reviewAgent)" />
+    <TurnStrip v-if="wide && !isMobile && scope === 'turn' && store.turns.some((x) => x.n !== undefined)" :seq="seq" :file="lookedAt" :touched-by="byFile.byFile" />
     <div v-if="showChecks && store.wsChecks.length" class="border-b px-4 py-3"><ChecksPanel /></div>
     <ul v-if="showCommits && commits.length" class="max-h-56 overflow-auto border-b px-4 py-2 text-xs">
       <li v-for="c in commits" :key="c.mount + c.hash" class="flex items-center gap-2 py-0.5" :class="c.onMain && 'text-muted-foreground'">

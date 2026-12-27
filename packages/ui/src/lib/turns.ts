@@ -179,3 +179,13 @@ export function offerReview(o: {
   if (o.mobile || !o.onScreen || !o.paneFree) return "skip";
   return o.visible && !o.typing ? "open" : "wait"; // writing to the agent: wait until it is sent (a new turn starts) or emptied
 }
+
+/** The turn tags of a file in the Review's tree: all when they fit, else `max` of them around the turn shown, or the tag nearest to it (the last ones without one). */
+export function tagsAround(list: number[], current: number | undefined, max = 5): { shown: number[]; hidden: number } {
+  if (list.length <= max) return { shown: list, hidden: 0 };
+  // centred on the turn shown, or on the tag nearest to it when it did not write this file; the last ones without a turn shown
+  let at = list.length - 1;
+  if (current !== undefined) at = list.reduce((best, n, i) => (Math.abs(n - current) < Math.abs(list[best]! - current) ? i : best), 0);
+  const start = current === undefined ? list.length - max : Math.max(0, Math.min(at - Math.floor(max / 2), list.length - max));
+  return { shown: list.slice(start, start + max), hidden: list.length - max };
+}

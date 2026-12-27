@@ -1,13 +1,18 @@
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
-import { defineExtension } from "@maalem/ext-api";
+import { defineExtension, type ExtRequest } from "@maalem/ext-api";
 import { z } from "zod";
 import { androidStatus, findApks, installApk, isSerial, logcat, openUrl, screenshot, sendInput, startEmulator, stopEmulator } from "./android.js";
 
 async function isAndroidProject(dirs: string[]): Promise<boolean> {
   const marks = ["AndroidManifest.xml", "src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml", "android/app/src/main/AndroidManifest.xml"];
   return dirs.some((d) => marks.some((m) => existsSync(path.join(d, m))));
+}
+
+/** The devices are the machine's own, a plugged-in phone included, and are not confined like agents are: admins only. */
+function admin(req: ExtRequest): void {
+  if (req.user.role !== "admin") throw new Error("only an admin can reach the Android devices of this machine");
 }
 
 const Serial = z.object({ serial: z.string().max(64) });
@@ -28,23 +33,29 @@ export default defineExtension({
   name: "Android emulator",
   version: "0.1.0",
   description: "Preview → Android: run and drive an emulator or device from the browser.",
-  activate(ctx) {
+  activate() {
     return {
       // a device or emulator already there, or a project one would build for Android
       previews: { android: async (dirs) => (await isAndroidProject(dirs)) || (await androidStatus()).devices.length > 0 },
       handlers: {
-        scan: async (_d, req) => req.reply("status", await androidStatus()),
+        scan: async (_d, req) => {
+          admin(req);
+          req.reply("status", await androidStatus());
+        },
         start: async (d, req) => {
+          admin(req);
           const { avd } = z.object({ avd: z.string().max(64) }).parse(d);
           await startEmulator(avd);
           req.reply("result", { ok: true, message: `Starting ${avd}…` });
         },
         stop: async (d, req) => {
+          admin(req);
           await stopEmulator(Serial.parse(d).serial);
           req.reply("status", await androidStatus());
         },
         // one frame over the page's own connection: an <img> or fetch from the page would not reach a daemon behind WebRTC
         screen: async (d, req) => {
+          admin(req);
           const { serial } = Serial.parse(d);
           try {
             req.reply("frame", { serial, png: (await screenshot(serial)).toString("base64") });
@@ -52,23 +63,28 @@ export default defineExtension({
             req.reply("frame", { serial, error: e instanceof Error ? e.message : String(e) });
           }
         },
-        input: async (d) => {
+        input: async (d, req) => {
+          admin(req);
           const { serial, input } = z.object({ serial: z.string().max(64), input: Input }).parse(d);
           await sendInput(serial, input);
         },
-        open_url: async (d) => {
+        open_url: async (d, req) => {
+          admin(req);
           const { serial, url } = z.object({ serial: z.string().max(64), url: z.string().max(1100) }).parse(d);
           await openUrl(serial, url);
         },
         logcat: async (d, req) => {
+          admin(req);
           const { serial } = Serial.parse(d);
           req.reply("log", { serial, text: await logcat(serial) });
         },
         apks: async (d, req) => {
+          admin(req);
           const { session } = z.object({ session: z.string().max(80) }).parse(d);
           req.reply("apks", { session, apks: await findApks(req.sessionDirs(session)) });
         },
         install: async (d, req) => {
+          admin(req);
           const { session, serial, path: p } = z.object({ session: z.string().max(80), serial: z.string().max(64), path: z.string().max(2000) }).parse(d);
           // only what the session built: real paths, so a symlink inside a worktree cannot lead out of it
           const apk = await realpath(p).catch(() => {
@@ -83,7 +99,8 @@ export default defineExtension({
       },
       routes: {
         // GET /api/ext/android/screen?serial=emulator-5554 → PNG
-        screen: async (req, res) => {
+        screen: async (req, res, user) => {
+          if (user.role !== "admin") return void res.writeHead(403).end("admins only");
           const serial = new URL(req.url ?? "", "http://x").searchParams.get("serial") ?? "";
           if (!isSerial(serial)) return void res.writeHead(400).end("invalid serial");
           try {

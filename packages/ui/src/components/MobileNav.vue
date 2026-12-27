@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, Laptop, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, X, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, Laptop, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, X, type LucideIcon, Users } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
@@ -17,7 +17,7 @@ const CORE: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "explorer", label: "nav.files", icon: FolderTree },
   { key: "tasks", label: "nav.tasks", icon: ListChecks },
 ];
-const badge = (key: string) => (key === "sessions" ? store.attention.length : key === "tasks" ? store.pendingHandoffs.length : 0);
+const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.length : 0);
 const onList = computed(() => store.view.kind === "session" && !mobileDetail.value);
 
 function go(key: string) {
@@ -68,6 +68,7 @@ function page(fn: () => void) {
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'help' }))"><CircleHelp class="size-5 text-muted-foreground" />{{ t("nav.help") }}</button>
         <button v-if="store.isAdmin" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'history' }))"><History class="size-5 text-muted-foreground" />{{ t("nav.claudeSessions") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showUsage())"><Gauge class="size-5 text-muted-foreground" />{{ t("nav.usage") }}</button>
+        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'team' }))"><Users class="size-5 text-muted-foreground" />{{ t("nav.team") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showSettings())"><Settings class="size-5 text-muted-foreground" />{{ t("nav.settings") }}</button>
         <button v-if="store.relay" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="store.leaveDaemon()"><Laptop class="size-5 text-muted-foreground" />{{ t("relay.back") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="store.logout()"><LogOut class="size-5 text-muted-foreground" />{{ t("nav.logout") }}</button>

@@ -80,7 +80,7 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   if (!data?.session) return;
   const optionId = e.action ? data.choices?.[e.action] : undefined;
-  const message = { t: "notification", session: data.session, permission: data.permission, optionId };
+  const message = { t: "notification", session: data.session, permission: data.permission, daemon: data.daemon, workspace: data.workspace, optionId };
   e.waitUntil(
     (async () => {
       const [client] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

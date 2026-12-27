@@ -37,7 +37,6 @@ function toggleRepo(id: string) {
   const t = task.value!;
   store.updateTask(t.id, { repoIds: t.repoIds.includes(id) ? t.repoIds.filter((x) => x !== id) : [...t.repoIds, id] });
 }
-const repoName = (id: string) => store.repos.find((r) => r.id === id)?.name ?? "?";
 const confirmDelete = ref(false);
 </script>
 

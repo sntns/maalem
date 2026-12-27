@@ -32,6 +32,10 @@ describe("planStart", () => {
     expect(plan.racers).toEqual([{ agent: "claude-code", model: undefined }]);
     expect(plan.isRace).toBe(false);
   });
+  test("only an admin may name a folder of the machine", async () => {
+    await expect(planStart(req({ workspaceId: "w1", repo: "/home/x/a" }), member, deps())).rejects.toThrow("only an admin");
+    expect((await planStart(req({ workspaceId: "w1", repo: "/r/a" }), admin, deps())).repos.map((r) => r.id)).toEqual(["a"]);
+  });
   test("a task decides the repositories and the workspace", async () => {
     const plan = await planStart(req({ taskId: "t1" }), member, deps());
     expect(plan.repos.map((r) => r.id)).toEqual(["a"]);
@@ -155,7 +159,8 @@ describe("startSessions", () => {
   });
   test("without a workspace one is found or made from the repositories", async () => {
     const d = deps({ provider: undefined });
-    const p = await planStart(req({ repoIds: ["a"] }), member, d);
+    await expect(planStart(req({ repoIds: ["a"] }), member, d)).rejects.toThrow("choose a workspace");
+    const p = await planStart(req({ repoIds: ["a"] }), admin, d);
     let ws = "";
     await startSessions(p, { workspaceFor: (ids) => (ids.join(",") === "a" ? "made" : "?"), insertTask: () => {}, deleteTask: () => {}, forget: () => {}, create: async (o) => ((ws = o.workspaceId), new Fake("s")), track: () => {} });
     expect(ws).toBe("made");

@@ -48,6 +48,48 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   return items.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
 
+/** One thing waiting where the page does not look: on another machine, or in another workspace. */
+export interface ElsewhereItem extends AttentionItem {
+  daemon: string;
+  workspaceId?: string;
+  /** "machine · workspace": what is known of it. */
+  place: string;
+}
+
+export interface Place {
+  daemon: string;
+  name?: string;
+  workspaces: { id: string; name: string }[];
+}
+
+/** What every watched daemon says waits, minus the workspace on screen, in one list ordered like the page's own. */
+export function elsewhereItems(
+  watched: { daemon: string; items: (AttentionItem & { workspaceId?: string })[] }[],
+  places: Place[],
+  shown: { daemon: string; workspaceId?: string },
+): ElsewhereItem[] {
+  const all = watched.flatMap(({ daemon, items }) => {
+    const at = places.find((p) => p.daemon === daemon);
+    return items
+      .filter((i) => daemon !== shown.daemon || i.workspaceId !== shown.workspaceId)
+      .map((i) => ({ ...i, daemon, place: [at?.name, at?.workspaces.find((w) => w.id === i.workspaceId)?.name].filter(Boolean).join(" · ") }));
+  });
+  return all.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
+}
+
+/** How many of each kind, most urgent first: the summary of what happened while the person was away. */
+export function attentionCounts(items: AttentionItem[]): [AttentionKind, number][] {
+  return (Object.keys(ORDER) as AttentionKind[]).map((k): [AttentionKind, number] => [k, items.filter((i) => i.kind === k).length]).filter(([, n]) => n > 0);
+}
+
+/** The two answers that can be given from a list, without reading the whole request: once, never "always". */
+export function quickAnswers(ask: PendingAsk | undefined): { allow?: string; reject?: string } {
+  const of = (kind: string) => ask?.options.find((o) => o.kind === kind)?.optionId;
+  const allow = of("allow_once");
+  const reject = of("reject_once");
+  return { ...(allow ? { allow } : {}), ...(reject ? { reject } : {}) };
+}
+
 /** One label per kind, read when used so it follows the language. */
 export const ATTENTION_LABEL: Record<AttentionKind, string> = {
   get approval() {

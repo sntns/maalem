@@ -9,6 +9,7 @@ export const coreEn: typeof coreFr = {
     loading: "Loading…",
   },
   nav: {
+    team: "Team",
     label: "Navigation",
     sessions: "Sessions",
     files: "Files",
@@ -17,20 +18,19 @@ export const coreEn: typeof coreFr = {
     help: "Getting started",
     claudeSessions: "Agent sessions",
     usage: "Usage and costs",
-    team: "Team",
-    teamOnline: "{count} online",
     settings: "Settings",
     logout: "Sign out",
   },
   session: {
     backToList: "Back to the list",
     untitled: "New session",
+    transcript: "Transcript",
     review: "Review",
     preview: "Preview",
     files: "Files",
   },
   composer: {
-    busy: "The agent is working… Enter queues your message",
+    busy: "The agent is working… what you send is queued",
     resume: "Sending a message resumes the session…",
     ask: "Ask the agent something…",
     tabToAccept: "Tab ↹ to accept",
@@ -39,10 +39,8 @@ export const coreEn: typeof coreFr = {
     moveFirst: "Move to the front",
     removeFromQueue: "Remove from the queue",
     interrupt: "Interrupt the agent",
-    send: "Send (Enter)",
+    send: "Send (Ctrl/⌘ + Enter)",
   },
   settings: {
-    language: "Language",
-    languageAuto: "Automatic (the browser's)",
   },
 };

@@ -1,54 +1,22 @@
 // Repositories, tasks and sessions over several repositories (real agent, real git).
 // usage: bun scripts/multirepo-e2e.ts
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire, need } from "./lib/wire.js";
+import { log, check, finish, makeRepo, startDaemon, exited, expectError } from "./lib/e2e.js";
 
 const PORT = 4397;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-multi-"));
 const dataDir = path.join(root, "data");
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
-function makeRepo(name: string): string {
-  const dir = path.join(root, name);
-  execFileSync("mkdir", ["-p", dir]);
-  git(dir, "init", "-q");
-  writeFileSync(path.join(dir, "README.md"), `# ${name}\n`);
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "init");
-  return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8" }).trim();
-}
-const back = makeRepo("back");
-const front = makeRepo("front");
+const back = makeRepo(path.join(root, "back"));
+const front = makeRepo(path.join(root, "front"));
 const notGit = path.join(root, "plain");
 execFileSync("mkdir", ["-p", notGit]);
 
-function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts"], {
-    env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    child.stdout!.on("data", (d) => {
-      if (String(d).includes("maalem daemon")) {
-        clearTimeout(timer);
-        resolve(child);
-      }
-    });
-  });
-}
-const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
 class Client extends Wire {
   constructor() {
@@ -65,12 +33,6 @@ class Client extends Wire {
     return this.opened().then(() => {});
   }
   waitFor = (what: string, pred: () => boolean, ms = 120_000) => this.until(what, pred, ms);
-  async expectError(what: string, action: () => void, needle: string) {
-    this.errors.length = 0;
-    action();
-    await this.waitFor(what, () => this.errors.length > 0, 15_000);
-    check(this.errors[0]!.includes(needle), what, `(${this.errors[0]})`);
-  }
 }
 async function connect(): Promise<Client> {
   const c = new Client();
@@ -79,7 +41,8 @@ async function connect(): Promise<Client> {
   return c;
 }
 
-let daemon = await startDaemon();
+const start = () => startDaemon({ port: PORT, dataDir });
+let daemon = await start();
 try {
   let a = await connect();
 
@@ -90,7 +53,7 @@ try {
   await a.waitFor("2 repos", () => a.repos.length === 2);
   await new Promise((r) => setTimeout(r, 300));
   check(a.repos.length === 2 && a.repos.map((r) => r.name).sort().join() === "back,front", "repos registered once, named after their folder");
-  await a.expectError("a non-git folder is refused", () => a.send({ t: "repo_add", path: notGit }), "not a git repository");
+  await expectError(a, "a non-git folder is refused", () => a.send({ t: "repo_add", path: notGit }), "not a git repository");
   const backId = need(a.repos.find((r) => r.name === "back")).id;
   const frontId = need(a.repos.find((r) => r.name === "front")).id;
 
@@ -99,7 +62,7 @@ try {
   await a.waitFor("task", () => a.tasks.length === 1);
   const taskId = a.tasks[0].id as string;
   check(a.tasks[0].repoIds.length === 2 && a.tasks[0].status === "open", "task created with a two-repo scope");
-  await a.expectError("unknown repo in task scope refused", () => a.send({ t: "task_create", title: "x", repoIds: ["nope"] }), "unknown repository");
+  await expectError(a, "unknown repo in task scope refused", () => a.send({ t: "task_create", title: "x", repoIds: ["nope"] }), "unknown repository");
 
   // ---- 3. one session, two repositories
   a.send({
@@ -126,13 +89,13 @@ try {
   a.send({ t: "file", session: A, path: "front/greet.txt" });
   await a.waitFor("file", () => `${A}\0front/greet.txt` in a.contents);
   check(a.contents[`${A}\0front/greet.txt`]!.trim() === "ui", "qualified path reads the right repo's file");
-  await a.expectError("path escaping the mount is refused", () => a.send({ t: "file", session: A, path: "back/../../../../../etc/hosts" }), "outside worktree");
-  await a.expectError("unknown repo prefix is refused", () => a.send({ t: "file", session: A, path: "nope/greet.txt" }), "unknown repository");
-  await a.expectError("unqualified path is refused in a multi-repo session", () => a.send({ t: "file", session: A, path: "greet.txt" }), "unknown repository");
+  await expectError(a, "path escaping the mount is refused", () => a.send({ t: "file", session: A, path: "back/../../../../../etc/hosts" }), "outside worktree");
+  await expectError(a, "unknown repo prefix is refused", () => a.send({ t: "file", session: A, path: "nope/greet.txt" }), "unknown repository");
+  await expectError(a, "unqualified path is refused in a multi-repo session", () => a.send({ t: "file", session: A, path: "greet.txt" }), "unknown repository");
   check(git(back, "status", "--porcelain").trim() === "" && git(front, "status", "--porcelain").trim() === "", "source repositories are untouched");
 
   // ---- 4. repo in use cannot be removed
-  await a.expectError("a mounted repo cannot be removed", () => a.send({ t: "repo_remove", id: backId }), "used by a session");
+  await expectError(a, "a mounted repo cannot be removed", () => a.send({ t: "repo_remove", id: backId }), "used by a session");
 
   // ---- 5. second session on the same task, one repo only: agent runs inside the worktree
   a.send({ t: "create", taskId, repoIds: [backId], prompt: "Reply with the single word: ok" });
@@ -144,14 +107,14 @@ try {
   a.send({ t: "files", session: B });
   await a.waitFor("files B", () => !!a.files[B]);
   check(a.files[B]!.includes("README.md") && !a.files[B]!.some((f) => f.includes("/")), "single-repo paths are not qualified", a.files[B]!.join(","));
-  await a.expectError("a repo can only be mounted once", () => a.send({ t: "create", repoIds: [backId, backId] }), "only be mounted once");
-  await a.expectError("a session needs a repository", () => a.send({ t: "create", repoIds: [] }), "at least one repository");
+  await expectError(a, "a repo can only be mounted once", () => a.send({ t: "create", repoIds: [backId, backId] }), "only be mounted once");
+  await expectError(a, "a session needs a repository", () => a.send({ t: "create", repoIds: [] }), "at least one repository");
 
   // ---- 6. restart: everything is restored
   a.ws.close();
   daemon.kill("SIGINT");
   await exited(daemon);
-  daemon = await startDaemon();
+  daemon = await start();
   a = await connect();
   await a.waitFor("restored", () => a.sessions.length === 2 && a.repos.length === 2 && a.tasks.length === 1);
   // a session whose agent was running at shutdown is resumed by the daemon on its own (sessions.resumeOnStart): wait until it settles
@@ -186,11 +149,10 @@ try {
   check(!git(back, "branch", "--list", `maalem/${A}`).trim() && !git(front, "branch", "--list", `maalem/${A}`).trim(), "session branch deleted in both repos");
   a.ws.close();
 } catch (e) {
-  failures++;
+  check(false, "the script stopped");
   log("ERROR", e);
 } finally {
   daemon.kill("SIGINT");
   await exited(daemon);
 }
-console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+finish();

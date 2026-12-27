@@ -1,13 +1,14 @@
 // A session driven by an agent that is not Claude, declared through acp-custom. No model needed: the agent is a
 // scripted ACP server (packages/daemon/fixtures/scripted-agent.ts). It proves the core knows no agent by name:
 // agent listing, session, permission prompt, file write through the client, diff, refusal, resume after restart.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "../packages/desktop/src/daemon-process.js";
+import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon as askToStop } from "../packages/desktop/src/daemon-process.js";
 import { auditMarkdown, buildPrBody, foldAudit, foldUsage } from "../packages/protocol/src/index.js";
 import { Wire } from "./lib/wire.js";
+import { check, finish, wait, startDaemon } from "./lib/e2e.js";
 
 const PORT = 4380 + Math.floor(Math.random() * 8);
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-acp-"));
@@ -27,20 +28,11 @@ writeFileSync(
   JSON.stringify({ extensions: { config: { "acp-custom": { agents: [{ id: "scripted", label: "Scripted agent", command: "bun", args: [path.resolve("packages/daemon/fixtures/scripted-agent.ts")] }] } } } }),
 );
 
-let failed = 0;
-const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts", STDIN_CONTROL], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: [DAEMON_STDIO[0], "pipe", "inherit"] });
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    child.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(t), resolve(child)));
-  });
-}
+const start = () => startDaemon({ port: PORT, dataDir, args: [STDIN_CONTROL], stdin: DAEMON_STDIO[0] });
 // as the desktop app does it: the only clean way on Windows
 const stop = async (c: ChildProcess) => {
-  const how = await stopDaemon(c);
+  const how = await askToStop(c);
   check(how === "clean", "the daemon stops cleanly when asked over stdin", how);
 };
 
@@ -59,7 +51,7 @@ class Page extends Wire {
   said = (sid: string) => this.eventsOf(sid).filter((e) => e.kind === "update" && (e.data as { sessionUpdate?: string }).sessionUpdate === "agent_message_chunk").map((e) => (e.data as { content: { text: string } }).content.text).join("");
 }
 
-let daemon = await startDaemon();
+let daemon = await start();
 try {
   let p = new Page();
   await p.opened();
@@ -93,6 +85,10 @@ try {
   const changes = (p.events[sid] ?? []).filter((e) => e.kind === "turn_changes").map((e) => e.data as { parts: { files: { path: string; adds: number }[] }[] });
   check(changes.length === 1 && changes[0]!.parts[0]!.files.map((f) => `${f.path}+${f.adds}`).join() === "notes/a.txt+1", "the turn that wrote says what it changed, the one that only answered says nothing", JSON.stringify(changes));
 
+  p.send({ t: "delivery_inspect_session", session: sid });
+  await p.until("session delivery", () => !!p.sessionDelivery[sid]);
+  check(p.sessionDelivery[sid]!.length === 1 && p.sessionDelivery[sid]![0]!.dirty, "a session in no task says what it has to deliver");
+
   p.autoAnswer = "deny";
   p.send({ t: "prompt", session: sid, text: "write notes/b.txt should not exist" });
   await p.until("refused turn", () => p.turnEnds(sid) === 3);
@@ -103,7 +99,7 @@ try {
   // restart: the session is restored; the agent has no resume, a new agent session is opened and still works
   p.ws.close();
   await stop(daemon);
-  daemon = await startDaemon();
+  daemon = await start();
   p = new Page();
   await p.opened();
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
@@ -160,7 +156,7 @@ try {
   const before = (raw.query("SELECT count(*) AS n FROM events WHERE session_id = ?").get(sid) as { n: number }).n;
   raw.query("DELETE FROM events WHERE session_id = ? AND seq BETWEEN 3 AND 6").run(sid);
   raw.close();
-  daemon = await startDaemon();
+  daemon = await start();
   p = new Page();
   await p.opened();
   p.send({ t: "hello", workspaceId: ws.id, cursors: {} });
@@ -375,9 +371,30 @@ try {
   check(foldAudit(p.events[bs] ?? [], () => "Tester").some((x) => x.code.startsWith("budget.reached") && x.params.scope === "session"), "the audit timeline mentions the budget");
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.session.cost", value: null });
   p.send({ t: "setting_set", scope: "workspace", workspaceId: ws.id, key: "budget.mode", value: null });
+
+  // a socket that only watches, as a page keeps one for each daemon it does not show
+  const watcher = new Page();
+  watcher.autoAnswer = "allow";
+  const told: any[] = [];
+  watcher.onMessage = (m) => told.push(m);
+  await watcher.opened();
+  watcher.send({ t: "watch" });
+  await watcher.until("first notice", () => told.some((m) => m.t === "waiting"));
+  p.autoAnswer = "none" as never;
+  const answering = p.onMessage;
+  p.onMessage = undefined as never;
+  p.send({ t: "prompt", session: sid, text: "write notes/w.txt watched" });
+  await watcher.until("approval", () => told.some((m) => m.t === "waiting" && m.sessions.find((x: any) => x.id === sid)?.ask));
+  const asked = told.findLast((m) => m.t === "waiting").sessions.find((x: any) => x.id === sid);
+  check(asked.pendingApprovals === 1 && asked.workspaceId === ws.id, "a watching socket is told a session waits for an approval");
+  watcher.send({ t: "permission", session: sid, id: asked.ask.id, optionId: asked.ask.options.find((o: any) => o.kind === "allow_once").optionId });
+  await watcher.until("turn end", () => told.some((m) => m.t === "waiting" && m.turnEnds[sid] && m.sessions.some((x: any) => x.id === sid && !x.ask && x.state === "idle")));
+  check(true, "it answers from there, and hears the turn end");
+  check(!told.slice(told.findIndex((m) => m.t === "waiting")).some((m) => !["waiting", "pong"].includes(m.t)), "and gets nothing else", JSON.stringify([...new Set(told.map((m) => m.t))]));
+  p.onMessage = answering;
+  p.autoAnswer = "allow";
 } catch (e) {
-  failed++;
-  console.log(`FAIL  ${(e as Error).message}`);
+  check(false, (e as Error).message);
 } finally {
   await stop(daemon).catch(() => {});
 }
@@ -392,5 +409,4 @@ function existsFile(f: string) {
 function gone(f: string): boolean {
   return !existsSync(f);
 }
-console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
-process.exit(failed ? 1 : 0);
+finish();

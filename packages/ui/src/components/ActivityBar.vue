@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Plus, Settings, WifiOff, type LucideIcon } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
 import { refDebounced } from "@vueuse/core";
 import AccountMenu from "./AccountMenu.vue";
 import StateBadge from "./StateBadge.vue";
@@ -140,6 +140,7 @@ function showTip(e: Event) {
       <button type="button" :class="pageBtn('help')" :data-tip="t('activityBar.help')" :aria-label="t('activityBar.help')" @click="store.view = { kind: 'help' }"><CircleHelp class="size-5" /></button>
       <button v-if="store.isAdmin && store.withHistory.length" type="button" :class="pageBtn('history')" :data-tip="t('activityBar.history')" :aria-label="t('activityBar.history')" @click="store.view = { kind: 'history' }"><History class="size-5" /></button>
       <button type="button" :class="pageBtn('usage')" :data-tip="t('activityBar.usage')" :aria-label="t('activityBar.usage')" @click="store.showUsage()"><Gauge class="size-5" /></button>
+      <button type="button" :class="pageBtn('team')" :data-tip="t('activityBar.team')" :aria-label="t('activityBar.team')" @click="store.view = { kind: 'team' }"><Users class="size-5" /></button>
       <button type="button" :class="pageBtn('settings')" :data-tip="t('activityBar.settingsShortcut', { mod })" :aria-label="t('activityBar.settings')" @click="store.showSettings()"><Settings class="size-5" /></button>
       <button v-if="store.me" type="button" class="mt-1 grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold hover:ring-2 hover:ring-ring/40" :data-tip="t('activityBar.signedIn', { name: store.me.name })" :aria-label="t('activityBar.account')" @click="accountOpen = !accountOpen">{{ initial }}</button>
       <template v-if="accountOpen">

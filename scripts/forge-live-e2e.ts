@@ -1,26 +1,20 @@
 // Forge writes against a REAL GitHub repository: comment, inline comment, review, merge, close through the github extension.
 // usage: bun scripts/forge-live-e2e.ts <path-to-a-clone-of-a-THROWAWAY-repo-with-a-pushed-branch-named-feature>
 // It opens, comments on, merges and closes pull requests in that repository: never point it at a repository you care about.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
+import { check, finish, wait, startDaemon } from "./lib/e2e.js";
 
 const clone = process.argv[2];
 if (!clone) throw new Error("usage: forge-live-e2e.ts <clone of a throwaway repository>");
 const PORT = 4370 + Math.floor(Math.random() * 8);
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "maalem-forge-"));
-let failed = 0;
-const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
 const gh = (...a: string[]) => execFileSync("gh", a, { cwd: clone, encoding: "utf8" }).trim();
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const daemon: ChildProcess = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: ["ignore", "pipe", "inherit"] });
-await new Promise<void>((resolve, reject) => {
-  const t = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-  daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(t), resolve()));
-});
+const daemon = await startDaemon({ port: PORT, dataDir });
 const token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
 const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${token}` } });
 let repos: { id: string; path: string }[] = [];
@@ -93,10 +87,8 @@ try {
   check(cl.ok, "close accepted", JSON.stringify(cl));
   check(JSON.parse(gh("pr", "view", String(n2), "--json", "state")).state === "CLOSED", "GitHub shows the pull request as closed");
 } catch (e) {
-  failed++;
-  console.log(`FAIL  ${(e as Error).message}`);
+  check(false, (e as Error).message);
 } finally {
   daemon.kill("SIGINT");
 }
-console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
-process.exit(failed ? 1 : 0);
+finish();

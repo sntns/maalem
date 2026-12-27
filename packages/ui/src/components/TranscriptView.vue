@@ -22,7 +22,7 @@ import { toast } from "vue-sonner";
 
 const store = useMaalem();
 const editor = useEditor();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const box = ref<HTMLElement>();
 const allBlocks = computed(() => groupTools(store.transcript));
 // only the last turns are drawn; older ones on demand (a long session made opening it very slow)
@@ -147,18 +147,52 @@ watch([inReview, () => editor.view.maximized], async ([seq, maximized]) => {
   el.scrollTop += b.top - a.top - Math.max(0, (el.clientHeight - b.height) / 3);
 });
 onBeforeUnmount(() => watcher?.disconnect());
+const loadingLabel = computed(() => {
+  const load = store.loading;
+  if (load?.step === "events") return t("transcriptView.load.events", { got: load.got.toLocaleString(locale.value), total: load.total.toLocaleString(locale.value) });
+  return load ? t(`transcriptView.load.${load.step}`) : "";
+});
+const loadingProgress = computed(() => (store.loading?.step === "events" ? store.loading.got / store.loading.total : undefined));
+// the older conversation a first load left out, fetched when asked
+const leftOut = computed(() => store.partial[store.selectedId ?? ""] !== undefined);
+const fetching = computed(() => store.older[store.selectedId ?? ""]);
+/** Where the reader was (distance to the end) when they asked, until it arrives. */
+let askedAt: number | undefined;
+function loadOlder() {
+  const el = box.value;
+  askedAt = el ? el.scrollHeight - el.scrollTop : 0;
+  pinned.value = false;
+  store.loadEarlier();
+}
+watch(() => store.selectedId, () => (askedAt = undefined));
+watch(leftOut, async (out) => {
+  if (out || askedAt === undefined) return;
+  const before = askedAt;
+  askedAt = undefined;
+  shownTurns.value += 10;
+  await nextTick();
+  const el = box.value;
+  if (el) el.scrollTop = el.scrollHeight - before;
+});
 const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_progress" ? CircleDot : Circle);
 </script>
 
 <template>
-  <div ref="box" class="h-full overflow-y-auto px-4 py-3" @scroll.passive="onScroll">
-    <Loading v-if="store.loading && !store.transcript.length" :label="t('transcriptView.loading')" />
+  <div ref="box" class="relative h-full overflow-y-auto overscroll-contain px-4 py-3" @scroll.passive="onScroll">
+    <Loading v-if="store.loading && (store.loading.step === 'events' || !store.transcript.length)" :label="loadingLabel" :progress="loadingProgress" />
     <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
-    <div ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
+    <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">{{ t("transcriptView.showMore") }}</button>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(true)">{{ t("transcriptView.showAll") }}</button>
+      </div>
+      <div v-else-if="leftOut" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <template v-if="fetching">
+          <Loader2 class="size-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span role="status">{{ t("transcriptView.older.loading") }}<template v-if="fetching.total"> {{ Math.floor((fetching.got / fetching.total) * 100) }} %</template></span>
+        </template>
+        <button v-else type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="loadOlder">{{ t("transcriptView.older.load") }}</button>
       </div>
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />

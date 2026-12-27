@@ -8,6 +8,7 @@ export const coreFr = {
     loading: "Chargement…",
   },
   nav: {
+    team: "Équipe",
     label: "Navigation",
     sessions: "Sessions",
     files: "Fichiers",
@@ -16,20 +17,19 @@ export const coreFr = {
     help: "Premiers pas",
     claudeSessions: "Sessions d'agents",
     usage: "Usage et coûts",
-    team: "Équipe",
-    teamOnline: "{count} en ligne",
     settings: "Paramètres",
     logout: "Se déconnecter",
   },
   session: {
     backToList: "Retour à la liste",
     untitled: "Nouvelle session",
+    transcript: "Transcript",
     review: "Review",
     preview: "Aperçu",
     files: "Fichiers",
   },
   composer: {
-    busy: "L’agent travaille… Entrée met votre message en file d'attente",
+    busy: "L’agent travaille… votre message sera mis en file d'attente",
     resume: "Envoyer un message reprend la session…",
     ask: "Demandez quelque chose à l’agent…",
     tabToAccept: "Tab ↹ pour accepter",
@@ -38,10 +38,8 @@ export const coreFr = {
     moveFirst: "Passer en premier",
     removeFromQueue: "Retirer de la file",
     interrupt: "Interrompre l'agent",
-    send: "Envoyer (Entrée)",
+    send: "Envoyer (Ctrl/⌘ + Entrée)",
   },
   settings: {
-    language: "Langue",
-    languageAuto: "Automatique (celle du navigateur)",
   },
 };

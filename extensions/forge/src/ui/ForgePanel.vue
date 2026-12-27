@@ -4,11 +4,11 @@ import { ExternalLink, GitMerge, GitPullRequest, MessageSquarePlus, RefreshCw } 
 import type { UiApi } from "@maalem/ext-api";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import HighlightedLine from "@/components/HighlightedLine.vue";
 import Markdown from "@/components/Markdown.vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTag } from "@/i18n";
+import UnifiedDiff from "@/components/UnifiedDiff.vue";
 import { type DiffFile, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
@@ -178,7 +178,6 @@ onActivated(start);
 onDeactivated(stop);
 onBeforeUnmount(() => { stop(); unsub.forEach((u) => u()); });
 
-const SIGN: Record<string, string> = { add: "+", del: "−", ctx: " ", hunk: "", meta: "" };
 const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side: "old" | "new"; line: number } | null =>
   l.type === "del" && l.oldNo ? { side: "old", line: l.oldNo } : (l.type === "add" || l.type === "ctx") && l.newNo ? { side: "new", line: l.newNo } : null;
 </script>
@@ -283,30 +282,23 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
             <!-- files -->
             <div v-else class="font-mono text-xs">
               <div v-if="!diffFiles.length" class="p-3 text-muted-foreground">{{ t("common.loading") }}</div>
-              <div v-for="f in diffFiles" :key="f.path" class="mb-3 min-w-max">
-                <div class="sticky top-0 z-10 flex gap-2 border-b bg-muted px-3 py-1"><span class="font-semibold">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">−{{ f.dels }}</span></div>
-                <template v-for="(l, i) in f.lines" :key="i">
-                  <div :class="cn('group flex', l.type === 'add' && 'bg-emerald-500/10', l.type === 'del' && 'bg-red-500/10', l.type === 'hunk' && 'bg-sky-500/10 text-sky-300', l.type === 'meta' && 'text-muted-foreground')">
-                    <span class="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">{{ l.oldNo ?? "" }}</span>
-                    <span class="relative w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">
-                      {{ l.newNo ?? "" }}
-                      <button v-if="pr.state === 'open' && lineTarget(l)" class="absolute left-0 top-0 hidden size-4 items-center justify-center rounded bg-primary text-primary-foreground group-hover:flex" :title="t('forgePanel.commentLine')" @click="startInline(f.path, lineTarget(l)!.side, lineTarget(l)!.line)"><MessageSquarePlus class="size-3" /></button>
-                    </span>
-                    <span class="w-4 shrink-0 select-none text-center">{{ SIGN[l.type] }}</span>
-                    <span class="whitespace-pre pr-4"><HighlightedLine :tokens="diffTokens[`${pr.number}:${f.path}`]?.[i]" :text="l.text" /></span>
-                  </div>
+              <UnifiedDiff :files="diffFiles" :tokens="(p) => diffTokens[`${pr!.number}:${p}`]">
+                <template #gutter="{ path, line: l }">
+                  <button v-if="pr.state === 'open' && lineTarget(l)" class="absolute left-0 top-0 hidden size-4 items-center justify-center rounded bg-primary text-primary-foreground group-hover:flex" :title="t('forgePanel.commentLine')" @click="startInline(path, lineTarget(l)!.side, lineTarget(l)!.line)"><MessageSquarePlus class="size-3" /></button>
+                </template>
+                <template #after="{ path, line: l }">
                   <template v-if="lineTarget(l)">
-                    <div v-for="c in inlineByLine.get(`${f.path}:${lineTarget(l)!.side}:${lineTarget(l)!.line}`) ?? []" :key="c.id" class="ml-24 max-w-[48rem] whitespace-normal border-l-2 border-primary/60 bg-muted/40 px-3 py-2 font-sans text-sm">
+                    <div v-for="c in inlineByLine.get(`${path}:${lineTarget(l)!.side}:${lineTarget(l)!.line}`) ?? []" :key="c.id" class="ml-24 max-w-[48rem] whitespace-normal border-l-2 border-primary/60 bg-muted/40 px-3 py-2 font-sans text-sm">
                       <div class="mb-1 text-xs text-muted-foreground"><span class="font-medium text-foreground">{{ c.author }}</span> · {{ ago(c.createdAt) }}</div>
                       <Markdown :text="c.body" />
                     </div>
-                    <div v-if="inlineAt === `${f.path}:${lineTarget(l)!.side}:${lineTarget(l)!.line}`" class="ml-24 max-w-[48rem] whitespace-normal border-l-2 border-primary bg-muted/40 p-2 font-sans">
+                    <div v-if="inlineAt === `${path}:${lineTarget(l)!.side}:${lineTarget(l)!.line}`" class="ml-24 max-w-[48rem] whitespace-normal border-l-2 border-primary bg-muted/40 p-2 font-sans">
                       <Textarea v-model="inlineText" rows="2" :placeholder="t('forgePanel.commentLinePlaceholder')" class="text-sm" />
-                      <div class="mt-1 flex gap-2"><Button size="sm" :disabled="busy || !inlineText.trim()" @click="sendInline(f.path, lineTarget(l)!.side, lineTarget(l)!.line)">{{ t("forgePanel.comment") }}</Button><Button size="sm" variant="ghost" @click="inlineAt = ''">{{ t("common.cancel") }}</Button></div>
+                      <div class="mt-1 flex gap-2"><Button size="sm" :disabled="busy || !inlineText.trim()" @click="sendInline(path, lineTarget(l)!.side, lineTarget(l)!.line)">{{ t("forgePanel.comment") }}</Button><Button size="sm" variant="ghost" @click="inlineAt = ''">{{ t("common.cancel") }}</Button></div>
                     </div>
                   </template>
                 </template>
-              </div>
+              </UnifiedDiff>
               <div v-if="diffTruncated" class="p-3 text-amber-400">{{ t("forgePanel.diffTruncated") }}</div>
             </div>
           </div>

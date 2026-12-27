@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { app, autoUpdater as squirrel, BrowserWindow, dialog, net, session, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 import { quitToInstall } from "./quit-to-install.js";
+import { texts } from "./texts.js";
 import { type Available, feedRepository, hasLastingSignature, newestRelease, testFeed, updateMode } from "./updatecheck.js";
 
 const TEST_FEED = testFeed(process.env.MAALEM_UPDATE_FEED, isTestBuild());
@@ -56,6 +57,9 @@ function squirrelAccepts(): Promise<void> {
     squirrel.once("error", reject);
   });
 }
+
+/** Asked each time: the locale is only known once the app is ready. */
+const T = () => texts(app.getLocale());
 
 export function setupUpdates(opts: {
   base: () => string | undefined;
@@ -106,19 +110,19 @@ export function setupUpdates(opts: {
       const [files] = await Promise.all([autoUpdater.downloadUpdate(), squirrelAccepts()]);
       ready = true;
       opts.window()?.setProgressBar(-1);
-      const done = await box({ type: "info", message: `Maalem ${a.version} est prête`, detail: "Redémarrer maintenant pour l'installer ?", buttons: ["Redémarrer", "Plus tard"], defaultId: 0, cancelId: 1 });
+      const done = await box({ type: "info", message: T().ready(a.version), detail: T().restartNow, buttons: [T().restart, T().later], defaultId: 0, cancelId: 1 });
       if (done.response !== 0) {
         autoUpdater.autoInstallOnAppQuit = true;
         return;
       }
       // an antivirus may have taken it since: electron-updater would quit without a word
-      if (process.platform === "win32" && files[0] && !existsSync(files[0])) throw new Error("Le fichier téléchargé a disparu (antivirus ?).");
+      if (process.platform === "win32" && files[0] && !existsSync(files[0])) throw new Error(T().fileGone);
       failed = true; // unless the app ends here
       await quitToInstall({ app, updater: autoUpdater, pages: BrowserWindow.getAllWindows().map((w) => w.webContents), stopDaemon: opts.stopDaemon, restartDaemon: opts.restartDaemon });
     } catch (e) {
       ready = false;
       opts.window()?.setProgressBar(-1);
-      const r = await box({ type: "error", message: "La mise à jour automatique a échoué", detail: `${e instanceof Error ? e.message : e}\n\nVous pouvez la télécharger à la main.`, buttons: ["Ouvrir la page de la version", "Fermer"], defaultId: 0, cancelId: 1 });
+      const r = await box({ type: "error", message: T().failed, detail: T().byHand(e instanceof Error ? e.message : String(e)), buttons: [T().openRelease, T().close], defaultId: 0, cancelId: 1 });
       if (r.response === 0) openPage(a.url);
     }
   }
@@ -130,30 +134,30 @@ export function setupUpdates(opts: {
     try {
       const mode = await modeOf();
       if (mode === "off") {
-        if (manual) await box({ type: "info", message: "Les mises à jour ne s'appliquent qu'à l'application installée.", buttons: ["OK"] });
+        if (manual) await box({ type: "info", message: T().installedOnly, buttons: [T().ok] });
         return;
       }
       const p = await prefs();
       if (!manual && !p.autoCheck) return;
       const res = await net.fetch(`${TEST_FEED ?? "https://api.github.com"}/repos/${repository()}/releases?per_page=20`, { headers: { accept: "application/vnd.github+json", "user-agent": "maalem-desktop" } });
-      if (!res.ok) throw new Error(`GitHub a répondu ${res.status}`);
+      if (!res.ok) throw new Error(T().github(res.status));
       const found = newestRelease((await res.json()) as never, app.getVersion(), p.prerelease);
       if (!found) {
-        if (manual) await box({ type: "info", message: "Maalem est à jour", detail: `Version ${app.getVersion()}.`, buttons: ["OK"] });
+        if (manual) await box({ type: "info", message: T().upToDate, detail: T().version(app.getVersion()), buttons: [T().ok] });
         return;
       }
       if (!manual && offered === found.version) return;
       offered = found.version;
       if (mode === "auto") {
-        const r = await box({ type: "info", message: `Maalem ${found.version} est disponible`, detail: `Vous avez la version ${app.getVersion()}.\n\n${found.notes}`, buttons: ["Télécharger et installer", "Voir les notes", "Plus tard"], defaultId: 0, cancelId: 2 });
+        const r = await box({ type: "info", message: T().available(found.version), detail: T().youHave(app.getVersion(), found.notes), buttons: [T().install, T().notes, T().later], defaultId: 0, cancelId: 2 });
         if (r.response === 0) await install(found, p.prerelease);
         else if (r.response === 1) openPage(found.url);
       } else {
-        const r = await box({ type: "info", message: `Maalem ${found.version} est disponible`, detail: `Vous avez la version ${app.getVersion()}.\n\nCette installation ne peut pas se mettre à jour toute seule : téléchargez la nouvelle version.\n\n${found.notes}`, buttons: ["Ouvrir la page de téléchargement", "Plus tard"], defaultId: 0, cancelId: 1 });
+        const r = await box({ type: "info", message: T().available(found.version), detail: T().cannotSelfUpdate(app.getVersion(), found.notes), buttons: [T().openDownload, T().later], defaultId: 0, cancelId: 1 });
         if (r.response === 0) openPage(found.url);
       }
     } catch (e) {
-      if (manual) await box({ type: "error", message: "Impossible de vérifier les mises à jour", detail: e instanceof Error ? e.message : String(e), buttons: ["OK"] });
+      if (manual) await box({ type: "error", message: T().cannotCheck, detail: e instanceof Error ? e.message : String(e), buttons: [T().ok] });
     } finally {
       busy = false;
     }

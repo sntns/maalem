@@ -19,7 +19,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="grid h-full place-items-center p-6">
+  <div class="grid h-full place-items-center overflow-y-auto p-6">
     <form class="flex w-full max-w-sm flex-col gap-3 rounded-lg border bg-card p-6" @submit.prevent="submit">
       <div class="flex items-center gap-2"><KeyRound class="size-5" /><h1 class="text-lg font-semibold tracking-tight">Maalem</h1></div>
       <i18n-t keypath="login.intro" tag="p" class="text-sm text-muted-foreground"><template #file><code>owner.token</code></template></i18n-t>

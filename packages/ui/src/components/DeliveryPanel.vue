@@ -11,19 +11,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-const props = defineProps<{ taskId: string; taskTitle: string }>();
+/** A task's sessions in landing order, or (`session`) one session on its own review page. `taskTitle` seeds the messages. */
+const props = defineProps<{ taskId?: string; session?: string; taskTitle: string }>();
 const { t } = useI18n();
 const store = useMaalem();
-const items = computed(() => store.delivery[props.taskId] ?? []);
+const items = computed(() => (props.session ? store.sessionDelivery[props.session] : store.delivery[props.taskId!]) ?? []);
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
 const key = (i: DeliveryItem) => `${i.session}/${i.mount}`;
 const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string; override: string }>>({});
 const f = (i: DeliveryItem) =>
   (form[key(i)] ??= { message: "", title: props.taskTitle, body: "", ignoreOrder: false, open: "", override: "" });
 
-const refresh = () => store.inspectDelivery(props.taskId);
+const refresh = () => (props.session ? store.inspectSessionDelivery(props.session) : store.inspectDelivery(props.taskId!));
 onMounted(refresh);
-watch(() => props.taskId, refresh);
+watch(() => [props.taskId, props.session], refresh);
 // the diff of a running session moves under our feet: re-read when a session changes state
 watch(() => store.sessions.map((s) => `${s.id}:${s.state}`).join(), () => refresh());
 
@@ -33,22 +34,25 @@ function move(sid: string, by: number) {
   const j = i + by;
   if (j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-  store.setTaskOrder(props.taskId, ids);
+  store.setTaskOrder(props.taskId!, ids);
 }
 const title = (sid: string) => store.sessionLabel(sid);
 const STATE = { open: "delivery.stateOpen", pushed: "delivery.statePushed", pr: "delivery.statePr", merged: "delivery.stateMerged" } as const;
 
+const overrideOf = (i: DeliveryItem) => (f(i).override.trim() ? { override: f(i).override.trim() } : {});
+/** A red gate stops everyone but an admin who says why. */
+const held = (i: DeliveryItem) => !!gate(i) && (!store.isAdmin || f(i).override.trim().length < OVERRIDE_REASON_MIN);
 function commit(i: DeliveryItem) {
   store.deliver({ t: "delivery_commit", session: i.session, mount: i.mount, message: f(i).message });
   f(i).open = "";
 }
 const push = (i: DeliveryItem) => store.deliver({ t: "delivery_push", session: i.session, mount: i.mount, remote: i.remote ?? i.remotes[0] });
 function pr(i: DeliveryItem) {
-  store.deliver({ t: "delivery_pr", session: i.session, mount: i.mount, title: f(i).title, body: f(i).body, ignoreOrder: f(i).ignoreOrder || undefined });
+  store.deliver({ t: "delivery_pr", session: i.session, mount: i.mount, title: f(i).title, body: f(i).body, ignoreOrder: f(i).ignoreOrder || undefined, ...overrideOf(i) });
   f(i).open = "";
 }
 function merge(i: DeliveryItem) {
-  store.deliver({ t: "delivery_merge", session: i.session, mount: i.mount, message: f(i).message || `Merge ${i.branch}`, ignoreOrder: f(i).ignoreOrder || undefined, ...(f(i).override.trim() ? { override: f(i).override.trim() } : {}) });
+  store.deliver({ t: "delivery_merge", session: i.session, mount: i.mount, message: f(i).message || `Merge ${i.branch}`, ignoreOrder: f(i).ignoreOrder || undefined, ...overrideOf(i) });
   f(i).open = "";
 }
 /** What the workspace's checks say about merging this item (null when they are not required or all green). */
@@ -72,14 +76,14 @@ const toggle = (i: DeliveryItem, what: string) => {
 <template>
   <section class="flex flex-col gap-3">
     <div class="flex items-center gap-2">
-      <h3 class="text-sm font-medium">{{ t("delivery.title") }}</h3>
+      <h3 v-if="!session" class="text-sm font-medium">{{ t("delivery.title") }}</h3>
       <Button size="icon" variant="ghost" class="ml-auto size-7" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
-    <p class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
+    <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
     <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
 
     <div v-for="sid in sessionIds" :key="sid" class="rounded-lg border">
-      <div class="flex items-center gap-2 border-b px-3 py-2 text-sm">
+      <div v-if="!session" class="flex items-center gap-2 border-b px-3 py-2 text-sm">
         <span class="font-mono text-xs text-muted-foreground">#{{ (items.find((i) => i.session === sid)?.rank ?? 0) + 1 }}</span>
         <span class="min-w-0 truncate font-medium">{{ title(sid) }}</span>
         <div class="ml-auto flex">
@@ -129,7 +133,10 @@ const toggle = (i: DeliveryItem, what: string) => {
           <Input v-model="f(i).title" :placeholder="t('delivery.prTitle')" class="h-8 text-xs" />
           <Textarea v-model="f(i).body" rows="4" :placeholder="t('delivery.prBody')" class="text-xs" />
           <Button size="sm" variant="outline" class="self-start" :title="t('delivery.fillTitle')" @click="fillBody(i)"><History class="size-3.5" /> {{ t("delivery.fill") }}</Button>
-          <Button size="sm" class="self-start" :disabled="!f(i).title.trim()" @click="pr(i)">{{ t("delivery.openPr", { target: i.target }) }}</Button>
+          <p v-if="gate(i)" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">{{ t("delivery.gateRed", { gate: gate(i) }) }}</p>
+          <Input v-if="gate(i) && store.isAdmin" v-model="f(i).override" :placeholder="t('delivery.overrideReason')" class="h-8 text-xs" />
+          <p v-else-if="gate(i)" class="text-xs text-muted-foreground">{{ t("delivery.adminOnlyOverride") }}</p>
+          <Button size="sm" class="self-start" :disabled="!f(i).title.trim() || held(i)" @click="pr(i)">{{ t("delivery.openPr", { target: i.target }) }}</Button>
         </div>
         <div v-if="f(i).open === 'merge'" class="flex flex-col gap-2">
           <p class="text-xs text-muted-foreground"><i18n-t keypath="delivery.mergeHelp" scope="global"><template #branch>{{ i.branch }}</template><template #target>{{ i.target }}</template><template #source><em>{{ t("delivery.mergeHelpSource") }}</em></template></i18n-t></p>
@@ -137,7 +144,7 @@ const toggle = (i: DeliveryItem, what: string) => {
           <p v-if="gate(i)" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">{{ t("delivery.gateRed", { gate: gate(i) }) }}</p>
           <Input v-if="gate(i) && store.isAdmin" v-model="f(i).override" :placeholder="t('delivery.overrideReason')" class="h-8 text-xs" />
           <p v-else-if="gate(i)" class="text-xs text-muted-foreground">{{ t("delivery.adminOnlyOverride") }}</p>
-          <Button size="sm" :class="cn('self-start')" :disabled="!!gate(i) && (!store.isAdmin || f(i).override.trim().length < OVERRIDE_REASON_MIN)" @click="merge(i)">{{ gate(i) ? t("delivery.mergeAnyway", { target: i.target }) : t("delivery.merge", { target: i.target }) }}</Button>
+          <Button size="sm" :class="cn('self-start')" :disabled="held(i)" @click="merge(i)">{{ gate(i) ? t("delivery.mergeAnyway", { target: i.target }) : t("delivery.merge", { target: i.target }) }}</Button>
         </div>
       </div>
     </div>

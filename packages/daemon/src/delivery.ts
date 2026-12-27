@@ -1,7 +1,7 @@
 import type { Atomic } from "./delivery-steps.js";
 import { execFile } from "node:child_process";
 import type { DeliveryItem } from "@maalem/protocol";
-import { git } from "./git.js";
+import { git, hookArgs } from "./git.js";
 import type { Session } from "./session.js";
 import type { Store } from "./store.js";
 
@@ -15,7 +15,7 @@ export interface GitMount {
 
 const run = (file: string, args: string[], cwd: string, timeout = 120_000) =>
   new Promise<string>((resolve, reject) => {
-    execFile(file, args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } }, (err, stdout, stderr) => {
+    execFile(file, file === "git" ? [...hookArgs(cwd), ...args] : args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || stdout || err.message).toString().trim().split("\n").slice(-6).join("\n")));
       else resolve(stdout);
     });
@@ -125,7 +125,7 @@ export interface DeliveryHost {
   store: Store;
   session(id: string): Session | undefined;
   tasks(): { id: string }[];
-  changed(taskId: string | undefined): void;
+  changed(taskId: string | undefined, session: string): void;
 }
 
 const lanes = new Map<string, Promise<unknown>>();
@@ -176,6 +176,15 @@ export class DeliveryService {
     return flat;
   }
 
+  /** One session's repositories: where each stands, with the order of its task when it has one. */
+  async sessionItems(session: string): Promise<DeliveryItem[]> {
+    const s = this.host.session(session);
+    if (!s || s.state === "closed") return [];
+    const busy = s.state === "working" || s.state === "waiting-approval";
+    const items = await Promise.all(s.mounts.map((m) => this.item(s, m.name).then((i) => ({ ...i, busy }), () => undefined)));
+    return items.filter((i): i is DeliveryItem => !!i);
+  }
+
   private target(session: string, mountName: string): { s: Session; m: Session["mounts"][number] } {
     const s = this.host.session(session);
     const m = s?.mounts.find((x) => x.name === mountName);
@@ -197,7 +206,7 @@ export class DeliveryService {
   }
 
   private done(s: Session) {
-    this.host.changed(s.taskId);
+    this.host.changed(s.taskId, s.id);
   }
 
   async commit(session: string, mount: string, message: string, author?: Author): Promise<string> {
@@ -221,7 +230,7 @@ export class DeliveryService {
     this.done(s);
   }
 
-  async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false, atomic: Atomic = (w) => w()): Promise<string> {
+  async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false, atomic: Atomic = (w) => w(), verify: () => void = () => {}): Promise<string> {
     const { s, m } = this.target(session, mount);
     const url = await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
@@ -231,6 +240,9 @@ export class DeliveryService {
       if (it.dirty) throw new Error("commit the session's changes and push again first");
       if (!it.target) throw new Error("the source repository is on a detached HEAD: no base branch for the pull request");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
+      // again under the lock: a check may have turned red while this waited
+      this.target(session, mount);
+      verify();
       const u = await createPullRequest(m, { title, body, base: it.target });
       atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "pr", prUrl: u }));
       return u;
@@ -239,12 +251,15 @@ export class DeliveryService {
     return url;
   }
 
-  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w()): Promise<void> {
+  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w(), verify: () => void = () => {}): Promise<void> {
     const { s, m } = this.target(session, mount);
     await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
       if (it.state === "merged") throw new Error("already merged");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
+      // again, now that the repository is ours: a turn may have started, or a check turned red, while this waited
+      this.target(session, mount);
+      verify();
       const res = await mergeLocal(m, message, author);
       atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target }));
     });

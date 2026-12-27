@@ -6,7 +6,6 @@ const TRANSCRIPT_ID = "panel:transcript";
 
 describe("session pane", () => {
   const review = { kind: "panel", panel: "review" } as const;
-  const preview = { kind: "panel", panel: "preview" } as const;
   const sfile = (owner: string, path: string) => ({ kind: "file", scope: "session", owner, path }) as const;
   const ids = (p: PaneState) => p.tabs.map((t) => t.id);
 

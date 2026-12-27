@@ -7,6 +7,7 @@ import { useI18n } from "vue-i18n";
 import HighlightedLine from "@/components/HighlightedLine.vue";
 import { Button } from "@/components/ui/button";
 import { formatTag } from "@/i18n";
+import UnifiedDiff from "@/components/UnifiedDiff.vue";
 import { type DiffFile, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, tokenize, type ThemedToken } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,6 @@ const graphWidth = computed(() => graph.value.lanes * LANE + 6);
 const x = (lane: number) => 7 + lane * LANE;
 const color = (lane: number) => COLORS[lane % COLORS.length]!;
 const current = computed(() => commits.value.find((c) => c.hash === selected.value));
-const branchHeads = computed(() => commits.value.flatMap((c) => c.refs.filter((r) => r.kind === "branch" || r.kind === "remote").map((r) => ({ ...r, hash: c.hash }))));
 
 const short = (h: string) => h.slice(0, 7);
 function ago(sec: number): string {
@@ -180,7 +180,6 @@ onActivated(start);
 onDeactivated(stop);
 onBeforeUnmount(() => { stop(); unsub.forEach((u) => u()); });
 
-const SIGN: Record<string, string> = { add: "+", del: "−", ctx: " ", hunk: "", meta: "" };
 // A band colour per blamed commit, so runs of lines from one commit read as a block.
 const blameHue = (hash: string) => { let n = 0; for (const c of hash.slice(0, 6)) n = n * 31 + c.charCodeAt(0); return n % 360; };
 const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.value[i - 1]!.hash;
@@ -269,19 +268,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
               <!-- diff -->
               <template v-if="mode === 'diff'">
                 <div v-if="!diffFiles.length" class="p-3 text-muted-foreground">{{ detail && !detail.files.length ? t("gitPanel.noFileChange") : t("common.loading") }}</div>
-                <div v-for="f in diffFiles" :key="f.path" class="mb-3 min-w-max">
-                  <div class="sticky top-0 z-10 flex gap-2 border-b bg-muted px-3 py-1"><span class="font-semibold">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">−{{ f.dels }}</span></div>
-                  <div
-                    v-for="(l, i) in f.lines"
-                    :key="i"
-                    :class="cn('flex', l.type === 'add' && 'bg-emerald-500/10', l.type === 'del' && 'bg-red-500/10', l.type === 'hunk' && 'bg-sky-500/10 text-sky-300', l.type === 'meta' && 'text-muted-foreground')"
-                  >
-                    <span class="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">{{ l.oldNo ?? "" }}</span>
-                    <span class="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">{{ l.newNo ?? "" }}</span>
-                    <span class="w-4 shrink-0 select-none text-center">{{ SIGN[l.type] }}</span>
-                    <span class="whitespace-pre pr-4"><HighlightedLine :tokens="diffTokens[`${selected}:${f.path}`]?.[i]" :text="l.text" /></span>
-                  </div>
-                </div>
+                <UnifiedDiff :files="diffFiles" :tokens="(p) => diffTokens[`${selected}:${p}`]" />
                 <div v-if="diffTruncated" class="p-3 text-amber-400">{{ t("gitPanel.diffTruncated") }}</div>
               </template>
 

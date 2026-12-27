@@ -1,24 +1,16 @@
 <script setup lang="ts">
+import { dark, setTheme, type ThemeChoice } from "@/lib/theme";
 import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 
 import LoginView from "@/components/LoginView.vue";
 import RelayDaemons from "@/components/RelayDaemons.vue";
-import SettingsView from "@/components/SettingsView.vue";
-import WorkspaceView from "@/components/WorkspaceView.vue";
-import GettingStarted from "@/components/GettingStarted.vue";
-import PageShell from "@/components/PageShell.vue";
-import Onboarding from "@/components/Onboarding.vue";
-import WorkspaceWelcome from "@/components/WorkspaceWelcome.vue";
+import PageContent from "@/components/PageContent.vue";
+import WorkspaceGate from "@/components/WorkspaceGate.vue";
+import { gated } from "@/lib/gate";
 import SessionSidebar from "@/components/SessionSidebar.vue";
-import UsageView from "@/components/UsageView.vue";
-import RaceView from "@/components/RaceView.vue";
-import AuditView from "@/components/AuditView.vue";
-import ExternalSession from "@/components/ExternalSession.vue";
-import AgentHistory from "@/components/AgentHistory.vue";
 import SessionLinks from "@/components/SessionLinks.vue";
 import SessionMessages from "@/components/SessionMessages.vue";
-import TaskView from "@/components/TaskView.vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import ContextMenu from "@/components/ContextMenu.vue";
@@ -27,14 +19,13 @@ import SessionHeader from "@/components/SessionHeader.vue";
 import SessionPane from "@/components/SessionPane.vue";
 import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
-import Loading from "@/components/Loading.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
+import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
-import { activityItems } from "@/extensions/host";
 import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
 import { watchPreviewEntries } from "@/lib/preview";
@@ -55,6 +46,7 @@ const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
 watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
 const editor = useEditor();
+useAppBackLayers();
 const closeLightbox = (e: KeyboardEvent) => e.key === "Escape" && (lightbox.value = null);
 window.addEventListener("keydown", closeLightbox);
 watch(
@@ -153,7 +145,6 @@ const regainPaneWidth = () => {
     transcript.value?.expand(); // a narrow window may have folded it
   }, 150);
 };
-const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.find((i) => i.key === (store.view as { key: string }).key && i.view) : undefined));
 const onKey = (e: KeyboardEvent) => {
   // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
@@ -182,6 +173,7 @@ const onKey = (e: KeyboardEvent) => {
     else sidebarOpen.value = !sidebarOpen.value;
   }
 };
+watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
 watch(
   () => [store.setting<number>("ui.zoom"), store.setting<string>("ui.codeFontFamily")] as const,
@@ -209,9 +201,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="h-[var(--app-height,100dvh)] bg-background text-foreground">
+  <!-- what scrolls does so inside: nothing may make the page itself scroll (`clip`, unlike `hidden`, cannot be scrolled by code either) -->
+  <div class="relative h-[var(--app-height,100dvh)] overflow-clip bg-background text-foreground">
     <div class="window-drag" /><!-- first, so that what one can click is taken out of it -->
-    <Toaster position="top-right" />
+    <Toaster position="top-right" :theme="dark ? 'dark' : 'light'" />
     <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
       <span>{{ t("app.incompatible", { server: store.incompatible.server, client: store.incompatible.client }) }}</span>
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
@@ -223,9 +216,12 @@ onBeforeUnmount(() => {
     <LoginView v-else-if="store.auth === 'anonymous'" />
     <!-- phone: one thing at a time, a bottom bar for the lists -->
     <div v-else-if="isMobile" class="window-below flex h-full min-h-0 min-w-0 flex-col">
-      <Onboarding v-if="wizardOpen" class="min-h-0 flex-1" />
-      <template v-else-if="store.view.kind === 'session'">
-        <MobileSession v-if="mobileDetail" class="min-h-0 flex-1" />
+      <template v-if="store.view.kind === 'session'">
+        <template v-if="gated(store)">
+          <WorkspaceGate class="min-h-0 flex-1" />
+          <MobileNav />
+        </template>
+        <MobileSession v-else-if="mobileDetail" class="min-h-0 flex-1" />
         <template v-else>
           <div class="flex min-h-0 flex-1"><SessionSidebar /></div>
           <MobileNav />
@@ -235,18 +231,7 @@ onBeforeUnmount(() => {
         <header class="flex shrink-0 items-center border-b px-1 py-1">
           <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
         </header>
-        <div class="min-h-0 flex-1 overflow-y-auto">
-          <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
-          <SettingsView v-else-if="store.view.kind === 'settings'" />
-          <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
-          <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
-          <AgentHistory v-else-if="store.view.kind === 'history'" />
-          <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
-          <TaskView v-else-if="store.view.kind === 'task'" />
-          <UsageView v-else-if="store.view.kind === 'usage'" />
-          <RaceView v-else-if="store.view.kind === 'race'" />
-          <AuditView v-else-if="store.view.kind === 'audit'" />
-        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto"><PageContent /></div>
       </template>
     </div>
     <div v-else class="flex h-full min-w-0 flex-col">
@@ -256,21 +241,8 @@ onBeforeUnmount(() => {
       <ResizablePanel ref="side" class="window-start" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
       <ResizableHandle :with-handle="panelShown" :disabled="!panelShown" :class="!panelShown && 'invisible w-0'" />
       <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
-        <component :is="extView.view" v-if="extView" :key="extView.key" :api="extView.api" />
-        <SettingsView v-else-if="store.view.kind === 'settings'" />
-        <Loading v-else-if="!store.workspacesLoaded" class="h-full" :label="t('transcriptView.loading')" />
-        <div v-else-if="wizardOpen || !store.workspaces.length" class="flex h-full flex-col">
-          <div class="window-empty" />
-          <div class="min-h-0 flex-1"><Onboarding v-if="wizardOpen" /><WorkspaceWelcome v-else /></div>
-        </div>
-        <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
-        <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
-        <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
-        <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
-        <TaskView v-else-if="store.view.kind === 'task'" />
-        <UsageView v-else-if="store.view.kind === 'usage'" />
-        <RaceView v-else-if="store.view.kind === 'race'" />
-        <AuditView v-else-if="store.view.kind === 'audit'" />
+        <PageContent v-if="store.view.kind !== 'session'" />
+        <WorkspaceGate v-else-if="gated(store)" />
         <main v-else class="flex h-full min-h-0 flex-col">
           <SessionHeader v-if="store.selected" />
           <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->

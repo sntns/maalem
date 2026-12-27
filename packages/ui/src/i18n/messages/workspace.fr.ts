@@ -156,9 +156,14 @@ export const workspaceFr = {
     runOne: "Lancer cette vérification",
     never: "Jamais lancée sur cette session.",
     staleTitle: "Un tour de l'agent a eu lieu depuis : le code a pu changer",
+    sendBack: "Renvoyer à l'agent",
+    sent: "Envoyé à l'agent",
+    failurePrompt: "Le contrôle « {name} » (`{command}`) a échoué dans {mount} ({status}). Corrige la cause, relance la commande, et dis ce que tu as changé.",
+    failureOutput: "Fin de la sortie :",
     stale: "périmé",
   },
   coordination: {
+    contentPlaceholder: "Ex. POST /login -> {'{'} token: string, expiresAt: number {'}'}",
     title: "Coordination",
     toValidate: "{count} à valider",
     help: "Les agents d'une tâche peuvent se proposer des messages et des changements du contrat. Rien ne passe d'une session à l'autre sans votre accord, et vous pouvez modifier le texte.",
@@ -317,6 +322,8 @@ export const workspaceFr = {
     kind: { related: "Liée à", continues: "Poursuit", dependsOn: "Dépend de" },
   },
   race: {
+    time: "Durée des tours",
+    tokens: "{n} tokens",
     title: "Course · même consigne, {count} concurrents",
     note: "Garder un concurrent supprime les autres sessions et leurs worktrees.",
     files: "{count} fichier | {count} fichiers",

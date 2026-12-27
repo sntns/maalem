@@ -10,6 +10,9 @@ export function createTasks(d: { send: (m: ClientMessage) => void; workspace: Co
   const tasks = ref<TaskInfo[]>([]);
   const handoffs = ref<HandoffInfo[]>([]);
   const delivery = ref<Record<string, DeliveryItem[]>>({});
+  /** By session id: what a session's own review page delivers. */
+  const sessionDelivery = ref<Record<string, DeliveryItem[]>>({});
+  const inspectSessionDelivery = (session: string) => send({ t: "delivery_inspect_session", session });
   const contracts = ref<Record<string, ContractVersion[]>>({});
   const wsTasks = computed(() => tasks.value.filter((t) => t.workspaceId === workspace.value?.id));
   const taskOf = (taskId?: string) => tasks.value.find((t) => t.id === taskId);
@@ -24,9 +27,10 @@ export function createTasks(d: { send: (m: ClientMessage) => void; workspace: Co
   const inspectDelivery = (taskId: string) => send({ t: "delivery_inspect", taskId });
   const deliver = (m: Extract<ClientMessage, { t: `delivery_${string}` }>) => send(m);
   return {
-    tasks, handoffs, delivery, contracts, wsTasks, taskOf, createTask, updateTask, deleteTask, setSessionTask, setTaskOrder, pendingHandoffs, decideHandoff, saveContract, inspectDelivery, deliver,
+    tasks, handoffs, delivery, sessionDelivery, inspectSessionDelivery, contracts, wsTasks, taskOf, createTask, updateTask, deleteTask, setSessionTask, setTaskOrder, pendingHandoffs, decideHandoff, saveContract, inspectDelivery, deliver,
     setTasks: (list: TaskInfo[]) => (tasks.value = list),
     setHandoffs: (list: HandoffInfo[]) => (handoffs.value = list),
+    setSessionDelivery: (session: string, items: DeliveryItem[]) => (sessionDelivery.value[session] = items),
     setDelivery: (taskId: string, items: DeliveryItem[]) => (delivery.value[taskId] = items),
     setContract: (taskId: string, versions: ContractVersion[]) => (contracts.value[taskId] = versions),
   };

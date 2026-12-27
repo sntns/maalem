@@ -1,35 +1,24 @@
 // Two sessions of a workspace, neither on a task, with the real agent (a little quota): A lists its peers and writes to B.
 // Without a link the message waits for the human; with a link and the workspace setting it is delivered directly.
 // usage: bun scripts/peers-e2e.ts
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire } from "./lib/wire.js";
+import { log, check, finish, startDaemon } from "./lib/e2e.js";
 
 const PORT = 4397;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-peers-"));
 const dataDir = path.join(root, "data");
 const repo = path.join(root, "repo");
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { stdio: "ignore" });
 execFileSync("git", ["init", "-q", "-b", "main", repo]);
 writeFileSync(path.join(repo, "README.md"), "# scratch\n");
 git("add", "-A");
 git("commit", "-qm", "init");
 
-const daemon: ChildProcess = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: ["ignore", "pipe", "pipe"] });
-daemon.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-await new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-  daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(timer), resolve()));
-});
+const daemon = await startDaemon({ port: PORT, dataDir });
 
 const wire = new Wire({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
 const ws = wire.ws;
@@ -50,9 +39,6 @@ const waitFor = async (what: string, pred: () => boolean, ms = 120_000) => {
   }
   throw new Error(`timeout waiting for: ${what}`);
 };
-const text = (sid: string, after: number) => (events[sid] ?? []).filter((e) => e.seq > after && e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk").map((e) => e.data.content?.text ?? "").join("");
-const last = (sid: string) => events[sid]?.at(-1)?.seq ?? 0;
-const turnEnds = (sid: string) => (events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
 
 try {
   await new Promise((r) => ws.once("open", r));
@@ -96,8 +82,7 @@ try {
   check(handoffs.length === before, "no proposal was created for it");
   check((events[a.id] ?? []).some((e) => e.kind === "message_sent") && (events[b.id] ?? []).some((e) => e.kind === "message_received"), "both sessions keep a trace of it");
 } catch (err) {
-  failures++;
-  log("FAIL", err instanceof Error ? err.message : err);
+  check(false, err instanceof Error ? err.message : String(err));
 } finally {
   ws.close();
   daemon.kill("SIGINT");
@@ -108,5 +93,4 @@ try {
   for (const d of readdirSync(projects)) if (d.includes(tag) || d.includes(path.basename(root).replace(/[^A-Za-z0-9]/g, "-"))) rmSync(path.join(projects, d), { recursive: true });
   rmSync(root, { recursive: true });
 }
-log(failures ? `${failures} FAILED` : "all passed");
-process.exit(failures ? 1 : 0);
+finish();

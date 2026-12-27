@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ReviewCommit, ReviewScope } from "@maalem/protocol";
-import { Bot, Check, ChevronLeft, ChevronRight, CircleAlert, Eye, EyeOff, GitCommitHorizontal, GitCompareArrows, ListChecks, MoreHorizontal } from "@lucide/vue";
+import { Bot, Check, ChevronLeft, ChevronRight, CircleAlert, Eye, EyeOff, GitCommitHorizontal, GitCompareArrows, GitMerge, ListChecks, MoreHorizontal } from "@lucide/vue";
 import { computed, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import PaneControls from "./PaneControls.vue";
@@ -20,7 +20,7 @@ import { useMaalem } from "@/stores/maalem";
  * end it (on a phone the page has its own).
  */
 const props = defineProps<{ scope: ReviewScope; seq?: number; commits: ReviewCommit[]; canReview: boolean; reviewing: boolean; failingChecks: number }>();
-const emit = defineEmits<{ toggle: [what: "checks" | "commits"]; review: [] }>();
+const emit = defineEmits<{ toggle: [what: "checks" | "commits" | "delivery"]; review: [] }>();
 const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
@@ -70,6 +70,7 @@ function more(e: MouseEvent) {
     { separator: true },
     store.wsChecks.length > 0 && { label: t("reviewBar.checks"), icon: ListChecks, action: () => emit("toggle", "checks") },
     props.commits.length > 0 && { label: t("reviewBar.commits", { count: props.commits.length }), icon: GitCommitHorizontal, action: () => emit("toggle", "commits") },
+    !store.selected?.reviewOf && { label: t("delivery.title"), icon: GitMerge, action: () => emit("toggle", "delivery") },
     !store.selected?.reviewOf && { label: props.reviewing ? t("diffView.reviewRunning") : t("diffView.reviewByAgent"), icon: Bot, disabled: !props.canReview, ...(props.canReview ? {} : { hint: props.reviewing ? t("diffView.reviewRunningTitle") : t("reviewBar.reviewWhenIdle") }), action: () => emit("review") },
     others.length > 0 && { separator: true },
     ...others.map((x) => ({ label: x.kind === "file" ? x.path.split("/").pop()! : t("session.preview"), hint: t("reviewBar.otherTab"), action: () => editor.activate(x.id) })),

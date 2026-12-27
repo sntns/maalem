@@ -51,7 +51,8 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
         return s && inScope(s.workspaceId) ? app.sessionDirs(s) : [];
       },
       delivery: (repoId, branch) => {
-        const owner = [...app.sessions.values()].find((s) => inScope(s.workspaceId) && s.workspaceId !== undefined && s.mounts.some((x) => x.repoId === repoId && x.branch === branch));
+        // whatever workspace the page shows: the rules of a branch are those of the session that made it, wherever it lives
+        const owner = [...app.sessions.values()].find((s) => s.mounts.some((x) => x.repoId === repoId && x.branch === branch));
         const mount = owner?.mounts.find((x) => x.repoId === repoId && x.branch === branch);
         return {
           check() {

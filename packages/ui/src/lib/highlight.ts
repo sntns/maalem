@@ -5,7 +5,13 @@ import { hunkStart, matches } from "./diffrows";
 import { splitHunks } from "./diff";
 
 export type { ThemedToken };
-export const THEME = "github-dark-default";
+// both at once: each colour is a `light-dark()`, so the page's theme picks it, and changes it without reading again
+const THEMES = { themes: { light: "github-light-default", dark: "github-dark-default" }, defaultColor: "light-dark()" } as const;
+
+// Shiki's engine reads itself with `Response.bytes()`, which a phone's older WebView (before Chrome 132) lacks: without it
+// no code is coloured at all.
+const responses = globalThis.Response?.prototype as (Response & { bytes?: () => Promise<Uint8Array> }) | undefined;
+if (responses && !responses.bytes) responses.bytes = async function (this: Response) { return new Uint8Array(await this.arrayBuffer()); };
 
 // Every language there is a grammar for (`filetypes/languages.ts`); the list, then each grammar, are loaded on demand.
 const catalogue = () => import("./filetypes/languages");
@@ -15,7 +21,7 @@ const loading = new Map<string, Promise<void>>();
 
 function highlighter(): Promise<HighlighterCore> {
   return (instance ??= createHighlighterCore({
-    themes: [import("shiki/themes/github-dark-default.mjs")],
+    themes: [import("shiki/themes/github-dark-default.mjs"), import("shiki/themes/github-light-default.mjs")],
     langs: [],
     // the engine the grammars are written for: run by JavaScript's, some of their expressions freeze the page for half a minute on one line
     engine: createOnigurumaEngine(import("shiki/wasm")),
@@ -49,7 +55,7 @@ export async function tokenize(code: string, name: string | undefined | null): P
   if (code.length > MAX_CHARS) return null;
   try {
     const r = await ready(name);
-    return r && r.h.codeToTokensBase(code, { lang: r.lang as never, theme: THEME });
+    return r && r.h.codeToTokens(code, { lang: r.lang as never, ...THEMES }).tokens.map((line) => line.map((t) => ({ ...t, color: t.htmlStyle?.color ?? t.color })));
   } catch {
     return null;
   }
@@ -60,7 +66,7 @@ export async function highlightHtml(code: string, name: string | undefined | nul
   if (code.length > MAX_CHARS) return null;
   try {
     const r = await ready(name);
-    return r && r.h.codeToHtml(code, { lang: r.lang, theme: THEME });
+    return r && r.h.codeToHtml(code, { lang: r.lang, ...THEMES });
   } catch {
     return null;
   }

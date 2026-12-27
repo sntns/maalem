@@ -1,3 +1,4 @@
+import { earlierBatches } from "../replay.js";
 import { toolImages } from "../tool-images.js";
 import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
@@ -16,7 +17,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -24,8 +25,12 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       return reply({ t: "incompatible", server: PROTOCOL_VERSION, client: m.protocol });
     }
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
-    app.syncPage(ws, m.workspaceId, m.cursors);
+    app.syncPage(ws, m.workspaceId, m.cursors, m.focus, m.recent);
     app.pushKept(ws);
+  },
+  watch(_m, { app, ws }) {
+    app.watchers.add(ws);
+    app.send(ws, { t: "handoffs", list: [] }); // any of the two: a watcher is told what waits, not the list given here
   },
   async create(m, { app, me, fail, reply }) {
     const { store } = app;
@@ -92,6 +97,9 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     s.moveQueued(m.id, m.to);
   },
   permission(m, { s, me }) {
+    // the same rule as choosing a mode: an answer that makes the agent stop asking is an admin's to give
+    if (m.optionId && !canUseMode(s.permissionModeOf(m.id, m.optionId), can.manageRepos(me)))
+      throw forbidden("only an admin can let the agent act without asking");
     s.resolvePermission(m.id, m.optionId ?? null, me.id);
   },
   async cancel(_m, { s }) {
@@ -123,6 +131,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
   },
+  log_earlier(m, { s, reply }) {
+    const batches = earlierBatches(s.events, m.before);
+    // nothing to send still gets an answer: the page is waiting for one
+    for (const b of batches.length ? batches : [{ list: [], left: 0 }]) reply({ t: "log_earlier", session: s.id, list: b.list, left: b.left });
+  },
   async search(m, { s, reply }) {
     reply({ t: "search_result", id: m.id, ...(await s.searchFiles(m)) });
   },
@@ -148,14 +161,15 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     s.rename(m.title, me.id);
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
-  session_task(m, { app, s }) {
+  session_task(m, { app, me, s }) {
+    if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can move it to a task");
     if (m.taskId && !app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     s.setTask(m.taskId ?? undefined);
     app.broadcast({ t: "sessions", list: app.listSessions() });
     if (m.taskId) void app.pushDelivery(m.taskId);
   },
   async close(m, { app, me, s }) {
-    if (m.remove && !can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can remove it");
+    if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can close or remove it");
     await s.close(Boolean(m.remove));
     if (s.adoptedId) app.pushKept();
     if (m.remove) {

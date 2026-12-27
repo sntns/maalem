@@ -18,11 +18,13 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
   switch (msg.t) {
     case "event":
     case "events":
+    case "log_earlier":
     case "diff":
     case "review_diff":
     case "comments":
     case "preview":
     case "preview_state":
+    case "session_delivery":
     case "container_logs":
     case "api_spec":
     case "api_response":
@@ -74,6 +76,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "repo_files":
     case "repo_file":
     case "pong":
+    case "waiting": // only ever sent to a `watch` socket, which asks for every workspace
     case "ui_file":
     case "incompatible":
     case "error":

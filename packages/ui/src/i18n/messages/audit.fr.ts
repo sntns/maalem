@@ -78,7 +78,6 @@ export const auditFr = {
     title: "Historique · {heading}",
     copy: "Copier",
     export: "Exporter (.md)",
-    intro: "Qui a demandé, autorisé, commenté, vérifié et livré quoi, dans l'ordre. Tout vient du journal de la session ; les actions de l'agent sont résumées à la fin de chaque tour.",
     empty: "Aucun événement.",
     copied: "Historique copié",
     copyFailed: "Copie impossible",

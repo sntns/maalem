@@ -7,9 +7,11 @@ import "vue-sonner/style.css";
 import "./style.css";
 
 import { i18n } from "./i18n";
+import { followTheme } from "./lib/theme";
 import { followKeyboard } from "./lib/keyboard";
 import { followTitleBar } from "./lib/titlebar";
 
 followTitleBar();
 followKeyboard();
+followTheme();
 createApp(App).use(createPinia()).use(i18n).mount("#app");

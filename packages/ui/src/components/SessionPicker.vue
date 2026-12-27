@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, GitBranch, ListChecks, LoaderCircle, Pencil, Play, Plus, Square, SquareTerminal, Trash2 } from "@lucide/vue";
+import { ArrowLeft, ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, ListChecks, LoaderCircle, Play, Plus, Trash2 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import AttentionList from "./AttentionList.vue";

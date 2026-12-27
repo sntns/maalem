@@ -1,3 +1,4 @@
+import { stripEnv } from "./env.js";
 import { spawn } from "node:child_process";
 
 export interface CommandResult {
@@ -10,8 +11,6 @@ export interface CommandResult {
 
 const TAIL = 8000;
 /** Variables that carry credentials the daemon holds: a check does not need them. */
-const stripEnv = (env: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(env).filter(([k]) => !/^(MAALEM_|GITLAB_TOKEN$|GITHUB_TOKEN$|GH_TOKEN$)/.test(k)));
-
 /**
  * Runs a shell command in `cwd` and reports how it ended. It runs with the daemon's privileges and is *not* sandboxed:
  * the commands are written by an admin, but they execute code from the session's worktree (a test suite runs what the agent wrote).

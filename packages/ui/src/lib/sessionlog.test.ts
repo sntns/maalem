@@ -35,6 +35,44 @@ describe("createSessionLog", () => {
     expect(l.cursors.a).toBe(3);
     expect(l.replay("a", [ev(2), ev(3)])).toBe(0);
   });
+  test("a first load in several messages says how far it is, until the last", () => {
+    const l = createSessionLog();
+    l.replay("a", [ev(1), ev(2)], 2);
+    expect(l.incoming.a).toEqual({ got: 2, total: 4 });
+    l.replay("a", [ev(3)], 1);
+    expect(l.incoming.a).toEqual({ got: 3, total: 4 });
+    l.replay("a", [ev(4)], 0);
+    expect(l.incoming.a).toBeUndefined();
+  });
+  test("catching up on a session already on screen is not a load", () => {
+    const l = createSessionLog();
+    l.add("a", ev(1));
+    l.replay("a", [ev(2)], 1);
+    expect(l.incoming.a).toBeUndefined();
+  });
+  test("an older conversation left out is asked for once, and put back in its place", () => {
+    const l = createSessionLog();
+    l.replay("a", [ev(1), ev(5), ev(6)], 0, 5);
+    expect(l.conversation("a").map((e) => e.seq)).toEqual([5, 6]);
+    expect(l.askEarlier("a")).toBe(5);
+    expect(l.askEarlier("a")).toBeUndefined();
+    l.earlier("a", [ev(2), ev(3)], 1);
+    expect(l.older.a).toEqual({ got: 2, total: 3 });
+    l.earlier("a", [ev(4)], 0);
+    expect(l.events.a!.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(l.partial.a).toBeUndefined();
+    expect(l.older.a).toBeUndefined();
+    expect(l.cursors.a).toBe(6);
+  });
+  test("a cut connection gives up on the older conversation, which can be asked again", () => {
+    const l = createSessionLog();
+    l.replay("a", [ev(5)], 0, 5);
+    l.askEarlier("a");
+    l.giveUpEarlier();
+    l.earlier("a", [ev(2)], 0);
+    expect(l.events.a!.map((e) => e.seq)).toEqual([5]);
+    expect(l.askEarlier("a")).toBe(5);
+  });
   test("an empty replay still gives the session an entry only when something arrives", () => {
     const l = createSessionLog();
     expect(l.replay("a", [])).toBe(0);

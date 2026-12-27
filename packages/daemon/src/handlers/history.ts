@@ -130,6 +130,9 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
         if (!app.extHost.provider(e.agent)?.history) throw new Error(`the agent "${e.agent}" keeps no history`);
       }
     }
+    // a link can let two agents write to each other with no approval: whoever makes it answers for one of the two ends
+    if (!can.decideHandoff(me, ends.flatMap((e) => (e.kind === "maalem" ? [app.sessions.get(e.id)!.createdBy] : []))))
+      throw forbidden("only an admin, or the person who started one of the two sessions, can link them");
     const mine = app.store.governance.listLinks().filter((l) => l.workspaceId === m.workspaceId);
     if (mine.length >= MAX_LINKS) throw limit(`too many links in this workspace (${MAX_LINKS})`);
     if (mine.some((l) => l.kind === m.kind && same(l.from, m.from) && same(l.to, m.to))) throw conflict("this link already exists");

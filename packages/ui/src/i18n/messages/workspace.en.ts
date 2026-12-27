@@ -158,9 +158,14 @@ export const workspaceEn: typeof workspaceFr = {
     runOne: "Run this check",
     never: "Never run on this session.",
     staleTitle: "An agent turn happened since: the code may have changed",
+    sendBack: "Send to the agent",
+    sent: "Sent to the agent",
+    failurePrompt: "The check \"{name}\" (`{command}`) failed in {mount} ({status}). Fix the cause, run the command again, and say what you changed.",
+    failureOutput: "End of its output:",
     stale: "stale",
   },
   coordination: {
+    contentPlaceholder: "E.g. POST /login -> {'{'} token: string, expiresAt: number {'}'}",
     title: "Coordination",
     toValidate: "{count} to review",
     help: "The agents of a task can propose messages and contract changes to each other. Nothing goes from one session to another without your approval, and you can edit the text.",
@@ -319,6 +324,8 @@ export const workspaceEn: typeof workspaceFr = {
     kind: { related: "Related to", continues: "Continues", dependsOn: "Depends on" },
   },
   race: {
+    time: "Time spent in turns",
+    tokens: "{n} tokens",
     title: "Race · same prompt, {count} contenders",
     note: "Keeping a contender deletes the other sessions and their worktrees.",
     files: "{count} file | {count} files",

@@ -26,7 +26,8 @@ const verb = computed(() => verbAt(start.value, now.value));
 </script>
 
 <template>
-  <div class="flex items-baseline gap-2 text-sm text-muted-foreground" role="status">
+  <!-- `relative`: the hidden text is positioned; without a positioned parent it sat at its place in the whole transcript and made the page scroll -->
+  <div class="relative flex items-baseline gap-2 text-sm text-muted-foreground" role="status">
     <span class="sr-only">{{ t(waiting ? "working.waiting" : "working.working") }}</span>
     <span aria-hidden="true" class="inline-block w-4 text-center text-base leading-none text-amber-400">{{ glyph }}</span>
     <span aria-hidden="true" class="text-amber-300/90">{{ verb }}…</span>

@@ -27,6 +27,8 @@ export const claudeCode: AgentProvider = {
     const c = (meta as { claudeCode?: { toolName?: unknown; parentToolUseId?: unknown } } | null | undefined)?.claudeCode;
     return { ...(typeof c?.toolName === "string" ? { name: c.toolName } : {}), parentId: typeof c?.parentToolUseId === "string" ? c.parentToolUseId : null };
   },
+  // the adapter's "leave plan mode" answers switch the mode along with the approval
+  permissionOptionMode: (optionId) => ({ "exit-plan-bypass": "bypassPermissions", "exit-plan-auto": "auto", "exit-plan-accept-edits": "acceptEdits", "exit-plan-default": "default" })[optionId],
   // quota/status and quota/status_update are unstable ACP methods of this adapter
   quota: { statusMethod: "quota/status", updateMethod: "quota/status_update", supported: (caps) => !!caps && typeof caps === "object" && "quota" in caps },
 };

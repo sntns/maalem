@@ -70,7 +70,6 @@ export const miscFr = {
   },
   settingsView: {
     title: "Paramètres",
-    intro: "Par défaut, puis l'application, puis vous, puis le workspace : la valeur la plus proche du travail l'emporte.",
     tabs: {
       user: {
         label: "Utilisateur",
@@ -114,6 +113,15 @@ export const miscFr = {
     github: { pollSeconds: { label: "Rafraîchissement de GitHub", description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API)." } },
     gitlab: { pollSeconds: { label: "Rafraîchissement de GitLab", description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API)." } },
     ui: {
+      theme: {
+        label: "Thème",
+        description: "Couleurs de l'interface : sombre, clair, ou comme le système.",
+        options: {
+          dark: "Sombre",
+          light: "Clair",
+          system: "Système"
+        }
+      },
       zoom: {
         label: "Zoom de l'interface",
         description: "Échelle de tout le texte et des espacements, en pourcentage."

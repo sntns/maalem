@@ -123,15 +123,29 @@
   --sidebar-ring: oklch(0.552 0.016 285.938);
 }
 
+/*
+ * Light theme: the pale shades the interface writes with on a dark page (status text and dots) are unreadable on
+ * white, so they stand for deeper ones there. One place, for the extensions too.
+ */
+html:not(.dark) {
+  --color-amber-400: oklch(55.5% 0.163 48.998); --color-amber-300: oklch(55.5% 0.163 48.998); --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-red-400: oklch(57.7% 0.245 27.325); --color-red-300: oklch(50.5% 0.213 27.518); --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-emerald-400: oklch(50.8% 0.118 165.612); --color-emerald-300: oklch(50.8% 0.118 165.612); --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-sky-400: oklch(58.8% 0.158 241.966); --color-sky-300: oklch(50% 0.134 242.749); --color-sky-200: oklch(44.3% 0.11 240.79);
+  --color-violet-400: oklch(54.1% 0.281 293.009); --color-violet-300: oklch(49.1% 0.27 292.581); --color-violet-200: oklch(43.2% 0.232 292.759);
+}
+
 @layer base {
   /* The system draws scrollbars and check boxes for a light page unless told otherwise; thin and without a track, they stay out of the way when a mouse makes macOS show them all the time. */
   html.dark { color-scheme: dark; }
+  html:not(.dark) { color-scheme: light; --scrollbar: oklch(0 0 0 / 22%); }
   iframe { color-scheme: normal; } /* a previewed page keeps its own look */
   * {
     @apply border-border outline-ring/50;
     scrollbar-width: thin;
-    scrollbar-color: oklch(1 0 0 / 16%) transparent;
+    scrollbar-color: var(--scrollbar, oklch(1 0 0 / 16%)) transparent;
   }
+  html, body { overflow: hidden; overscroll-behavior: none; }
   body {
     @apply bg-background text-foreground;
   }

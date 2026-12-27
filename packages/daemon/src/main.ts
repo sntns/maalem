@@ -142,6 +142,7 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
   ws.on("close", () => {
     clients.delete(ws);
     app.scopes.delete(ws);
+    app.watchers.delete(ws);
     who.delete(ws);
     app.pushUsers();
   });
@@ -169,6 +170,8 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
     if (!me || me.revoked) return void ws.close(4401, "revoked");
     who.set(ws, me);
     const fail = (err: unknown) => send(ws, { t: "error", message: String(err instanceof Error ? err.message : err), ...(errorCode(err) ? { code: errorCode(err)! } : {}) });
+    // a socket that only watches what waits may answer it, and nothing else: it is not shown anything, so it asks for nothing
+    if (app.watchers.has(ws) && !["watch", "ping", "permission"].includes(m.t)) return send(ws, { t: "error", message: `"${m.t}" is not accepted on a watching connection`, code: "forbidden" });
     const s = "session" in m ? app.sessions.get(m.session) : undefined;
     if ("session" in m && !s) return send(ws, { t: "error", message: `unknown session ${m.session}`, code: "not_found" });
     try {

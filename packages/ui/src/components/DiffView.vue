@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { DEFAULT_AGENT } from "@maalem/protocol";
-import { Bot, Check, ChevronDown, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
+import { Bot, ChevronDown, MessageSquarePlus, Send } from "@lucide/vue";
 import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
+import DeliveryPanel from "./DeliveryPanel.vue";
 import ReviewBar from "./ReviewBar.vue";
 import ReviewTree from "./ReviewTree.vue";
 import TurnStrip from "./TurnStrip.vue";
 import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
 import WhenNear from "./WhenNear.vue";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type DiffFile, type DiffLine, parseDiff, STATUS_LETTER, statusColour } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
+import ReviewComment from "./ReviewComment.vue";
 import { createDiffLoader } from "@/lib/diffloader";
 import { openTurn } from "@/lib/sessionviews";
 import { turnsByFile } from "@/lib/turns";
@@ -37,6 +38,8 @@ const seq = computed(() => (scope.value === "turn" ? store.reviewScope.seq ?? tu
 type Narrow = Awaited<ReturnType<typeof store.reviewDiff>> & { key: string };
 const narrow = ref<Narrow | null>(null);
 const narrowKey = computed(() => `${store.selectedId}:${scope.value}:${seq.value ?? ""}`);
+// what was delivered changes what "not on the default branch yet" holds, with the worktree's diff unchanged
+const landed = computed(() => (store.selectedId ? (store.sessionDelivery[store.selectedId] ?? []).map((i) => i.state).join() : ""));
 // what is asked and when (lib/diffloader.ts): a turn once, nothing while closed, a late answer never shown for another key
 const loader = createDiffLoader<Awaited<ReturnType<typeof store.reviewDiff>>>({
   fetch: (key) => {
@@ -48,7 +51,7 @@ const loader = createDiffLoader<Awaited<ReturnType<typeof store.reviewDiff>>>({
 });
 const wantedKey = computed(() => (!store.selectedId || (scope.value === "turn" && !seq.value) ? null : narrowKey.value));
 watch(wantedKey, (k) => loader.want(k), { immediate: true });
-watch(whole, () => loader.moved());
+watch([whole, landed], () => loader.moved());
 onDeactivated(() => loader.deactivate());
 // what it opened on stays while it is read (also for a pane restored open, or another session shown in it)
 onActivated(() => {
@@ -101,6 +104,13 @@ function anchorOf(path: string, l: DiffLine): Anchor | null {
 }
 const sameAnchor = (a: Anchor | null, b: Anchor | null) => !!a && !!b && a.path === b.path && a.side === b.side && a.line === b.line;
 
+const pick = (path: string, l: DiffLine) => {
+  const a = anchorOf(path, l);
+  if (a) startDraft(a);
+};
+// delivering reads the repositories: only once asked for
+const delivering = ref(false);
+watch(() => store.selectedId, () => (delivering.value = false));
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
 // on a turn, its own deleted lines' comments are placed (lib/review.ts); elsewhere they are listed with their turn
@@ -204,9 +214,10 @@ watch(
   <SideColumn name="review">
   <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" :touched-by="byFile.byFile" :capped="byFile.capped" :turn="scope === 'turn' ? shownTurn?.n : undefined" @goto="goto" @turn="goToTurn" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
-    <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" :failing-checks="failingChecks" class="sticky top-0 z-30 bg-background" @toggle="(w) => (w === 'checks' ? (showChecks = !showChecks) : (showCommits = !showCommits))" @review="store.startReview(reviewAgent)" />
+    <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" :failing-checks="failingChecks" class="sticky top-0 z-30 bg-background" @toggle="(w) => (w === 'checks' ? (showChecks = !showChecks) : w === 'delivery' ? (delivering = !delivering) : (showCommits = !showCommits))" @review="store.startReview(reviewAgent)" />
     <TurnStrip v-if="wide && !isMobile && scope === 'turn' && store.turns.some((x) => x.n !== undefined)" :seq="seq" :file="lookedAt" :touched-by="byFile.byFile" />
     <div v-if="showChecks && store.wsChecks.length" class="border-b px-4 py-3"><ChecksPanel /></div>
+    <DeliveryPanel v-if="delivering && store.selected && !store.selected.reviewOf" class="border-b px-4 py-3" :session="store.selected.id" :task-title="store.selected.title" />
     <ul v-if="showCommits && commits.length" class="max-h-56 overflow-auto border-b px-4 py-2 text-xs">
       <li v-for="c in commits" :key="c.mount + c.hash" class="flex items-center gap-2 py-0.5" :class="c.onMain && 'text-muted-foreground'">
         <span class="shrink-0 font-mono text-muted-foreground">{{ c.hash.slice(0, 7) }}</span>
@@ -258,25 +269,12 @@ watch(
         </template>
         <div v-if="orphans.length" class="flex flex-col gap-1.5 border-t pt-2">
           <p class="text-xs text-muted-foreground">{{ t("diffView.orphans") }}</p>
-          <div v-for="c in orphans" :key="c.id" class="flex items-start gap-2 rounded border bg-muted/30 px-2 py-1.5 text-xs">
-            <div class="min-w-0 flex-1">
-              <p class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
-              <button v-if="c.side === 'old' && turnNo(c.turn)" type="button" class="text-[0.6875rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" @click="openTurn(c.turn)">{{ t("diffView.deletedInTurn", { n: turnNo(c.turn) }) }}</button>
-              <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
-              <p class="whitespace-pre-wrap break-words text-sm">{{ c.text }}</p>
-            </div>
-            <Badge variant="outline" class="text-[0.625rem]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
-            <template v-if="c.status === 'proposed'">
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
-                </template>
-                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.markResolved')" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
-            <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
-            <button type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.remove')" @click="store.removeComment(c.id)"><X class="size-4" /></button>
-          </div>
+          <ReviewComment v-for="c in orphans" :key="c.id" :comment="c" orphan>
+            <button v-if="c.side === 'old' && turnNo(c.turn)" type="button" class="text-[0.6875rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" @click="openTurn(c.turn)">{{ t("diffView.deletedInTurn", { n: turnNo(c.turn) }) }}</button>
+          </ReviewComment>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" default-open class="border-t">
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" :default-open="!isMobile || files.length === 1" class="border-t">
         <CollapsibleTrigger class="group/file sticky top-9 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
           <span class="min-w-0 truncate">{{ f.path }}</span>
@@ -285,31 +283,12 @@ watch(
         </CollapsibleTrigger>
         <CollapsibleContent>
           <WhenNear :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
-          <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" @need="need(f.path)">
+          <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" :pickable="isMobile && !draft" @need="need(f.path)" @pick="pick(f.path, $event)">
             <template #gutter="{ line }">
               <button v-if="anchorOf(f.path, line)" type="button" class="absolute left-0.5 top-0.5 hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover:flex" :title="t('diffView.commentLine')" @click="startDraft(anchorOf(f.path, line)!)"><MessageSquarePlus class="size-3" /></button>
             </template>
             <template #after="{ line, at }">
-              <div
-                v-for="{ comment: c, moved } in commentsAt(f.path, at)"
-                :key="c.id"
-                :class="cn('flex gap-2 border-y px-4 py-2 font-sans text-sm', c.status === 'proposed' ? 'border-violet-500/40 bg-violet-500/10' : c.status === 'open' ? 'border-amber-500/30 bg-amber-500/10' : c.status === 'sent' ? 'border-sky-500/30 bg-sky-500/10' : 'border-border bg-muted/30 opacity-70')"
-              >
-                <MessageSquarePlus class="mt-0.5 size-4 shrink-0" :class="c.status === 'proposed' ? 'text-violet-400' : c.status === 'open' ? 'text-amber-400' : c.status === 'sent' ? 'text-sky-400' : 'text-muted-foreground'" />
-                <div class="min-w-0 flex-1">
-                  <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
-                  <p class="whitespace-pre-wrap break-words">{{ c.text }}</p>
-                  <p v-if="moved" class="mt-0.5 text-[0.6875rem] text-muted-foreground">{{ t("diffView.lineMoved", { line: c.line }) }}</p>
-                </div>
-                <Badge variant="outline" class="h-5 text-[0.625rem]">{{ c.status === "proposed" ? t("diffView.statusProposed") : c.status === "sent" ? t("diffView.statusSent") : c.status === "resolved" ? t("diffView.statusResolved") : t("diffView.statusOpen") }}</Badge>
-                <template v-if="c.status === 'proposed'">
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-emerald-400 hover:bg-accent" :title="t('diffView.acceptTitle')" @click="store.setCommentStatus(c.id, 'open')"><Check class="size-3.5" /> {{ t("diffView.accept") }}</button>
-                  <button type="button" class="flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent" :title="t('diffView.dismissTitle')" @click="store.setCommentStatus(c.id, 'resolved')"><X class="size-3.5" /> {{ t("diffView.dismiss") }}</button>
-                </template>
-                <button v-else-if="c.status !== 'resolved'" type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.markResolved')" @click="store.setCommentStatus(c.id, 'resolved')"><Check class="size-4" /></button>
-                <button v-else type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.reopen')" @click="store.setCommentStatus(c.id, 'open')"><RotateCcw class="size-4" /></button>
-                <button type="button" class="text-muted-foreground hover:text-foreground" :title="t('diffView.remove')" @click="store.removeComment(c.id)"><X class="size-4" /></button>
-              </div>
+              <ReviewComment v-for="{ comment: c, moved } in commentsAt(f.path, at)" :key="c.id" :comment="c" :moved="moved" />
               <div v-if="sameAnchor(draft, anchorOf(f.path, line))" class="flex flex-col gap-2 border-y bg-muted/40 px-4 py-3 font-sans">
                 <Textarea v-model="draftText" rows="3" autofocus :placeholder="t('diffView.draftPlaceholder')" class="text-sm" @keydown.meta.enter="saveDraft" @keydown.ctrl.enter="saveDraft" @keydown.esc="draft = null" />
                 <div class="flex justify-end gap-2">

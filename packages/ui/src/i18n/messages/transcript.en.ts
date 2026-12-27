@@ -5,7 +5,17 @@ export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
-    loading: "Loading the session…",
+    older: {
+      load: "Load older exchanges",
+      loading: "Loading older exchanges…",
+    },
+    load: {
+      connecting: "Connecting to the daemon…",
+      sessions: "Fetching the sessions…",
+      waiting: "Waiting for the conversation…",
+      events: "Receiving the conversation: {got} / {total} events",
+      workspaces: "Loading the workspaces…",
+    },
     empty: "Nothing here yet. Write below what you want the agent to do.",
     hiddenTurns: "{count} older exchange hidden | {count} older exchanges hidden",
     showMore: "Show 10 more",
@@ -57,8 +67,7 @@ export const transcriptEn: typeof transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (applies from the next turn)",
-    nextTurn: "next turn",
+    nextTurn: "Applies from the next turn",
     cycleHint: "Shift + Tab to change",
     mode: {
       default: "Asks before edits and most commands",
@@ -94,7 +103,6 @@ export const transcriptEn: typeof transcriptFr = {
     closed: "closed",
   },
   modelMenu: {
-    busyTitle: "Applies from the next turn",
     title: "Model and effort",
     model: "Model",
     defaultModel: "{description} (default)",
@@ -132,7 +140,6 @@ export const transcriptEn: typeof transcriptFr = {
     mostExpensive: "the most expensive session",
     thisWeekWorkspace: "This week (workspace)",
     title: "Usage and costs · {workspace}",
-    intro: "Computed from the session log: the tokens of each turn and the cost the agent reports. Only the sessions run in Maalem count here: what an agent spends outside is on the page to recover its sessions. An agent that does not report a cost only shows up in tokens. Weeks run from Monday 00:00 UTC to Sunday.",
     budgets: "Budgets",
     modeStop: "stops at the limit",
     modeWarn: "warning only",

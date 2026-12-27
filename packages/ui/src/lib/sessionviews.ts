@@ -14,9 +14,9 @@ export const previewView = (e: { key: string; label: string }): SessionView => (
 export const sessionViews = computed<SessionView[]>(() => {
   const store = useMaalem();
   return [
-  { key: "transcript", panel: "transcript", label: "Transcript", icon: MessagesSquare },
+  { key: "transcript", panel: "transcript", label: t("session.transcript"), icon: MessagesSquare },
   // with turns left to read, the chip says how many (a phone has no header button)
-  { key: "review", panel: "review", label: store.unseenTurns.length && !store.selected?.reviewOf ? t("sessionHeader.unread", { count: store.unseenTurns.length }) : "Review", icon: GitCompareArrows },
+  { key: "review", panel: "review", label: store.unseenTurns.length && !store.selected?.reviewOf ? t("sessionHeader.unread", { count: store.unseenTurns.length }) : t("session.review"), icon: GitCompareArrows },
   ...previewEntries.value.map(previewView),
   ];
 });

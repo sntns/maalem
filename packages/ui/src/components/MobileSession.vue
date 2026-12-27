@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ChevronLeft, Ellipsis, FolderTree } from "@lucide/vue";
+import { ChevronLeft, Ellipsis, FolderTree, ShieldCheck } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import RenameField from "./RenameField.vue";
+import SessionLinks from "./SessionLinks.vue";
 import SessionMessages from "./SessionMessages.vue";
 import StateBadge from "./StateBadge.vue";
 import SessionPanel from "./SessionPanel.vue";
@@ -44,6 +45,12 @@ const back = () => {
 function more(e: MouseEvent) {
   if (store.selected) openMenu(e, sessionMenu(store.selected, { where: "page", resume: true }));
 }
+/** The desktop says it on hover; a phone has no hover, so a tap on the shield says what the agent can reach. */
+function confinement(e: MouseEvent) {
+  const c = store.meta.confinement;
+  if (!c) return;
+  openMenu(e, [{ label: t("app.confinedTitle", { writable: c.writable?.join(", ") ?? "", denyRead: c.denyRead?.join(", ") ?? "" }), disabled: true, action: () => {} }]);
+}
 </script>
 
 <template>
@@ -53,6 +60,7 @@ function more(e: MouseEvent) {
       <RenameField v-if="store.selected && store.renaming === store.selected.id" :key="store.selected.id" />
       <span v-else class="min-w-0 flex-1 truncate text-sm font-medium">{{ store.selected?.title ?? t("nav.sessions") }}</span>
       <StateBadge v-if="store.selected" :state="store.selected.state" class="shrink-0" />
+      <button v-if="store.meta.confinement?.mode === 'files'" type="button" class="grid size-8 shrink-0 place-items-center rounded-md text-emerald-500 active:bg-accent" :aria-label="t('app.confined')" @click="confinement"><ShieldCheck class="size-4" /></button>
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground active:bg-accent" :aria-label="t('common.more')" @click="more"><Ellipsis class="size-5" /></button>
     </header>
     <div class="flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5" role="tablist">
@@ -64,6 +72,7 @@ function more(e: MouseEvent) {
         <FileIcon :name="x.path" />{{ fileName(x.path) }}
       </button>
     </div>
+    <SessionLinks class="max-h-[45%] overflow-y-auto" />
     <SessionMessages />
     <div class="relative min-h-0 flex-1">
       <KeepAlive :max="12">

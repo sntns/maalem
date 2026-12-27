@@ -2,20 +2,18 @@
 // usage: GITLAB_TOKEN=<personal access token, scope api> bun scripts/gitlab-live-e2e.ts <clone of a THROWAWAY project>
 // The clone's `origin` must be the GitLab project (https or ssh) and a pushed branch `feature` must differ from `main` by a line added to README.md.
 // It opens, comments on, approves, merges and closes merge requests in that project: never point it at a project you care about.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
+import { check, finish, wait, startDaemon } from "./lib/e2e.js";
 
 const clone = process.argv[2];
 const token = process.env.GITLAB_TOKEN;
 if (!clone || !token) throw new Error("usage: GITLAB_TOKEN=… bun scripts/gitlab-live-e2e.ts <clone of a throwaway project>");
 const PORT = 4360 + Math.floor(Math.random() * 8);
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "maalem-gitlab-"));
-let failed = 0;
-const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // where the project is: origin → host + path
 const origin = execFileSync("git", ["-C", clone, "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
@@ -30,11 +28,7 @@ const openMr = async (title: string, branch: string) => {
   return r.body.iid as number;
 };
 
-const daemon: ChildProcess = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester", GITLAB_TOKEN: token, ...(host === "gitlab.com" ? {} : {}) }, stdio: ["ignore", "pipe", "inherit"] });
-await new Promise<void>((resolve, reject) => {
-  const t = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-  daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(t), resolve()));
-});
+const daemon = await startDaemon({ port: PORT, dataDir, env: { GITLAB_TOKEN: token } });
 const ownerToken = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
 const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { authorization: `Bearer ${ownerToken}` } });
 let repos: { id: string }[] = [];
@@ -101,10 +95,8 @@ try {
   check(cl.ok, "close accepted", JSON.stringify(cl));
   check((await api(`/merge_requests/${n2}`)).body.state === "closed", "GitLab shows the merge request as closed");
 } catch (e) {
-  failed++;
-  console.log(`FAIL  ${(e as Error).message}`);
+  check(false, (e as Error).message);
 } finally {
   daemon.kill("SIGINT");
 }
-console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
-process.exit(failed ? 1 : 0);
+finish();

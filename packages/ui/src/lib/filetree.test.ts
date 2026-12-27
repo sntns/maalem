@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ancestors, buildTree, dirsWithChanges, flatten, fuzzy, highlightRuns, search } from "./filetree";
+import { ancestors, buildTree, dirsWithChanges, flatten, fuzzy, search } from "./filetree";
 
 const paths = ["README.md", "src/app.ts", "src/components/Button.vue", "src/components/Card.vue", "src/lib/util.ts", "docs/a/b/c/deep.md", "package.json"];
 
@@ -73,11 +73,5 @@ describe("fuzzy search", () => {
   });
   it("respects the limit", () => {
     expect(search("a", Array.from({ length: 500 }, (_, i) => `a${i}`), 50)).toHaveLength(50);
-  });
-  it("highlight runs cover the whole path and mark the hits", () => {
-    const m = fuzzy("bt", "src/Button.vue")!;
-    const runs = highlightRuns(m.path, m.hits);
-    expect(runs.map((r) => r.text).join("")).toBe("src/Button.vue");
-    expect(runs.filter((r) => r.hit).map((r) => r.text).join("")).toBe("Bt");
   });
 });

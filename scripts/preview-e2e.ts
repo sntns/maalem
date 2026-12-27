@@ -1,63 +1,28 @@
 // Preview panel against a real daemon (no LLM call): local servers of a session, docker (read-only here), OpenAPI, HTTP client fence.
 // usage: bun scripts/preview-e2e.ts
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire } from "./lib/wire.js";
-import WebSocket from "ws";
+import { check, finish, makeRepo, startDaemon, expectError } from "./lib/e2e.js";
 
 const PORT = 4400;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-preview-"));
 const dataDir = path.join(root, "data");
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
-const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=machine", "-c", "user.email=machine@host", ...a], { cwd, encoding: "utf8" }).trim();
-const repo = path.join(root, "app");
-execFileSync("mkdir", ["-p", repo]);
-git(repo, "init", "-q");
-writeFileSync(path.join(repo, "README.md"), "# app\n");
-git(repo, "add", ".");
-git(repo, "commit", "-q", "-m", "init");
-const repoRoot = git(repo, "rev-parse", "--show-toplevel");
+const repo = makeRepo(path.join(root, "app"));
+const repoRoot = repo;
 
-function startDaemon(extra: Record<string, string> = {}): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Lionel", ...extra }, stdio: ["ignore", "pipe", "pipe"] });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    let out = "";
-    child.stdout!.on("data", (d) => {
-      out += d;
-      Object.assign(child, { out });
-      if (out.includes("maalem daemon")) (clearTimeout(timer), resolve(child));
-    });
-  });
-}
-const stop = (c: ChildProcess) => new Promise<void>((r) => (c.once("exit", () => r()), c.kill("SIGINT")));
-const base = `http://127.0.0.1:${PORT}`;
-const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 class Client extends Wire {
   constructor(auth: { token?: string; cookie?: string; origin?: string }) {
     super({ port: PORT, ...auth });
   }
-  async expectError(what: string, action: () => void, needle: string) {
-    this.errors.length = 0;
-    action();
-    await this.waitFor(what, () => this.errors.length > 0, 10_000);
-    check(this.errors[0]!.includes(needle), what, `(${this.errors[0]})`);
-  }
 }
 
 
-let daemon = await startDaemon();
+const start = (extra: Record<string, string> = {}) => startDaemon({ port: PORT, dataDir, env: { MAALEM_OWNER: "Lionel", ...extra } });
+let daemon = await start();
 const child: ChildProcess[] = [];
 try {
   const token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
@@ -89,7 +54,7 @@ try {
   c.send({ t: "session_config", session: S, configId: "effort", value: "low" });
   await c.waitFor("effort change", () => lastOptions()!.find((o) => o.id === "effort")!.currentValue === "low", 20_000);
   check(true, "the effort level can be changed");
-  await c.expectError("an unknown option is refused by the agent", () => c.send({ t: "session_config", session: S, configId: "nope", value: "x" }), "");
+  await expectError(c, "an unknown option is refused by the agent", () => c.send({ t: "session_config", session: S, configId: "nope", value: "x" }), "");
   c.errors.length = 0;
   c.send({ t: "quota_status", session: S });
   await c.waitFor("quota", () => !!c.quota, 30_000);
@@ -116,8 +81,8 @@ try {
   c.send({ t: "repo_file", repo: repoId, path: "README.md" });
   await c.waitFor("repo file", () => !!c.repoFile!);
   check(c.repoFile!.content === "# app\n", "file content is readable");
-  await c.expectError("a path outside the repository is refused", () => c.send({ t: "repo_file", repo: repoId, path: "../../../../etc/hosts" }), "outside");
-  await c.expectError("an unknown repository is refused", () => c.send({ t: "repo_files", repo: "nope" }), "unknown repository");
+  await expectError(c, "a path outside the repository is refused", () => c.send({ t: "repo_file", repo: repoId, path: "../../../../etc/hosts" }), "outside");
+  await expectError(c, "an unknown repository is refused", () => c.send({ t: "repo_files", repo: "nope" }), "unknown repository");
 
   // ---- 0a. workspaces
   await c.waitFor("workspaces", () => c.workspaces.length >= 1);
@@ -125,15 +90,15 @@ try {
   c.send({ t: "workspace_create", name: "Second" });
   await c.waitFor("second workspace", () => c.workspaces.some((w) => w.name === "Second"));
   const second = c.workspaces.find((w) => w.name === "Second")!.id as string;
-  await c.expectError("a duplicate workspace name is refused", () => c.send({ t: "workspace_create", name: "Second" }), "already exists");
+  await expectError(c, "a duplicate workspace name is refused", () => c.send({ t: "workspace_create", name: "Second" }), "already exists");
   c.send({ t: "workspace_add_repo", id: second, path: repoRoot });
   await c.waitFor("repo added to workspace", () => c.workspaces.find((w) => w.id === second)!.repoIds.length === 1);
   check(c.workspaces.find((w) => w.id === second)!.repoIds[0] === repoId, "a repository is added to a workspace by path (no duplicate registration)");
-  await c.expectError("a session needs a workspace with repositories", () => c.send({ t: "create", workspaceId: "nope" }), "unknown workspace");
+  await expectError(c, "a session needs a workspace with repositories", () => c.send({ t: "create", workspaceId: "nope" }), "unknown workspace");
   c.send({ t: "workspace_remove_repo", id: second, repoId });
   c.send({ t: "workspace_rename", id: second, name: "Renamed" });
   await c.waitFor("rename", () => c.workspaces.find((w) => w.id === second)?.name === "Renamed" && c.workspaces.find((w) => w.id === second)!.repoIds.length === 0);
-  await c.expectError("an empty workspace cannot start a session", () => c.send({ t: "create", workspaceId: second }), "no repository");
+  await expectError(c, "an empty workspace cannot start a session", () => c.send({ t: "create", workspaceId: second }), "no repository");
   c.send({ t: "workspace_delete", id: second });
   await c.waitFor("delete", () => c.workspaces.length === 1);
   check(true, "a workspace is renamed, emptied and deleted");
@@ -144,7 +109,7 @@ try {
   const me = c.dirs!.entries.find((e) => e.name === path.basename(repoRoot));
   check(!!me && me.isRepo === true && c.dirs!.parent !== null, "the folder picker lists sub-folders and flags git repositories");
   check(c.dirs!.entries.every((e) => !e.name.startsWith(".")), "hidden folders are not offered");
-  await c.expectError("a missing folder is reported", () => c.send({ t: "dir_list", path: "/definitely/not/here" }), "ENOENT");
+  await expectError(c, "a missing folder is reported", () => c.send({ t: "dir_list", path: "/definitely/not/here" }), "ENOENT");
 
   // ---- 1. services
   c.send({ t: "preview_scan", session: S });
@@ -158,11 +123,11 @@ try {
     check(pv.docker.containers.every((k) => k.mine === false), "none of the machine's own containers is attributed to this session");
     const other = pv.docker.containers[0];
     if (other) {
-      await c.expectError("logs of a container that is not the session's are refused", () => c.send({ t: "docker_logs", session: S, container: other.id }), "not started from this session");
-      await c.expectError("so are stop/restart", () => c.send({ t: "docker_action", session: S, container: other.id, action: "stop" }), "not started from this session");
+      await expectError(c, "logs of a container that is not the session's are refused", () => c.send({ t: "docker_logs", session: S, container: other.id }), "not started from this session");
+      await expectError(c, "so are stop/restart", () => c.send({ t: "docker_action", session: S, container: other.id, action: "stop" }), "not started from this session");
     }
   }
-  await c.expectError("a malformed container id is refused", () => c.send({ t: "docker_logs", session: S, container: "--help" }), "invalid container id");
+  await expectError(c, "a malformed container id is refused", () => c.send({ t: "docker_logs", session: S, container: "--help" }), "invalid container id");
 
   // ---- 2. HTTP client
   const call = (id: string, url: string, extra: Record<string, unknown> = {}) => c.send({ t: "api_request", session: S, id, method: "GET", url, headers: [], ...extra });
@@ -185,14 +150,13 @@ try {
   c.send({ t: "api_load", session: S, source: `http://localhost:${appPort}/openapi.json` });
   await c.waitFor("spec url", () => c.specs.length === 2);
   check(c.specs[1].spec.title === "Live", "JSON document fetched from the running app");
-  await c.expectError("a path outside the worktree is refused", () => c.send({ t: "api_load", session: S, source: "../../../../etc/hosts" }), "");
-  await c.expectError("a non-local URL is refused", () => c.send({ t: "api_load", session: S, source: "http://example.com/openapi.json" }), "local addresses");
-  await c.expectError("a file that is not an OpenAPI document is refused", () => c.send({ t: "api_load", session: S, source: "README.md" }), "");
+  await expectError(c, "a path outside the worktree is refused", () => c.send({ t: "api_load", session: S, source: "../../../../etc/hosts" }), "");
+  await expectError(c, "a non-local URL is refused", () => c.send({ t: "api_load", session: S, source: "http://example.com/openapi.json" }), "local addresses");
+  await expectError(c, "a file that is not an OpenAPI document is refused", () => c.send({ t: "api_load", session: S, source: "README.md" }), "");
 
   c.ws.close();
 } finally {
   for (const p of child) p.kill();
   daemon.kill("SIGINT");
 }
-log(failures ? `${failures} CHECK(S) FAILED` : "ALL CHECKS PASSED");
-process.exit(failures ? 1 : 0);
+finish();

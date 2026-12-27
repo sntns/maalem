@@ -6,6 +6,7 @@ import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
 import type { AgentCheckStep } from "@maalem/protocol";
+import { stripEnv } from "./env.js";
 
 export interface AgentCheck {
   ok: boolean;
@@ -47,7 +48,7 @@ export async function checkAgent(provider: AgentProvider, o: { withReply: boolea
   let child: ReturnType<typeof spawn> | undefined;
   try {
     const launch = provider.launch({ cwd: dir });
-    child = spawn(launch.command, launch.args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...launch.env } });
+    child = spawn(launch.command, launch.args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"], env: { ...stripEnv(process.env), ...launch.env } });
     child.stderr!.setEncoding("utf8");
     child.stderr!.on("data", (c: string) => (stderr = (stderr + c).slice(-2000)));
     const gone = new Promise<never>((_, reject) => {

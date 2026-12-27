@@ -1,9 +1,9 @@
-import { Copy, ExternalLink, GitBranch, GitCompareArrows, History, Link2, Pencil, Play, Square, SquareTerminal, Swords, Trash2 } from "@lucide/vue";
+import { Copy, ExternalLink, GitBranch, GitCompareArrows, Pencil, Play, Square, SquareTerminal, Trash2 } from "@lucide/vue";
 import type { SessionSummary } from "@maalem/protocol";
 import { t } from "@/i18n";
 import { copyText, type MenuItem } from "@/lib/contextmenu";
-import { linksOpen } from "@/lib/history";
 import { isMobile } from "@/lib/mobile";
+import { sessionActions } from "@/lib/sessionactions";
 import { openChanges } from "@/lib/sessionviews";
 import { useMaalem } from "@/stores/maalem";
 
@@ -19,16 +19,16 @@ export function sessionMenu(s: SessionSummary, o: { where: "list" | "page"; resu
     o.picked?.(s.id);
   };
   const agent = store.agents.find((a) => a.id === s.agent)?.label ?? s.agent;
-  const links = store.linksOf(s.id).length;
   return [
     !page && { label: t("sessionPicker.open"), icon: ExternalLink, action: pick },
     s.resumable && (!page || o.resume) && { label: t("sessionPicker.resume"), icon: Play, action: () => (store.select(s.id), store.resume()) },
     (s.state === "working" || s.state === "waiting-approval") && { label: t("sessionPicker.interrupt"), icon: Square, action: () => (store.select(s.id), store.cancel()) },
     { separator: true },
-    page && !isMobile.value && { label: links ? `${t("app.links")} · ${links}` : t("app.links"), icon: Link2, action: () => (linksOpen.value = !linksOpen.value) },
     page && { label: t("sessionHeader.changes"), icon: GitCompareArrows, action: openChanges },
-    page && { label: t("app.history"), icon: History, action: () => (store.view = { kind: "audit", scope: { session: s.id } }) },
-    page && !!s.raceId && { label: t("app.race"), icon: Swords, action: () => store.showRace(s.raceId!) },
+    // what the page offers (lib/sessionactions.ts): Resume and "continue outside" have their own places here; a phone's page has no links strip
+    ...(page ? sessionActions(store, s).filter((a) => a.key !== "resume" && a.key !== "continue" && !(a.key === "links" && isMobile.value)) : []).map((a) => ({
+      label: a.count ? `${a.label} · ${a.count}` : a.label, icon: a.icon, ...(a.title ? { hint: a.title } : {}), action: a.run,
+    })),
     page && { separator: true },
     s.mounts[0] && { label: t("sessionPicker.copyBranch"), icon: GitBranch, action: () => copyText(s.mounts[0]!.branch, t("sessionPicker.branchCopied")) },
     { label: t("sessionPicker.copyWorktree"), icon: Copy, action: () => copyText(s.cwd, t("sessionPicker.pathCopied")) },

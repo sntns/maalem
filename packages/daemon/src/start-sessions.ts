@@ -50,6 +50,8 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
   if (m.repoIds?.length) {
     repos = m.repoIds.map(byId);
   } else if (m.repo) {
+    // naming a folder of the machine registers it: that is managing repositories, like the registry itself
+    if (!can.manageRepos(me)) throw forbidden("only an admin can start a session on a folder of the machine: pick a repository of the workspace");
     repos = [await d.registerRepo(m.repo)];
   } else if (task?.repoIds.length) {
     repos = task.repoIds.map((id) => all.find((r) => r.id === id)).filter((r): r is RepoInfo => !!r);
@@ -62,6 +64,8 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
   }
   if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
   if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
+  // without a workspace one is found or made for the repositories, and making one is an admin's
+  if (!workspace && !can.manageRepos(me)) throw forbidden("choose a workspace");
   // a recipe of this workspace supplies what the request leaves out (agent, model, mode, prompt, task)
   const recipe = m.recipeId ? d.recipes().find((r) => r.id === m.recipeId) : undefined;
   if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw notFound("unknown recipe for this workspace");

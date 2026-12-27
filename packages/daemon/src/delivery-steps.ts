@@ -48,12 +48,13 @@ export async function recorded(sess: DeliveryLog | undefined, action: string, mo
  */
 export async function mergeBranch(
   o: { me: UserInfo; sess: (CheckedSession & DeliveryLog) | undefined; mount: string; message: string; override?: string | undefined; checks: ChecksPolicy },
-  land: (atomic: Atomic) => Promise<unknown>,
+  /** `verify` asks the checks policy again: call it once nothing else can touch the repository, right before merging. */
+  land: (atomic: Atomic, verify: () => void) => Promise<unknown>,
 ): Promise<void> {
   if (!can.merge(o.me)) throw forbidden("only an admin can merge into the source repository");
   const { overridden } = o.checks.admitMerge(o.sess, o.mount, o.override);
   await recorded(o.sess, "merge", o.mount, o.me.id, { message: o.message.slice(0, 300) }, async (atomic) => {
-    await land(atomic);
+    await land(atomic, () => void o.checks.admitMerge(o.sess, o.mount, o.override));
     // logged once the merge really happened, so the log never claims an override that did not take effect
     if (overridden && o.override) o.sess?.noteCheckOverride(o.mount, o.override, o.me.id, overridden);
   });
@@ -63,12 +64,27 @@ const OWN_VERBS = { commit: "commit its work", push: "push its work", pr: "open 
 
 /**
  * Commit, push or open a pull request for a session's work: only the person who started the session (or an admin), recorded in the
- * session's log (failed attempts too). A refusal is not recorded: nothing was attempted.
+ * session's log (failed attempts too). A refusal is not recorded: nothing was attempted. With `gate` (a pull request asks to land
+ * the branch) the workspace's checks stand in the way as they do for a merge, and only an admin can override them.
  */
 export async function deliverOwn(
-  o: { me: UserInfo; sess: (DeliveryLog & { createdBy?: string | undefined }) | undefined; action: keyof typeof OWN_VERBS; mount: string; extra: Partial<EventData<"delivery">> },
-  run: (atomic: Atomic) => Promise<unknown>,
+  o: {
+    me: UserInfo;
+    sess: (CheckedSession & DeliveryLog & { createdBy?: string | undefined }) | undefined;
+    action: keyof typeof OWN_VERBS;
+    mount: string;
+    extra: Partial<EventData<"delivery">>;
+    gate?: { checks: ChecksPolicy; override?: string | undefined };
+  },
+  run: (atomic: Atomic, verify: () => void) => Promise<unknown>,
 ): Promise<void> {
   if (!can.deliver(o.me, o.sess?.createdBy)) throw forbidden(`only the person who started a session (or an admin) can ${OWN_VERBS[o.action]}`);
-  await recorded(o.sess, o.action, o.mount, o.me.id, o.extra, run);
+  const override = o.gate?.override;
+  if (override && !can.merge(o.me)) throw forbidden("only an admin can override the checks");
+  const admit = () => o.gate?.checks.admitMerge(o.sess, o.mount, override) ?? {};
+  const { overridden } = admit();
+  await recorded(o.sess, o.action, o.mount, o.me.id, o.extra, async (atomic) => {
+    await run(atomic, () => void admit());
+    if (overridden && override) o.sess?.noteCheckOverride(o.mount, override, o.me.id, overridden);
+  });
 }

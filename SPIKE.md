@@ -39,7 +39,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 | `packages/daemon/src/main.ts` | HTTP (static UI, `/api`, `/mcp`) + WebSocket; validates every incoming message with zod, then dispatches to `handlers/` |
 | `packages/daemon/src/app.ts` | the daemon's in-memory state (sessions, pages, push helpers, workspaces, extensions) |
 | `packages/daemon/src/handlers/` | what each client message does, one file per domain; typed so that each protocol message has exactly one handler |
-| `packages/ui` | Vue 3 app: Pinia store (`stores/maalem.ts`), transcript builder, unified-diff parser, `lib/highlight.ts` (Shiki), shadcn-vue components, `Markdown.vue`, `DiffView.vue`, `CodeView.vue` |
+| `packages/ui` | Vue 3 app: Pinia store (`stores/maalem.ts`), transcript builder, unified-diff parser, `lib/highlight.ts` (Shiki), shadcn-vue components, `Markdown.vue`, `DiffView.vue`, `FileViewer.vue` |
 | `scripts/spike-e2e.ts` | headless check: create session, auto-approve, read diff, verify replay |
 | `scripts/resume-e2e.ts` | spawns the daemon, restarts it (SIGINT then SIGKILL) and checks persistence + resume |
 
@@ -81,7 +81,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   documents (old side, new side) so multi-line constructs inside a hunk colour correctly; results are cached by a content hash.
 - **Agent messages**: Markdown via `marked` (GFM) then **DOMPurify** (agent output is untrusted; links forced to `_blank` + `noopener`).
   Fenced code blocks are highlighted with Shiki, the rest is plain until the language chunk has loaded.
-- **Code tab**: read-only file list (`git ls-files -co --exclude-standard`) + highlighted viewer, refreshed live when the diff changes.
+- **File explorer**: the side panel's tree of the session's worktree or of the repositories (`SidebarRepos.vue`), files opening read-only in tabs.
   The daemon refuses any path that resolves outside the worktree (lexical `..`, absolute paths, symlinks): checked by hand against
   `../../../../etc/hosts`, `/etc/hosts` and a symlink to `/etc/hosts`.
 - Fonts are self-hosted (`@fontsource-variable/geist*`). The shadcn init had added a Google Fonts `@import`, removed so the page makes
@@ -104,7 +104,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   becomes `sent` only on acceptance, second send refused while busy, exactly one prompt reached the agent, agent applied the comment, resolve/reopen,
   cascade on session removal. Also unit tests (daemon: formatter + SQLite; UI: anchoring) and a browser check (comment still there after reload).
 - Known limits: no author/identity on comments (needs auth first), no edit-in-place, comments aren't linked to the event that sent them,
-  the review shows in the transcript as a plain user message, comments anchor only to diff lines (not to untouched code in the Code tab).
+  the review shows in the transcript as a plain user message, comments anchor only to diff lines (not to untouched code of an open file).
 
 ## Repositories, tasks, several repositories per session
 
@@ -127,11 +127,11 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   cross-session coordination (contracts, shared branch names per task, merge order, messages between sessions with approval), merge/PR creation from a task,
   a per-task combined review across sessions, detecting repo moves/renames on disk.
 
-## Coordination between the sessions of a task
+## Coordination between sessions
 
-- **The human is the router.** Agents never talk to each other directly. Each session gets an MCP server (HTTP, served by the daemon at `/mcp/<session>`,
+- **The human is the router.** Agents do not talk to each other directly (except two sessions a person linked, when the workspace turns `coordination.linkedDirect` on). Each session gets an MCP server (HTTP, served by the daemon at `/mcp/<session>`,
   `Authorization: Bearer <per-session token>`, loopback Host only, plain JSON replies) with four tools:
-  `peers` (other sessions of the task), `send_message(to, text)`, `contract_get`, `contract_propose(content, summary)`.
+  `peers` (the other open sessions, in any workspace, their own first), `send_message(to, text)`, `contract_get`, `contract_propose(content, summary)`.
   `send_message` and `contract_propose` only create a **handoff** in state `pending`; they return at once ("queued, carry on").
 - **Approval**: the task page lists pending handoffs (sender -> recipient, text; contract proposals as a line diff against the current version, with a warning if the contract
   moved since the proposal was written). The human approves (optionally after editing the text) or rejects with a reason. A decision can only be taken once.
@@ -139,7 +139,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 - **Delivery**: approved text goes to the recipient's `inbox` (SQLite, so it survives restarts) and is handed over as ONE prompt when the session is idle or suspended
   (suspended ones are resumed); a busy session is never interrupted, its messages wait for the end of the turn.
 - **Contract**: per task, append-only versions (`contracts`). Written by the human (optionally telling the sessions) or by an approved proposal. Nothing is ever rewritten.
-- Bounds: a session cannot have more than 10 pending proposals; texts are capped (20k message, 100k contract); recipients must be live sessions of the same task;
+- Bounds: a session cannot have more than 10 pending proposals; texts are capped (20k message, 100k contract); recipients must be open sessions (contract tools need a task);
   the MCP endpoint refuses missing/wrong tokens, unknown sessions and non-loopback hosts.
 - Calling our own tools does not trigger the agent's permission prompt (their real gate is the handoff approval). That is decided on the tool's identity from the adapter
   (`mcp__maalem_<random>__*`, the server name is random per daemon run), never on tool arguments, so a repo's `.mcp.json` or an injected prompt cannot borrow it.
@@ -175,14 +175,14 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   The WebSocket upgrade is refused without a valid token **and** a same-origin page (so a stolen-cookie cross-site page does not work either). `/api/config` is no longer public.
 - **First start**: the daemon creates one admin (`MAALEM_OWNER`, else the OS user name), prints a one-time login link (`/#token=…`, which the UI consumes and removes from the address bar)
   and writes the token to `<data>/owner.token` (0600). The file is deleted as soon as that token is rotated or revoked.
-- **Roles**: `admin` (team, repositories) and `member` (everything else: sessions, review, coordination approvals, delivery). Sessions can be removed, and comments deleted, only by their author or an admin.
+- **Roles**: `admin` (team, repositories, merge, unattended modes, the machine's devices and folders) and `member` (sessions, review, prompts and approvals). A session is closed, renamed, moved, linked or delivered by whoever started it or an admin; comments are deleted by their author or an admin.
   Invariants: names unique among active users, the last admin cannot be demoted or revoked.
 - **Revocation and rotation are immediate**: the user's open pages are closed (code 4401), the account is re-read at every message, the old token stops working. Revoked users stay in the table
   so their name remains on what they did; a name can be reused afterwards.
 - **Brute force**: 10 failed logins per address in 5 minutes, then HTTP 429 (even for the right token) until the window passes. Tokens are long random strings, so this is belt and braces.
 - **Authorship** is recorded for: who started a session, who wrote each prompt (event `user_prompt.by`), review comments (`author`), who approved or rejected each handoff (`decided_by`),
   contract versions (`user:<id>`), and commits (git *author* = the user's name and e-mail when set; the committer stays the machine's git identity). Pull requests are opened with the machine's `gh` login, so they
-  carry that account, not the user's. Presence (who is online) is shown in the Team page and the sidebar.
+  carry that account, not the user's. Presence (who is online) is kept by the daemon.
 - **Remote use**: `MAALEM_HOST` can bind another interface. A warning is printed because tokens then travel in clear text unless an HTTPS reverse proxy fronts the daemon (forward `X-Forwarded-Proto`
   so the cookie is `Secure`, and add the public origin to `MAALEM_ALLOWED_ORIGINS` if the proxy rewrites `Host`). The MCP endpoint used by agents stays loopback-only with its own per-session tokens.
 - Verified: `bun scripts/auth-e2e.ts` (no LLM, real daemon: 40 checks over HTTP, cookies, WebSocket refusal cases, roles, authorship including a real commit, rotation/revocation closing pages, rate limit,
@@ -190,7 +190,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 - Limits: tokens do not expire (rotate or revoke); no SSO/OIDC; no per-repository or per-task permissions (every member sees and can supervise every session); no audit log screen yet (the data is in the event log
   and tables); agents still inherit the machine user's own Claude configuration and file access, which is the real trust boundary of this tool: a member can make an agent do anything the daemon's OS user can.
 
-## File explorer (Code tab)
+## File explorer
 
 - Collapsible **tree** (directories first, single-child chains merged: `src/components`), **fuzzy "go to file"** search (subsequence match scored for consecutive letters, word starts / camelCase,
   hits inside the file name, shorter paths; matched letters highlighted), keyboard navigation (`/` focuses the search from anywhere in the tab, arrows, Home/End, Enter, Left/Right to fold,
@@ -248,12 +248,12 @@ a native folder picker (the daemon may be remote, so the in-app picker stays).
 
 Everything comes from what the agent already says over ACP; Maalem invents nothing.
 - **Options (model, effort, permission mode, fast…)**: the adapter lists them as `configOptions` (new/load/resume responses and `config_option_update`). The composer footer shows model / effort / mode as selects and the rest in a popover;
-  changing one sends `session/set_config_option` (only between turns). "Stop asking" modes (`auto`, `bypassPermissions`) are admin-only, enforced by the daemon, not just hidden in the UI.
+  changing one sends `session/set_config_option` at once, during a turn too. "Stop asking" modes (`auto`, `bypassPermissions`) are admin-only, enforced by the daemon, not just hidden in the UI.
 - **Usage**: `usage_update` gives context used/size and the session's cost; the turn response gives tokens (input/output/cache). Folded from the event log by `lib/sessionmeta.ts`, so it survives restarts.
 - **Account limits**: the unstable `quota/status` request (and `quota/status_update` pushes) returns pools and meters (5-hour window, weekly, per-model weekly, extra usage) with percentages and reset times; read when the panel opens.
 - **Approvals**: a card says what the agent wants (run a command / edit a file…) and shows the command or the diff itself; Autoriser / Toujours autoriser / Refuser; once decided it collapses to one line.
 - Verified by `scripts/preview-e2e.ts` against the real adapter (model list, model and effort change, unknown option refused, quota read) and in the browser with a real permission request.
-- Not done: queued messages during a turn, per-message token counts, quota history, choosing the model before the first message of a session.
+- Not done: per-message token counts, quota history, choosing the model before the first message of a session.
 
 ## Findings that change the design
 
@@ -288,6 +288,6 @@ Everything comes from what the agent already says over ACP; Maalem invents nothi
 ## Next steps
 
 1. Own permission policy + container sandbox per session; isolate the agent's Claude config (findings 2 and 4).
-2. Code tab: file tree instead of a flat list, search in files, jump from a diff line to the file; side-by-side diff; inline review comments sent back to the agent.
+2. Jump from a diff line to the file; side-by-side diff.
 3. Data model: `repo`, `workspace`, `task`, session mounts (N repos per session), `repo.yml` / `workspace.yml`.
 4. Lazy-load old events and prune `agent_log` if the database grows.

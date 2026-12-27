@@ -1,9 +1,4 @@
 // Shapes shared by the client and server messages (what the daemon tells pages about its sessions, tasks, repositories, …).
-import type { SettingDef, SettingValues } from "./settings.js";
-import type { CheckDef } from "./checks.js";
-import type { ExternalSession, SessionLink } from "./history.js";
-import type { Recipe } from "./recipes.js";
-import type { ApprovalRule } from "./rules.js";
 
 export const SESSION_STATES = ["starting", "idle", "working", "waiting-approval", "suspended", "failed", "closed"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];

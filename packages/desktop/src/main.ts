@@ -17,6 +17,7 @@ import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
+import { texts } from "./texts.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
 // Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
@@ -188,14 +189,15 @@ async function createWindow(base: string) {
 }
 
 function menu() {
+  const t = texts(app.getLocale());
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
       { role: "fileMenu" },
       { role: "editMenu" },
-      { label: "View", submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
+      { label: t.view, submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
-      { label: "Aide", submenu: [{ label: "Rechercher les mises à jour…", click: () => void updates?.check(true) }, { label: "Notes de version", click: () => void shell.openExternal(releasesPage()) }] },
+      { label: t.help, submenu: [{ label: t.checkForUpdates, click: () => void updates?.check(true) }, { label: t.releaseNotes, click: () => void shell.openExternal(releasesPage()) }] },
     ]),
   );
 }

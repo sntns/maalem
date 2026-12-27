@@ -113,6 +113,16 @@ describe("mergeBranch", () => {
     expect(l.overrides).toEqual([]);
     expect(l.notes).toEqual([{ action: "merge", mount: "app", by: "root", failed: true, message: "conflict" }]);
   });
+  test("the checks are asked again when the repository is ours: what turned red while waiting stops the merge", async () => {
+    const l = withLog([...green]);
+    let landed = false;
+    await expect(mergeBranch({ me: admin, sess: l, mount: "app", message: "m", checks: on }, async (_atomic, verify) => {
+      l.events.push(...red);
+      verify();
+      landed = true;
+    })).rejects.toThrow("checks are not green");
+    expect(landed).toBe(false);
+  });
   test("a branch with no session is merged and simply not logged", async () => {
     let ran = false;
     await mergeBranch({ me: admin, sess: undefined, mount: "app", message: "m", checks: on }, async () => void (ran = true));
@@ -123,7 +133,7 @@ describe("mergeBranch", () => {
 describe("deliverOwn", () => {
   const log = () => {
     const notes: unknown[] = [];
-    return { notes, sess: { createdBy: "ana", note: (_k: "delivery", d: unknown) => void notes.push(d), noteCheckOverride: () => {} } as DeliveryLog & { createdBy: string } };
+    return { notes, sess: { createdBy: "ana", note: (_k: "delivery", d: unknown) => void notes.push(d), noteCheckOverride: () => {}, workspaceId: "w", events: red } as DeliveryLog & CheckedSession & { createdBy: string } };
   };
   const user = (id: string, role: "admin" | "member") => ({ id, name: id, role }) as never;
   test("the author may commit, and it is recorded with the extras", async () => {
@@ -146,6 +156,19 @@ describe("deliverOwn", () => {
       expect(ran).toBe(0);
       expect(notes).toEqual([]);
     }
+  });
+  test("a red check stops a pull request, unless an admin says why", async () => {
+    const checks = policy({ "checks.requireForMerge": true });
+    const { notes, sess } = log();
+    let ran = 0;
+    const open = (me: ReturnType<typeof user>, override?: string) =>
+      deliverOwn({ me, sess, action: "pr", mount: "app", extra: {}, gate: { checks, override } }, async () => void ran++);
+    await expect(open(user("ana", "member"))).rejects.toThrow("checks are not green");
+    await expect(open(user("ana", "member"), "I really want to")).rejects.toThrow("only an admin");
+    expect([ran, notes]).toEqual([0, []]);
+    await open(user("root", "admin"), "known flaky test");
+    expect(ran).toBe(1);
+    expect(notes).toEqual([{ action: "pr", mount: "app", by: "root" }]);
   });
   test("a failing step is recorded as failed and the error goes on", async () => {
     const { notes, sess } = log();

@@ -1,0 +1,140 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { ClientMessage, type ServerMessage, type UserInfo } from "@maalem/protocol";
+import type { WebSocket } from "ws";
+import type { AgentLauncher, ClientSide } from "./agent-link.js";
+import { createApp, type App } from "./app.js";
+import { handlers, type Call } from "./handlers/index.js";
+
+// What a member may not do, through the daemon's own handlers: a real store, real repositories and the real extensions;
+// the agent is in memory and no port is opened.
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "maalem-roles-")));
+const repo = path.join(root, "api");
+const before = process.env.MAALEM_DATA;
+let app: App;
+let agent: ClientSide;
+let w = "";
+let repoId = "";
+
+const launchAgent: AgentLauncher = (o) => {
+  agent = o.client;
+  return {
+    confinement: { mode: "off" },
+    link: {
+      initialize: async () => ({ protocolVersion: 1, agentCapabilities: {} }) as never,
+      newSession: async () => ({ sessionId: "a1" }) as never,
+      resumeSession: async () => ({}) as never,
+      loadSession: async () => ({}) as never,
+      setMode: async () => undefined,
+      setConfigOption: async () => ({}),
+      prompt: () => new Promise(() => {}) as never, // the turn stays open
+      cancel: async () => undefined,
+      quotaStatus: async () => ({ pools: [] }),
+      close: () => o.exited(null, "SIGTERM"),
+    },
+  };
+};
+
+class Page {
+  got: ServerMessage[] = [];
+  ws = { OPEN: 1, readyState: 1, send: (s: string) => void this.got.push(JSON.parse(s) as ServerMessage), close: () => {} } as unknown as WebSocket;
+  constructor(readonly user: UserInfo) {
+    app.clients.add(this.ws);
+    app.who.set(this.ws, user);
+  }
+  async ask(raw: object): Promise<void> {
+    const m = ClientMessage.parse(raw);
+    const s = "session" in m ? app.sessions.get(m.session) : undefined;
+    await (handlers[m.t] as (m: unknown, c: Call) => unknown)(m, { app, ws: this.ws, me: this.user, s: s!, fail: (e) => { throw e; }, reply: (x) => app.send(this.ws, x) });
+  }
+}
+let admin: Page;
+let member: Page;
+let session = "";
+
+const waitFor = async (ok: () => boolean) => {
+  for (let i = 0; !ok(); i++) {
+    if (i > 400) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+
+beforeAll(async () => {
+  process.env.MAALEM_DATA = path.join(root, "data");
+  mkdirSync(repo);
+  const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { stdio: "ignore" });
+  git("init", "-q", "-b", "main");
+  writeFileSync(path.join(repo, "a.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-qm", "init");
+  app = await createApp({ port: 1, defaultRepo: "", launchAgent });
+  admin = new Page(app.store.users.listUsers().find((u) => u.role === "admin")!);
+  app.store.users.insertUser({ id: "ana", name: "Ana", role: "member", token: "t" });
+  member = new Page(app.store.users.getUser("ana")!);
+  repoId = (await app.registerRepo(repo)).id;
+  w = app.workspaceFor([repoId], "work");
+  await admin.ask({ t: "create", workspaceId: w });
+  session = [...app.sessions.keys()][0]!;
+  await waitFor(() => app.sessions.get(session)!.state === "idle");
+});
+afterAll(async () => {
+  for (const s of app.sessions.values()) await s.suspend().catch(() => {});
+  await app.extHost.dispose();
+  app.store.close();
+  before === undefined ? delete process.env.MAALEM_DATA : (process.env.MAALEM_DATA = before);
+  rmSync(root, { recursive: true });
+});
+
+describe("a member", () => {
+  test("cannot answer a permission request with a choice that stops the agent asking", async () => {
+    const s = app.sessions.get(session)!;
+    void s.prompt("plan").catch(() => {});
+    await waitFor(() => s.state === "working");
+    void agent.permission({ sessionId: "a1", toolCall: { toolCallId: "t1", title: "Leave plan mode" }, options: [{ optionId: "exit-plan-bypass", kind: "allow_always", name: "Bypass" }, { optionId: "allow-once", kind: "allow_once", name: "Yes" }] });
+    await waitFor(() => s.state === "waiting-approval");
+    const id = s.summary().ask!.id;
+    await expect(member.ask({ t: "permission", session, id, optionId: "exit-plan-bypass" })).rejects.toThrow("only an admin");
+    await expect(member.ask({ t: "permission", session, id, optionId: "exit-plan-auto" })).rejects.toThrow("did not offer");
+    expect(s.state).toBe("waiting-approval");
+    await member.ask({ t: "permission", session, id, optionId: "allow-once" });
+    expect(s.state).toBe("working");
+  });
+
+  test("cannot touch someone else's session, open a folder of the machine or make a workspace", async () => {
+    const refused: [object, string][] = [
+      [{ t: "session_config", session, configId: "mode", value: "bypassPermissions" }, "only an admin"],
+      [{ t: "close", session }, "only the person who started"],
+      [{ t: "close", session, remove: true }, "only the person who started"],
+      [{ t: "session_task", session, taskId: null }, "only the person who started"],
+      [{ t: "create", workspaceId: w, repo: root }, "only an admin"],
+      [{ t: "create", repoIds: [repoId] }, "choose a workspace"],
+      [{ t: "task_create", title: "x", repoIds: [repoId] }, "choose a workspace"],
+      [{ t: "delivery_merge", session, mount: "api", message: "m" }, "only an admin"],
+    ];
+    for (const [m, why] of refused) await expect(member.ask(m)).rejects.toThrow(why);
+    expect(app.sessions.get(session)!.state).toBe("working");
+    expect(app.sessions.size).toBe(1);
+  });
+
+  test("cannot reach the machine's Android devices", async () => {
+    await expect(member.ask({ t: "ext", ext: "android", type: "scan" })).rejects.toThrow("only an admin");
+  });
+});
+
+describe("a branch landed from a forge", () => {
+  test("obeys the checks of the session that made it, whichever workspace the page shows", async () => {
+    const other = app.workspaceFor([], "elsewhere");
+    await admin.ask({ t: "check_add", workspaceId: w, name: "tests", command: "true" });
+    await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: true });
+    app.scopes.set(admin.ws, other);
+    const handle = app.extHost.handle.bind(app.extHost);
+    let check: (() => void) | undefined;
+    app.extHost.handle = async (_e, _t, _d, req) => void (check = req.delivery(repoId, app.sessions.get(session)!.mounts[0]!.branch).check);
+    await admin.ask({ t: "ext", ext: "github", type: "merge" });
+    app.extHost.handle = handle;
+    expect(() => check!()).toThrow("checks are not green");
+  });
+});

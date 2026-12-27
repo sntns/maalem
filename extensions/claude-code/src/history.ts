@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, stat, truncate, utimes } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readdir, realpath, rename, rm, rmdir, stat, truncate, utimes } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { constants, createReadStream, createWriteStream, existsSync } from "node:fs";
 import { homedir } from "node:os";

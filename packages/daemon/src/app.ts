@@ -11,7 +11,7 @@ import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
 import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
-import { repoRootOf } from "./git.js";
+import { setHookGuard, repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -24,6 +24,7 @@ import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
 import { lastActivity } from "./session-rules.js";
 import { Store, repoNameFromPath } from "./store.js";
+import { REPLAY_RECENT, replayBatches } from "./replay.js";
 import { slimEvent } from "./slim.js";
 
 /**
@@ -56,6 +57,8 @@ export interface App {
   sessions: Map<string, Session>;
   /** Open pages. */
   clients: Set<WebSocket>;
+  /** Sockets that only asked what waits on the person (`watch`). */
+  watchers: Set<WebSocket>;
   /** Who is behind each open page. */
   who: Map<WebSocket, UserInfo>;
   coordinator: Coordinator;
@@ -69,7 +72,7 @@ export interface App {
   /** The workspace each page opened; absent until its `hello`. */
   scopes: Map<WebSocket, string | undefined>;
   /** Sends a page the sessions, tasks, handoffs and contracts of its workspace, and replays the events it has not seen. */
-  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>): void;
+  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string, recent?: boolean): void;
   broadcast(msg: ServerMessage): void;
   usersNow(): UserInfo[];
   pushUsers(): void;
@@ -81,6 +84,7 @@ export interface App {
   pushHandoffs(): void;
   pushContract(taskId: string): void;
   pushDelivery(taskId: string, only?: WebSocket): Promise<void>;
+  pushSessionDelivery(session: string, only?: WebSocket): Promise<void>;
   pushRepos(): void;
   pushWorkspaces(): void;
   pushTasks(): void;
@@ -112,6 +116,21 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const store = new Store();
   const sessions = new Map<string, Session>();
   const clients = new Set<WebSocket>();
+  const watchers = new Set<WebSocket>();
+  /** What each watcher was last told: the session list changes more often than what waits. */
+  const told = new WeakMap<WebSocket, string>();
+  const tellWatcher = (ws: WebSocket) => {
+    const open = listSessions().filter((s) => s.state !== "closed" && !s.reviewOf);
+    const turnEnds: Record<string, number> = {};
+    for (const s of open) {
+      const end = sessions.get(s.id)?.events.findLast((e) => e.kind === "turn_end");
+      if (end) turnEnds[s.id] = end.ts;
+    }
+    const text = JSON.stringify({ t: "waiting", sessions: open, handoffs: store.coordination.listHandoffs().filter((h) => h.status === "pending"), turnEnds } satisfies ServerMessage);
+    if (told.get(ws) === text) return;
+    told.set(ws, text);
+    ws.send(text);
+  };
   const who = new Map<WebSocket, UserInfo>();
   const team = new Team(store, store.dataDir);
   const bootstrapToken = team.bootstrap(process.env.MAALEM_OWNER?.trim() || os.userInfo().username || "owner");
@@ -122,11 +141,18 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     taskWorkspace: (id) => store.tasks.workspaceOf(id),
   };
   const send = (ws: WebSocket, msg: ServerMessage) => {
+    if (watchers.has(ws)) {
+      if (ws.readyState !== ws.OPEN) return;
+      if (msg.t === "sessions" || msg.t === "handoffs") tellWatcher(ws);
+      // an approval given from a notification that is refused must not look like it worked
+      else if (msg.t === "pong" || msg.t === "error") ws.send(JSON.stringify(msg));
+      return;
+    }
     if (ws.readyState !== ws.OPEN) return;
     const out = scopeMessage(msg, scopes.get(ws), look);
     if (out) ws.send(JSON.stringify(out.t === "event" ? { ...out, ev: slimEvent(out.ev) } : out.t === "events" ? { ...out, list: out.list.map(slimEvent) } : out));
   };
-  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>) => {
+  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string, recent?: boolean) => {
     scopes.set(ws, scope);
     send(ws, { t: "tasks", list: store.tasks.listTasks() });
     send(ws, { t: "handoffs", list: store.coordination.listHandoffs() });
@@ -136,10 +162,12 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     send(ws, { t: "links", list: store.governance.listLinks() });
     for (const t of store.tasks.listTasks()) send(ws, { t: "contract", taskId: t.id, versions: store.coordination.contractVersions(t.id) });
     send(ws, { t: "sessions", list: listSessions() });
-    for (const sess of sessions.values()) {
-      const after = cursors[sess.id] ?? 0;
-      const fresh = sess.events.filter((ev) => ev.seq > after);
-      if (fresh.length) send(ws, { t: "events", session: sess.id, list: fresh, replay: true });
+    // the session on screen first, then the most recently active ones
+    const lastTs = (s: Session) => s.events[s.events.length - 1]?.ts ?? 0;
+    const order = [...sessions.values()].sort((a, b) => Number(b.id === focus) - Number(a.id === focus) || lastTs(b) - lastTs(a));
+    for (const sess of order) {
+      // another workspace's log would be dropped by `send` anyway: not worth cutting up
+      if (scope === undefined || sess.workspaceId === scope) for (const batch of replayBatches(sess.events, cursors[sess.id] ?? 0, recent ? { recent: REPLAY_RECENT } : {})) send(ws, { t: "events", session: sess.id, ...batch, replay: true });
       send(ws, { t: "comments", session: sess.id, list: store.comments.listComments(sess.id) });
     }
   };
@@ -195,13 +223,20 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     store,
     session: (id) => sessions.get(id),
     tasks: () => store.tasks.listTasks(),
-    changed: (taskId) => {
+    changed: (taskId, session) => {
       if (taskId) void pushDelivery(taskId);
+      void pushSessionDelivery(session);
     },
   });
   const pushDelivery = async (taskId: string, only?: WebSocket) => {
     const items = await delivery.items(taskId).catch(() => []);
     const msg: ServerMessage = { t: "delivery", taskId, items };
+    if (only) send(only, msg);
+    else broadcast(msg);
+  };
+
+  const pushSessionDelivery = async (session: string, only?: WebSocket) => {
+    const msg: ServerMessage = { t: "session_delivery", session, items: await delivery.sessionItems(session).catch(() => []) };
     if (only) send(only, msg);
     else broadcast(msg);
   };
@@ -337,6 +372,9 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     const msg: ServerMessage = { t: "kept", list: kept.list(), ...(busy ? { busy } : {}) };
     for (const c of to) send(c, msg);
   };
+  const confinementMode = (s: Session): "off" | "files" => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off");
+  // the daemon is not confined: in the folders of a confined workspace it runs no hook (see `setHookGuard`)
+  setHookGuard((cwd) => [...sessions.values()].some((s) => s.mounts.some((m) => cwd === m.repoRoot || cwd === m.dir || cwd.startsWith(m.dir + path.sep)) && confinementMode(s) === "files"));
   const budgets = new BudgetService({ sessions: () => sessions.values(), setting: workspaceSetting });
   const sessionServices: SessionServices = {
     dataDir: store.dataDir,
@@ -349,7 +387,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       const mode = workspaceSetting<string>(w, "sessions.defaultMode");
       return mode === "default" ? undefined : mode;
     },
-    confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
+    confinementMode,
     budgetBlock: (s) => budgets.block(s),
     keptDir: (agent, id) => kept.dirOf(agent, id),
     ...(opts.launchAgent ? { launchAgent: opts.launchAgent } : {}),
@@ -409,8 +447,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const app: App = {
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
-    send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
+    watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
   };
 

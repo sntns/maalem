@@ -3,6 +3,7 @@ import path from "node:path";
 import type { AgentProvider } from "@maalem/ext-api";
 import { buildPolicy, confine, detectEngine, summarize, type ConfinementSummary } from "./confine.js";
 import type { Mount } from "./worktree-files.js";
+import { stripEnv } from "./env.js";
 
 export interface AgentProcess {
   child: ChildProcessWithoutNullStreams;
@@ -21,12 +22,12 @@ export function spawnAgent(o: { provider: AgentProvider; cwd: string; mounts: re
     const engine = detectEngine();
     if (engine === "none") throw new Error("agent confinement is required for this workspace, but this machine cannot confine (macOS: sandbox-exec, Linux: bubblewrap): turn off the \"Confine agents\" setting or use another machine");
     const policy = buildPolicy({
-      cwd: o.cwd, dirs: o.mounts.map((m) => m.dir), gitDirs: o.mounts.map((m) => path.join(m.repoRoot, ".git")),
+      cwd: o.cwd, dirs: o.mounts.map((m) => m.dir), gitDirs: o.mounts.map((m) => path.join(m.repoRoot, ".git")), repoRoots: o.mounts.map((m) => m.repoRoot),
       dataDir: o.dataDir, worktreeParents: [...new Set(o.mounts.map((m) => path.join(path.dirname(m.repoRoot), ".maalem-worktrees")))], provider: o.provider.confinement?.writable,
     });
     launch = confine(launch, policy, engine);
     confinement = summarize(policy, engine);
   }
-  const child = spawn(launch.command, launch.args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...launch.env } });
+  const child = spawn(launch.command, launch.args, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...stripEnv(process.env), ...launch.env } });
   return { child, confinement };
 }

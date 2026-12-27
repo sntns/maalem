@@ -3,7 +3,6 @@ import { z } from "zod";
 import { agentId, externalId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
 import { LINK_KINDS } from "./history.js";
 import { TOOL_KINDS } from "./rules.js";
-import { SESSION_STATES } from "./types.js";
 
 const sessionId = z.string().min(1);
 const webId = z.string().regex(/^[\w-]{1,80}$/);
@@ -24,7 +23,7 @@ const searchOptions = {
 };
 export const ClientMessage = z.discriminatedUnion("t", [
   /** On (re)connect and when the page switches workspace: scope the page to `workspaceId` (absent = everything) and replay every event after the given per-session cursor. */
-  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}) }),
+  z.object({ t: z.literal("hello"), protocol: z.number().int().optional(), workspaceId: z.string().max(100).optional(), cursors: z.record(z.string(), z.number()).default({}), /** The session on screen: replayed first. */ focus: z.string().max(100).optional(), /** Leave the older conversation of a first load out (`log_earlier` gets it). */ recent: z.boolean().optional() }),
   /**
    * New session. `repoIds` = registered repositories to mount (one worktree each); `repo` = a path, registered on the fly
    * (convenience / single repo). `taskId` attaches the session to a task.
@@ -118,6 +117,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
    */
   z.object({ t: z.literal("task_order"), taskId: z.string(), order: z.array(z.string()).max(200) }),
   z.object({ t: z.literal("delivery_inspect"), taskId: z.string() }),
+  /** The same facts for one session, in a task or not. Answered with `session_delivery`. */
+  z.object({ t: z.literal("delivery_inspect_session"), session: sessionId }),
   z.object({ t: z.literal("delivery_commit"), session: sessionId, mount: z.string(), message: z.string().trim().min(1).max(5000) }),
   z.object({ t: z.literal("delivery_push"), session: sessionId, mount: z.string(), remote: z.string().max(100).optional() }),
   z.object({
@@ -128,6 +129,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     body: z.string().max(60_000).default(""),
     /** Open the PR even though an earlier session of the task has not been delivered yet. */
     ignoreOrder: z.boolean().optional(),
+    /** Admin only: open it although the workspace's checks are not green. The reason is recorded in the session's log. */
+    override: z.string().trim().min(OVERRIDE_REASON_MIN).max(OVERRIDE_REASON_MAX).optional(),
   }),
   z.object({
     t: z.literal("delivery_merge"),
@@ -144,6 +147,11 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Ask the agent for the account's usage limits (plan windows, per-model weekly limits). */
   /** Liveness check: the page asks, the daemon answers `pong`. A socket that slept with the tab or the laptop looks open but is dead. */
   z.object({ t: z.literal("ping") }),
+  /**
+   * Instead of `hello`: this socket only wants to know what waits on the person, in every workspace (`waiting`), and
+   * gets nothing else. A page keeps one per daemon of the hosted service, to notify about those it does not show.
+   */
+  z.object({ t: z.literal("watch") }),
   /** A file of the UI build this daemon serves (`/` is index.html), so a page that came through the hosted service can run the same build as the daemon. */
   z.object({ t: z.literal("ui_file"), path: z.string().min(1).max(300) }),
   z.object({ t: z.literal("quota_status"), session: sessionId }),
@@ -220,6 +228,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Search the session's worktree(s): the text of the files, with include/exclude globs. */
   z.object({ t: z.literal("search"), session: sessionId, ...searchOptions }),
   z.object({ t: z.literal("file"), session: sessionId, path: z.string().min(1) }),
+  /** The conversation a first load left out, before `before` (the `from` of its `events`). */
+  z.object({ t: z.literal("log_earlier"), session: sessionId, before: z.number().int().positive() }),
   z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({

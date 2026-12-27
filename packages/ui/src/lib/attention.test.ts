@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
-import { describe, expect, test } from "vitest";
-import { TONE_CLASS, attentionItems, paletteSections, railSessions, sessionTone, stateTone } from "./attention";
+import { describe, expect, it, test } from "vitest";
+import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionTone, stateTone } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -109,5 +109,27 @@ describe("paletteSections", () => {
     expect(shape("  echap ")).toEqual([["others", ["new"]]]);
     expect(shape("qe")).toEqual([["attention", ["ap"]]]);
     expect(shape("nothing")).toEqual([]);
+  });
+});
+
+describe("elsewhereItems", () => {
+  const item = (sessionId: string, kind: "approval" | "done", workspaceId: string, since = 0) => ({ sessionId, kind, title: sessionId, count: 1, since, workspaceId });
+  const places = [{ daemon: "mac", name: "Mac", workspaces: [{ id: "a", name: "Alpha" }] }, { daemon: "srv", name: "Server", workspaces: [] }];
+
+  it("merges the daemons, most urgent first, and says where each thing is", () => {
+    const all = elsewhereItems([{ daemon: "mac", items: [item("d", "done", "a")] }, { daemon: "srv", items: [item("p", "approval", "z")] }], places, { daemon: "mac", workspaceId: "other" });
+    expect(all.map((i) => [i.sessionId, i.place])).toEqual([["p", "Server"], ["d", "Mac · Alpha"]]);
+  });
+  it("leaves out the workspace on screen, which has its own list", () => {
+    expect(elsewhereItems([{ daemon: "mac", items: [item("d", "done", "a"), item("e", "done", "b")] }], places, { daemon: "mac", workspaceId: "a" }).map((i) => i.sessionId)).toEqual(["e"]);
+  });
+});
+
+describe("quickAnswers", () => {
+  it("offers allow once and reject once, never an 'always'", () => {
+    const ask = { id: "1", title: "rm", options: [{ optionId: "all", kind: "allow_always", name: "Always" }, { optionId: "y", kind: "allow_once", name: "Yes" }, { optionId: "n", kind: "reject_once", name: "No" }] };
+    expect(quickAnswers(ask)).toEqual({ allow: "y", reject: "n" });
+    expect(quickAnswers({ ...ask, options: [ask.options[0]!] })).toEqual({});
+    expect(quickAnswers(undefined)).toEqual({});
   });
 });

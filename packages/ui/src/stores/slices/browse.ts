@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { ApiResult, ApiSpec, ClientMessage, ServerMessage } from "@maalem/protocol";
 import { ref, type Ref } from "vue";
 import type { createRpc } from "@/lib/rpc";
@@ -15,7 +16,6 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
   const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
   const repoContent = ref<Record<string, FileContent>>({});
   const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
-  const openPath = ref<Record<string, string | null>>({});
   const fileContent = ref<Record<string, FileContent>>({});
   const toolImages = ref<Record<string, { mime: string; data: string }[]>>({});
   const loadToolImages = (sid: string, toolCallId: string) => send({ t: "tool_images", session: sid, toolCallId });
@@ -33,9 +33,9 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
   /** Send one HTTP request through the daemon; resolves with its answer. */
   function apiRequest(call: { method: string; url: string; headers: { name: string; value: string }[]; body?: string }): Promise<{ result?: ApiResult; error?: string }> {
     const session = selectedId.value;
-    if (!session) return Promise.resolve({ error: "no session" });
+    if (!session) return Promise.resolve({ error: t("store.noSession") });
     const id = rpc.id("q");
-    return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: "no answer from the daemon" }, () => send({ t: "api_request", session, id, ...call }));
+    return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: t("store.noAnswer") }, () => send({ t: "api_request", session, id, ...call }));
   }
-  return { toolImages, loadToolImages, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, openPath, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
+  return { toolImages, loadToolImages, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
 }

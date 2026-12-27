@@ -5,17 +5,15 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import ModelMenu from "./ModelMenu.vue";
 import PopupSelect, { type PopupItem } from "./PopupSelect.vue";
-import { choiceLabel, optionLabel, optionOf, withPending, type ConfigOption } from "@/lib/sessionmeta";
+import { choiceLabel, optionLabel, optionOf, withPending } from "@/lib/sessionmeta";
 import { useMaalem } from "@/stores/maalem";
 
 /** `left`: model, effort and the other settings. `right`: the permission mode. */
 const props = defineProps<{ part: "left" | "right" }>();
 const store = useMaalem();
 const { t } = useI18n();
-const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 const mode = computed(() => optionOf({ ...store.meta, options: withPending(store.meta.options, store.selected?.pendingConfig) }, "mode"));
 const waiting = computed(() => !!mode.value && mode.value.id in (store.selected?.pendingConfig ?? {}));
-const hint = (o: ConfigOption) => (busy.value ? t("sessionOptions.busyHint", { label: optionLabel(o) }) : optionLabel(o));
 
 const MODE_ICONS: Record<string, typeof Hand> = { default: Hand, acceptEdits: Pencil, plan: ListChecks, auto: Sparkles, bypassPermissions: ShieldOff };
 // "stop asking" modes are for admins: the daemon refuses them to anyone else
@@ -43,7 +41,7 @@ defineExpose({
     v-if="props.part === 'right' && mode"
     :model-value="String(mode.currentValue)"
     :items="modeItems"
-    :title="hint(mode)"
+    :title="optionLabel(mode)"
     :hint="t('sessionOptions.cycleHint')"
     align="right"
     :class="risky ? 'text-amber-300' : 'text-muted-foreground'"

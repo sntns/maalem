@@ -66,7 +66,6 @@ export const transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (appliqué au tour suivant)",
     nextTurn: "au tour suivant",
     cycleHint: "Maj + Tab pour changer",
     mode: {

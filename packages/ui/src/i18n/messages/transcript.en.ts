@@ -68,7 +68,6 @@ export const transcriptEn: typeof transcriptFr = {
     },
   },
   sessionOptions: {
-    busyHint: "{label} (applies from the next turn)",
     nextTurn: "next turn",
     cycleHint: "Shift + Tab to change",
     mode: {

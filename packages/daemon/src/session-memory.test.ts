@@ -41,7 +41,9 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+
+  private running = false;
 
   link: AgentLink = {
     initialize: async (p) => {
@@ -66,13 +68,15 @@ class FakeAgent {
     },
     setMode: async (p) => void this.calls.push(`mode:${p.modeId}`),
     setConfigOption: async (p) => {
+      if (this.o.refusesWhenBusy && this.running) throw new Error("busy");
       this.calls.push(`config:${p.configId}`);
       return { configOptions: [{ id: p.configId }] };
     },
     prompt: (p) =>
       new Promise((resolve, reject) => {
         this.calls.push("prompt");
-        this.turns.push({ params: p, end: (r = {}) => resolve({ stopReason: "end_turn", ...r }), fail: reject });
+        this.running = true;
+        this.turns.push({ params: p, end: (r = {}) => ((this.running = false), resolve({ stopReason: "end_turn", ...r })), fail: (e) => ((this.running = false), reject(e)) });
       }),
     cancel: async () => void this.calls.push("cancel"),
     quotaStatus: async () => ({ pools: [] }),
@@ -402,8 +406,21 @@ describe("Session against an in-memory agent", () => {
     await expect(c.readTextFile({ sessionId: "acp-1", path: "/etc/hosts" })).rejects.toThrow();
   });
 
-  test("an option chosen during a turn waits for its end, and applies before the next queued prompt", async () => {
+  test("an option chosen during a turn reaches the agent at once", async () => {
     setup();
+    const s = await start();
+    await go(s, "one");
+    const before = agents[0]!.calls.length;
+    await s.setConfigOption("mode", "plan");
+    await s.setConfigOption("model", "slow");
+    expect(agents[0]!.calls.slice(before)).toEqual(["config:mode", "config:model"]);
+    expect(s.summary().pendingConfig).toBeUndefined();
+    expect(store.sessions.listSessions().find((r) => r.id === s.id)!.mode).toBe("plan");
+    agents[0]!.turns[0]!.end();
+  });
+
+  test("an agent that cannot take an option during a turn gets it at its end, before the next queued prompt", async () => {
+    setup(() => new FakeAgent({ refusesWhenBusy: true }));
     const s = await start();
     await s.setConfigOption("model", "fast");
     expect(agents[0]!.calls).toContain("config:model");

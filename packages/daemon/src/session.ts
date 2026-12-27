@@ -976,7 +976,10 @@ export class Session {
   async setConfigOption(configId: string, value: string | boolean): Promise<void> {
     if (!canChangeOptions(this.state)) {
       this.remember(configId, value); // saved at once: a restart during the turn keeps it
-      this.pendingConfig.set(configId, value); // applied when the turn ends, before the next prompt
+      this.pendingConfig.delete(configId);
+      // given to the agent while it works; one that cannot take it then gets it when the turn ends, before the next prompt
+      if (this.link && this.acpSessionId && (await this.applyConfig(configId, value).then(() => true, () => false))) return;
+      this.pendingConfig.set(configId, value);
       return;
     }
     this.pendingConfig.delete(configId); // this later choice replaces one still waiting

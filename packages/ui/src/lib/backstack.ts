@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, shallowReactive, watch } from "vue";
+import { computed, nextTick, onScopeDispose, shallowReactive, watch } from "vue";
 
 /**
  * "Back" on a phone (the Android button or gesture, the browser's own button): what is open is a stack of layers, and the
@@ -27,6 +27,14 @@ export function createBackStack(history: BackHistory, depth: () => number, close
   /** `go` is asynchronous: nothing is pushed until it has landed. */
   let going = false;
 
+  const waiting: (() => void)[] = [];
+
+  /** `run` once no move is in flight: one that lands later cancels a navigation started meanwhile. */
+  function settled(run: () => void) {
+    if (going) waiting.push(run);
+    else run();
+  }
+
   function sync() {
     if (going) return;
     const want = depth();
@@ -45,12 +53,19 @@ export function createBackStack(history: BackHistory, depth: () => number, close
     if (!going) for (let i = have; i < before; i++) closeTop();
     going = false;
     sync();
+    if (!going) for (const run of waiting.splice(0)) run();
   }
 
-  return { sync, popped };
+  return { sync, popped, settled };
 }
 
 const layers = shallowReactive<Layer[]>([]);
+let installed: ReturnType<typeof createBackStack> | undefined;
+
+/** Leaves the page only once the history is still: closing what one clicked in (a menu) moves it. */
+export function beforeLeaving(run: () => void): void {
+  void nextTick(() => (installed ? installed.settled(run) : run()));
+}
 
 /** Something "back" closes, for as long as the caller lives. */
 export function useBackLayer(layer: Layer): void {
@@ -66,6 +81,7 @@ export function useBackButton(enabled: () => boolean, win: Window = window): voi
   const open = () => (enabled() ? layers.filter((l) => l.open()) : []);
   const depth = computed(() => open().length);
   const stack = createBackStack(win.history, () => depth.value, () => open().sort((a, b) => b.order - a.order)[0]?.close());
+  installed = stack;
   const popped = () => {
     // an older entry may carry the address of another workspace
     const url = win.location.href;
@@ -73,6 +89,9 @@ export function useBackButton(enabled: () => boolean, win: Window = window): voi
     win.history.replaceState(win.history.state, "", url);
   };
   win.addEventListener("popstate", popped);
-  onScopeDispose(() => win.removeEventListener("popstate", popped));
+  onScopeDispose(() => {
+    win.removeEventListener("popstate", popped);
+    installed = undefined;
+  });
   watch(depth, stack.sync, { immediate: true, flush: "post" });
 }

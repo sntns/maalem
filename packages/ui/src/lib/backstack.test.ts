@@ -85,4 +85,17 @@ describe("back stack", () => {
     stack.sync();
     expect(history.at).toBe(1);
   });
+
+  it("runs what leaves the page only once its own move has landed", () => {
+    const { history, open, stack } = setup();
+    open.push("menu");
+    stack.sync();
+    open.pop();
+    stack.sync();
+    let left = false;
+    stack.settled(() => (left = true));
+    expect(left).toBe(false);
+    history.land(stack.popped);
+    expect(left).toBe(true);
+  });
 });

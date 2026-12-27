@@ -210,6 +210,7 @@ export const shellEn: typeof shellFr = {
     tasks: "Tasks",
   },
   activityBar: {
+    team: "Team",
     tools: "Tools",
     changeSessionShort: "Change session",
     sessionsAndFiles: "Workspace and sessions",
@@ -229,6 +230,14 @@ export const shellEn: typeof shellFr = {
     offline: "Connection to the daemon lost, reconnecting…",
   },
   team: {
+    role: "Role",
+    everyone: "Everyone",
+    who: "Who",
+    activity: "Who did what",
+    noActivity: "Nothing yet in this workspace's sessions.",
+    directOnly: "This token signs in at the daemon's own address, not on the hosted service.",
+    memberCan: "Starts sessions, answers permission requests, comments, commits and pushes the work of their own sessions, opens their pull requests.",
+    adminCan: "All of that on every session, plus merging, managing the team, repositories, rules and checks, choosing modes without approval, and using the machine's terminal and devices.",
     title: "Team",
     intro: "Each person has their own token. Their name appears on their sessions, prompts, review comments, decisions and commits (the commit author is the person, the committer stays the machine's git identity). Pull requests are opened with the machine's {gh} account.",
     issued: "{name}'s token: pass it on now, it will not be shown again.",

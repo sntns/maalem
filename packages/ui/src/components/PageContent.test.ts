@@ -16,6 +16,7 @@ vi.mock("./PageShell.vue", () => page("help"));
 vi.mock("./RaceView.vue", () => page("race"));
 vi.mock("./SettingsView.vue", () => page("settings"));
 vi.mock("./TaskView.vue", () => page("task"));
+vi.mock("./TeamView.vue", () => page("team"));
 vi.mock("./UsageView.vue", () => page("usage"));
 vi.mock("./WorkspaceGate.vue", () => page("gate"));
 vi.mock("./WorkspaceView.vue", () => page("workspace"));
@@ -27,7 +28,7 @@ const shown = async (view: Record<string, unknown>) => {
 
 describe("PageContent", () => {
   it("draws the page of each view", async () => {
-    for (const kind of ["settings", "help", "history", "external", "workspace", "task", "usage", "race", "audit"]) expect(await shown({ kind })).toBe(`page:${kind}`);
+    for (const kind of ["settings", "help", "history", "external", "workspace", "task", "usage", "team", "race", "audit"]) expect(await shown({ kind })).toBe(`page:${kind}`);
   });
   it("draws the gate while there is no workspace to show, except for the settings", async () => {
     store.workspaces = [];

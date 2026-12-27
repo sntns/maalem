@@ -8,6 +8,7 @@ export const coreFr = {
     loading: "Chargement…",
   },
   nav: {
+    team: "Équipe",
     label: "Navigation",
     sessions: "Sessions",
     files: "Fichiers",

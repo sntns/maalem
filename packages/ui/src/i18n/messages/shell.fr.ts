@@ -208,6 +208,7 @@ export const shellFr = {
     tasks: "Tâches",
   },
   activityBar: {
+    team: "Équipe",
     tools: "Outils",
     changeSessionShort: "Changer de session",
     sessionsAndFiles: "Workspace et sessions",
@@ -227,6 +228,14 @@ export const shellFr = {
     offline: "Connexion au daemon perdue, reconnexion en cours…",
   },
   team: {
+    role: "Rôle",
+    everyone: "Tout le monde",
+    who: "Qui",
+    activity: "Qui a fait quoi",
+    noActivity: "Rien pour l'instant dans les sessions de ce workspace.",
+    directOnly: "Ce jeton sert à se connecter à l'adresse du démon lui-même, pas au service hébergé.",
+    memberCan: "Ouvre des sessions, répond aux demandes de permission, commente, commite et pousse le travail de ses propres sessions, ouvre leurs pull requests.",
+    adminCan: "Tout ce qui précède sur toutes les sessions, plus fusionner, gérer l'équipe, les dépôts, les règles et les contrôles, choisir les modes sans approbation, et utiliser le terminal et les appareils de la machine.",
     title: "Équipe",
     intro: "Chaque personne a son jeton. Son nom apparaît sur ses sessions, ses prompts, ses commentaires de revue, ses décisions et ses commits (l'auteur du commit est la personne, le committer reste l'identité git de la machine). Les pull requests, elles, sont ouvertes avec le compte {gh} de la machine.",
     issued: "Jeton de {name} : à transmettre maintenant, il ne sera plus affiché.",

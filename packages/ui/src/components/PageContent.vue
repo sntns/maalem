@@ -9,6 +9,7 @@ import PageShell from "./PageShell.vue";
 import RaceView from "./RaceView.vue";
 import SettingsView from "./SettingsView.vue";
 import TaskView from "./TaskView.vue";
+import TeamView from "./TeamView.vue";
 import UsageView from "./UsageView.vue";
 import WorkspaceGate from "./WorkspaceGate.vue";
 import WorkspaceView from "./WorkspaceView.vue";
@@ -33,6 +34,7 @@ const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.
   <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
   <TaskView v-else-if="store.view.kind === 'task'" />
   <UsageView v-else-if="store.view.kind === 'usage'" />
+  <TeamView v-else-if="store.view.kind === 'team'" />
   <RaceView v-else-if="store.view.kind === 'race'" />
   <AuditView v-else-if="store.view.kind === 'audit'" />
 </template>

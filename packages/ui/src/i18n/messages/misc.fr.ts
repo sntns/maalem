@@ -158,6 +158,7 @@ export const miscFr = {
       }
     },
     review: {
+      autoOpen: { label: "Ouvrir la revue quand l'agent a fini", description: "Quand l'agent rend la main avec des tours que vous n'avez pas relus, la Review s'ouvre à droite du Transcript sur le premier. Jamais si vous écrivez, si le panneau montre autre chose, ni sur téléphone : seule la pastille « tours à relire » apparaît alors." },
       tree: {
         label: "Arborescence de la revue",
         description: "Colonne de gauche de la vue Review. « Fichiers modifiés » : seulement ce que la session a changé, dans ses dossiers (comme GitHub). « Tous les fichiers » : tout le worktree, les fichiers modifiés en couleur (ajouté en vert, modifié en orange, supprimé en rouge).",

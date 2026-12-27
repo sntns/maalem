@@ -143,3 +143,39 @@ export function turnNav(turns: Turn[], seq: number | undefined, unread: Readonly
 export function reviewEntry(o: { unread: number; reviewer: boolean; adds: number; dels: number }): { kind: "unread"; count: number } | { kind: "changes"; adds: number; dels: number } {
   return o.unread > 0 && !o.reviewer ? { kind: "unread", count: o.unread } : { kind: "changes", adds: o.adds, dels: o.dels };
 }
+
+/**
+ * Whether Maalem opens the Review by itself, on the first turn to read, when the agent hands back (turn-by-turn review).
+ * `liveTurn`: the last turn that arrived while the page was open (never one replayed at load); `offeredUpTo`: the last one
+ * already offered or passed over, per session and per browser. "open"; "skip": pass over it for good (only the pastille shows);
+ * "wait": the person is away from the window or writing in the composer, ask again when they come back or the field empties;
+ * "none": nothing to decide yet.
+ */
+export function offerReview(o: {
+  liveTurn: number;
+  offeredUpTo: number;
+  state: string;
+  queued: number;
+  inboxPending: number;
+  reviewer: boolean;
+  /** The prompt of that turn was sent by another person. */
+  byOther: boolean;
+  /** The person's setting `review.autoOpen`. */
+  enabled: boolean;
+  hasUnread: boolean;
+  mobile: boolean;
+  /** The session's page is the one shown. */
+  onScreen: boolean;
+  /** The pane is closed or already on the Review: opening takes nothing from the person. */
+  paneFree: boolean;
+  typing: boolean;
+  /** The window is visible and has the focus. */
+  visible: boolean;
+}): "open" | "skip" | "wait" | "none" {
+  if (o.liveTurn <= o.offeredUpTo) return "none";
+  if (o.state === "failed") return "skip";
+  if (o.state !== "idle" || o.queued > 0 || o.inboxPending > 0) return "none"; // not handed back yet: more may come
+  if (o.reviewer || o.byOther || !o.enabled || !o.hasUnread) return "skip";
+  if (o.mobile || !o.onScreen || !o.paneFree) return "skip";
+  return o.visible && !o.typing ? "open" : "wait"; // writing to the agent: wait until it is sent (a new turn starts) or emptied
+}

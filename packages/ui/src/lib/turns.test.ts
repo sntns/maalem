@@ -1,7 +1,7 @@
 import type { SessionEvent, TurnFile, TurnPart } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
 import { buildTranscript, type TranscriptItem } from "./transcript";
-import { defaultTarget, openingSentence, reviewEntry, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
+import { defaultTarget, offerReview, openingSentence, reviewEntry, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
 
 const file = (path: string, o: Partial<TurnFile> = {}): TurnFile => ({ path, status: "M", adds: 1, dels: 0, ...o });
 const part = (files: TurnFile[], o: Partial<TurnPart> = {}): TurnPart => ({ mount: "app", from: "a", to: "b", files, ...o });
@@ -238,5 +238,35 @@ describe("reviewEntry", () => {
   });
   test("a reviewer agent's session has no turns to read: its totals only", () => {
     expect(reviewEntry({ unread: 2, reviewer: true, adds: 1, dels: 0 })).toEqual({ kind: "changes", adds: 1, dels: 0 });
+  });
+});
+
+describe("offerReview", () => {
+  // the agent handed back with a new turn, on screen, nothing in the way
+  const ok = { liveTurn: 9, offeredUpTo: 4, state: "idle", queued: 0, inboxPending: 0, reviewer: false, byOther: false, enabled: true, hasUnread: true, mobile: false, onScreen: true, paneFree: true, typing: false, visible: true };
+
+  test("the agent handed back with a turn to read: open", () => {
+    expect(offerReview(ok)).toBe("open");
+  });
+  test("nothing new since the last offer, or the agent goes on (working, queue, inbox): nothing yet", () => {
+    expect(offerReview({ ...ok, liveTurn: 4 })).toBe("none");
+    expect(offerReview({ ...ok, state: "working" })).toBe("none");
+    expect(offerReview({ ...ok, queued: 1 })).toBe("none");
+    expect(offerReview({ ...ok, inboxPending: 1 })).toBe("none");
+  });
+  test("away from the window: wait for the person to come back", () => {
+    expect(offerReview({ ...ok, visible: false })).toBe("wait");
+  });
+  test("in the way (the pane shows something else, another page or session, a phone): only the pastille, never later", () => {
+    for (const o of [{ paneFree: false }, { onScreen: false }, { mobile: true }]) expect(offerReview({ ...ok, ...o })).toBe("skip");
+  });
+  test("writing to the agent: wait until it is sent or emptied", () => {
+    expect(offerReview({ ...ok, typing: true })).toBe("wait");
+  });
+  test("not for a failed turn, a reviewer's session, someone else's prompt, turned off, or nothing left to read", () => {
+    for (const o of [{ state: "failed" }, { reviewer: true }, { byOther: true }, { enabled: false }, { hasUnread: false }]) expect(offerReview({ ...ok, ...o })).toBe("skip");
+  });
+  test("in the way and away at once: skipped, not kept for later", () => {
+    expect(offerReview({ ...ok, paneFree: false, visible: false })).toBe("skip");
   });
 });

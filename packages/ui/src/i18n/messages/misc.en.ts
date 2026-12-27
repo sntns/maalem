@@ -159,6 +159,7 @@ export const miscEn: typeof miscFr = {
       }
     },
     review: {
+      autoOpen: { label: "Open the review when the agent is done", description: "When the agent hands back with turns you have not read, the Review opens at the right of the Transcript on the first one. Never while you type, when the pane shows something else, or on a phone: only the \"turns to review\" pastille shows then." },
       tree: {
         label: "Review tree",
         description: "Left column of the Review view. \"Changed files\": only what the session changed, in its folders (like GitHub). \"All files\": the whole worktree, changed files in color (added in green, modified in orange, deleted in red).",

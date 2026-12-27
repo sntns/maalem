@@ -38,6 +38,7 @@ import { activityItems } from "@/extensions/host";
 import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
 import { watchPreviewEntries } from "@/lib/preview";
+import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
 import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
@@ -48,6 +49,7 @@ import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
 watchPreviewEntries();
+watchTurnReview();
 const { t } = useI18n();
 const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)

@@ -66,6 +66,7 @@ export const extFr = {
     relaunch: "Relancer",
   },
   vmPanel: {
+    unlock: "Déverrouiller",
     console: "Console",
     screen: "Écran",
     serial: "Série",

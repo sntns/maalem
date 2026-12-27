@@ -10,6 +10,7 @@ import type { UiApi } from "@maalem/ext-api";
 import { useI18n } from "vue-i18n";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /** The screen (noVNC) or a serial console (xterm) of a QEMU machine of the daemon's machine (daemon half: ../daemon.ts). */
 const props = defineProps<{ api: UiApi }>();
@@ -31,6 +32,9 @@ const chosen = ref("");
 const state = ref<"" | "connecting" | "open" | "closed">("");
 const error = ref("");
 const host = ref<HTMLElement>();
+/** The screen waits for its password: asked in the panel (a system `prompt` shows it in clear, and Electron has none). */
+const locked = ref(false);
+const password = ref("");
 const options = computed(() => (machines.value ?? []).flatMap((m) => m.endpoints.map((e) => ({ ...e, machine: m }))));
 const end = computed(() => options.value.find((o) => o.key === chosen.value));
 const unreachable = computed(() => (machines.value ?? []).filter((m) => !m.endpoints.length));
@@ -77,6 +81,8 @@ function detach() {
   rfb = undefined;
   ch = undefined;
   early = [];
+  locked.value = false;
+  password.value = "";
   term?.dispose();
   term = fit = undefined;
   if (host.value) host.value.replaceChildren();
@@ -94,6 +100,13 @@ function pageColors() {
     return `rgb(${r}, ${g}, ${b})`;
   };
   return { background: rgb(css.backgroundColor), foreground: rgb(css.color) };
+}
+
+function unlock() {
+  if (!password.value) return;
+  rfb?.sendCredentials({ password: password.value });
+  password.value = ""; // kept no longer than it takes to send it
+  locked.value = false;
 }
 
 function connect() {
@@ -133,10 +146,7 @@ async function screen() {
   rfb.scaleViewport = true;
   rfb.focusOnClick = true;
   rfb.background = "transparent";
-  rfb.addEventListener("credentialsrequired", () => {
-    const password = prompt(t("vmPanel.password"));
-    if (password) rfb?.sendCredentials({ password });
-  });
+  rfb.addEventListener("credentialsrequired", () => void (locked.value = true));
   mine.readyState = 1;
   mine.onopen?.();
   // what arrived while noVNC was loading (the server speaks first)
@@ -214,6 +224,11 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <p v-if="error" class="px-3 py-1 text-xs text-destructive">{{ error }}</p>
+    <form v-if="locked" class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs" @submit.prevent="unlock">
+      <label for="vm-password">{{ t("vmPanel.password") }}</label>
+      <Input id="vm-password" v-model="password" type="password" autocomplete="off" autofocus class="h-7 max-w-48 text-xs" />
+      <Button type="submit" size="sm" class="h-7" :disabled="!password">{{ t("vmPanel.unlock") }}</Button>
+    </form>
     <div v-if="machines && !options.length" class="space-y-2 p-4 text-muted-foreground">
       <p>{{ machines.length ? t("vmPanel.noConsole") : t("vmPanel.noMachine") }}</p>
       <p class="text-xs">{{ t("vmPanel.hint") }}</p>

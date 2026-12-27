@@ -67,6 +67,7 @@ export const extEn: typeof extFr = {
     relaunch: "Restart",
   },
   vmPanel: {
+    unlock: "Unlock",
     console: "Console",
     screen: "Screen",
     serial: "Serial",

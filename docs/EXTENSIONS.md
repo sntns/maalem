@@ -76,7 +76,7 @@ Both are thin adapters (`ForgeAdapter`, `extensions/forge/src/model.ts`) behind 
 
 Create `extensions/<id>/` with a `package.json` (exports `./daemon`, and `./ui` if it has a UI half), add it to the
 daemon's dependencies and to `packages/daemon/src/builtin.ts` (and `packages/ui/src/extensions/builtin.ts` for the UI
-half). Run `bun install`. A built-in UI half may import the app's own pieces (`@/components/ui/*`, `SelectMenu`, `Markdown`, `HighlightedLine`, `@/lib/utils`, `@/lib/diff`, `@/lib/highlight`, `@/i18n`), never its stores; an external extension gets only what `UiApi` gives. Tailwind scans `extensions/`.
+half). Run `bun install`. A built-in UI half may import the app's own pieces (`@/components/ui/*`, `SelectMenu`, `Markdown`, `HighlightedLine`, `UnifiedDiff`, `@/lib/utils`, `@/lib/diff`, `@/lib/highlight`, `@/lib/xterm`, `@/i18n`), never its stores; an external extension gets only what `UiApi` gives. Tailwind scans `extensions/`.
 
 ## External extensions
 

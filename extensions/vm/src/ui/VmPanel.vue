@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /// <reference path="./novnc.d.ts" />
 import type RFB from "@novnc/novnc";
-import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
-import "@xterm/xterm/css/xterm.css";
 import { Keyboard, Monitor, RotateCw, SquareTerminal } from "@lucide/vue";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { UiApi } from "@maalem/ext-api";
@@ -11,6 +8,7 @@ import { useI18n } from "vue-i18n";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { fromBase64, openTerminal, toBase64 } from "@/lib/xterm";
 
 /** The screen (noVNC) or a serial console (xterm) of a QEMU machine of the daemon's machine (daemon half: ../daemon.ts). */
 const props = defineProps<{ api: UiApi }>();
@@ -39,18 +37,9 @@ const options = computed(() => (machines.value ?? []).flatMap((m) => m.endpoints
 const end = computed(() => options.value.find((o) => o.key === chosen.value));
 const unreachable = computed(() => (machines.value ?? []).filter((m) => !m.endpoints.length));
 
-const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-const toB64 = (b: Uint8Array) => {
-  let s = "";
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-
 let id = "";
 let rfb: RFB | undefined;
-let term: Terminal | undefined;
-let fit: FitAddon | undefined;
-let observer: ResizeObserver | undefined;
+let serial: ReturnType<typeof openTerminal> | undefined;
 let early: ArrayBuffer[] = [];
 
 /** What noVNC takes in place of a WebSocket: its bytes travel in the extension's messages. */
@@ -65,7 +54,7 @@ function channel(linkId: string) {
     onclose: null as null | ((e: { code: number; reason: string }) => void),
     send(data: ArrayBuffer | ArrayBufferView) {
       const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
-      api.send("input", { id: linkId, data: toB64(bytes) }); // encoded now: noVNC reuses its buffer
+      api.send("input", { id: linkId, data: toBase64(bytes) }); // encoded now: noVNC reuses its buffer
     },
     close() {
       this.readyState = 3;
@@ -83,23 +72,10 @@ function detach() {
   early = [];
   locked.value = false;
   password.value = "";
-  term?.dispose();
-  term = fit = undefined;
+  serial?.dispose();
+  serial = undefined;
   if (host.value) host.value.replaceChildren();
   state.value = "";
-}
-
-/** The page's colours, as the terminal can read them (it does not know `oklch`). */
-function pageColors() {
-  const css = getComputedStyle(document.body);
-  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-  const rgb = (color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-    return `rgb(${r}, ${g}, ${b})`;
-  };
-  return { background: rgb(css.backgroundColor), foreground: rgb(css.color) };
 }
 
 function unlock() {
@@ -117,22 +93,10 @@ function connect() {
   error.value = "";
   state.value = "connecting";
   if (target.kind === "serial") {
-    const root = getComputedStyle(document.documentElement);
-    term = new Terminal({
-      cursorBlink: true,
-      convertEol: false,
-      scrollback: 5000,
-      fontSize: Math.round((parseFloat(root.fontSize) || 16) * 0.75),
-      fontFamily: root.getPropertyValue("--font-mono") || "ui-monospace, Menlo, monospace",
-      theme: pageColors(),
-      minimumContrastRatio: 4.5, // the usual terminal colours are made for a dark background
-    });
-    fit = new FitAddon();
-    term.loadAddon(fit);
-    term.open(host.value);
-    fit.fit();
+    serial = openTerminal(host.value, { convertEol: false });
+    serial.refit();
     const linkId = id;
-    term.onData((s) => api.send("input", { id: linkId, data: toB64(new TextEncoder().encode(s)) }));
+    serial.term.onData((s) => api.send("input", { id: linkId, data: toBase64(new TextEncoder().encode(s)) }));
   } else ch = channel(id);
   api.send("open", { id, key: target.key });
 }
@@ -162,15 +126,15 @@ const unsub = [
     if ((d as { id: string }).id !== id) return;
     state.value = "open";
     if (ch) void screen();
-    else term?.focus();
+    else serial?.term.focus();
   }),
   api.on("data", (d) => {
     const m = d as { id: string; data: string };
     if (m.id !== id) return;
-    const bytes = b64(m.data);
+    const bytes = fromBase64(m.data);
     if (ch && rfb) ch.onmessage?.({ data: bytes.buffer });
     else if (ch) early.push(bytes.buffer);
-    else term?.write(bytes);
+    else serial?.term.write(bytes);
   }),
   api.on("closed", (d) => {
     const m = d as { id: string; error: string };
@@ -194,20 +158,12 @@ function stop() {
   timers.forEach(clearInterval);
   timers = [];
 }
-onMounted(() => {
-  observer = new ResizeObserver(() => host.value?.clientWidth && fit?.fit());
-  observer.observe(host.value!);
-  start();
-});
+onMounted(start);
 onActivated(start);
 onDeactivated(stop);
-const themed = new MutationObserver(() => term && (term.options.theme = pageColors()));
-themed.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-onBeforeUnmount(() => themed.disconnect());
 onBeforeUnmount(() => {
   stop();
   detach();
-  observer?.disconnect();
   unsub.forEach((u) => u());
 });
 </script>

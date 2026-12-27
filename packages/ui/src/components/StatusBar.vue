@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import { Globe, House, LockOpen, Waypoints } from "@lucide/vue";
+import { isMobile } from "@/lib/mobile";
 import { useMaalem } from "@/stores/maalem";
 
 /** A thin bar under the page, like VS Code's remote indicator: shown only when the daemon is not on this machine, and says how it is reached. */
@@ -28,10 +30,12 @@ const title = computed(() => {
   const detail = c ? t("statusBar.tipCandidates", { local: t(`statusBar.cand.${c.local}`, c.local), remote: t(`statusBar.cand.${c.remote}`, c.remote), protocol: (c.protocol ?? "?").toUpperCase() }) : "";
   return [how, secure, detail, up.value ? "" : t("statusBar.tipDown")].filter(Boolean).join("\n");
 });
+/** On a phone there is nothing to hover: a tap says what the tooltip says. */
+const explain = () => isMobile.value && toast(store.remoteName, { description: title.value, classes: { description: "whitespace-pre-line" } });
 </script>
 
 <template>
-  <footer class="flex h-6 shrink-0 items-center gap-3 border-t bg-muted/30 px-2 text-[0.6875rem] text-muted-foreground" role="status" :aria-label="t('statusBar.label')">
+  <footer class="flex h-6 shrink-0 items-center gap-3 border-t bg-muted/30 px-2 text-[0.6875rem] text-muted-foreground" role="status" :aria-label="t('statusBar.label')" @click="explain">
     <span class="flex min-w-0 items-center gap-1.5 font-medium" :class="tone" :title="title">
       <component :is="icon" class="size-3 shrink-0" />
       <span class="truncate">{{ store.remoteName }}</span>

@@ -130,7 +130,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
 <template>
   <div class="h-[var(--app-height,100dvh)] bg-background text-foreground">
     <div class="window-drag" /><!-- first, so that what one can click is taken out of it -->
-    <Toaster position="top-right" />
+    <Toaster position="top-right" theme="dark" />
     <div v-if="store.incompatible" role="alert" class="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-3 py-2 text-sm text-black">
       <span>{{ t("app.incompatible", { server: store.incompatible.server, client: store.incompatible.client }) }}</span>
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
@@ -143,9 +143,13 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
     <div v-else-if="isMobile" class="window-below flex h-full min-h-0 min-w-0 flex-col">
       <Onboarding v-if="wizardOpen" class="min-h-0 flex-1" />
       <template v-else-if="store.view.kind === 'session'">
-        <MobileSession v-if="mobileDetail" class="min-h-0 flex-1" />
+        <template v-if="mobileDetail">
+          <MobileSession class="min-h-0 flex-1" />
+          <StatusBar v-if="store.isRemote" />
+        </template>
         <template v-else>
           <div class="flex min-h-0 flex-1"><SessionSidebar /></div>
+          <StatusBar v-if="store.isRemote" />
           <MobileNav />
         </template>
       </template>
@@ -165,6 +169,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
           <RaceView v-else-if="store.view.kind === 'race'" />
           <AuditView v-else-if="store.view.kind === 'audit'" />
         </div>
+        <StatusBar v-if="store.isRemote" />
       </template>
     </div>
     <div v-else class="flex h-full min-w-0 flex-col">

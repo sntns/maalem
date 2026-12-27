@@ -1,43 +1,19 @@
 // Restart test: sessions must survive a daemon restart (clean and hard kill) and the agent must still
 // remember the conversation after `session/resume`.
 // usage: bun scripts/resume-e2e.ts <git-repo-path>
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire } from "./lib/wire.js";
+import { log, check, finish, startDaemon, exited } from "./lib/e2e.js";
 
 const repo = process.argv[2];
 if (!repo) throw new Error("usage: resume-e2e.ts <git-repo-path>");
 const PORT = 4399;
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "maalem-resume-"));
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
 
 // ---------- helpers ----------
-function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts", `--repo=${repo}`], {
-    env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    child.stdout!.on("data", (d) => {
-      if (String(d).includes("maalem daemon")) {
-        log("daemon up:", String(d).trim());
-        clearTimeout(timer);
-        resolve(child);
-      }
-    });
-  });
-}
-const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
 class Client extends Wire {
   autoApprove = true;
@@ -75,7 +51,8 @@ class Client extends Wire {
 
 // ---------- scenario ----------
 const foreignAgents = await pgrep(); // agents of other daemons on this machine (the maintainer's own): not ours to judge
-let daemon = await startDaemon();
+const start = () => startDaemon({ port: PORT, dataDir, args: [`--repo=${repo}`] });
+let daemon = await start();
 let c = new Client();
 await c.ready();
 c.send({ t: "hello", cursors: {} });
@@ -99,7 +76,7 @@ log("== phase 2: clean shutdown (SIGINT) and restart");
 c.close();
 daemon.kill("SIGINT");
 await exited(daemon);
-daemon = await startDaemon();
+daemon = await start();
 c = new Client();
 await c.ready();
 c.send({ t: "hello", cursors: {} });
@@ -133,7 +110,7 @@ const agentPidsBefore = (await pgrep()).filter((p) => !foreignAgents.includes(p)
 c.close();
 daemon.kill("SIGKILL");
 await exited(daemon);
-daemon = await startDaemon();
+daemon = await start();
 c = new Client();
 await c.ready();
 c.send({ t: "hello", cursors: {} });
@@ -155,8 +132,7 @@ check(/alive/i.test(c.agentText(sid, mark)), "session answers after a crash + re
 c.close();
 daemon.kill("SIGINT");
 await exited(daemon);
-log(failures ? `${failures} FAILURE(S)` : "ALL CHECKS PASSED", `(data dir: ${dataDir})`);
-process.exit(failures ? 1 : 0);
+finish(`(data dir: ${dataDir})`);
 
 async function pgrep(): Promise<number[]> {
   const p = spawn("pgrep", ["-f", "claude-agent-acp"]);

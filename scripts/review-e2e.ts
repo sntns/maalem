@@ -1,41 +1,17 @@
 // Persistent review: comments are stored by the daemon, survive a restart, are shared by every client,
 // become "sent" only when the agent accepts the review prompt, and the agent acts on them.
 // usage: bun scripts/review-e2e.ts <git-repo-path>
-import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire } from "./lib/wire.js";
+import { log, check, finish, startDaemon, exited } from "./lib/e2e.js";
 
 const repo = process.argv[2];
 if (!repo) throw new Error("usage: review-e2e.ts <git-repo-path>");
 const PORT = 4398;
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "maalem-review-"));
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
 
-function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts", `--repo=${repo}`], {
-    env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    child.stdout!.on("data", (d) => {
-      if (String(d).includes("maalem daemon")) {
-        clearTimeout(timer);
-        resolve(child);
-      }
-    });
-  });
-}
-const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
 class Client extends Wire {
   constructor() {
@@ -60,7 +36,8 @@ async function connect(): Promise<Client> {
   return c;
 }
 
-let daemon = await startDaemon();
+const start = () => startDaemon({ port: PORT, dataDir, args: [`--repo=${repo}`] });
+let daemon = await start();
 try {
   // ---- 1. a session with some code to review
   let a = await connect();
@@ -96,7 +73,7 @@ try {
   a.ws.close();
   daemon.kill("SIGINT");
   await exited(daemon);
-  daemon = await startDaemon();
+  daemon = await start();
   a = await connect();
   await a.waitFor("comments after restart", () => a.comments[sid]?.length === 1);
   check(a.comments[sid]![0].text === "Say it in French: bonjour" && a.comments[sid]![0].status === "open", "comment survived a daemon restart (still open)");
@@ -142,11 +119,10 @@ try {
   check(true, "session removed");
   a.ws.close();
 } catch (e) {
-  failures++;
+  check(false, "the script stopped");
   log("ERROR", e);
 } finally {
   daemon.kill("SIGINT");
   await exited(daemon);
 }
-console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+finish();

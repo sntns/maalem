@@ -1,46 +1,19 @@
 // Accounts, authentication and authorship against a real daemon (no LLM call: sessions are created without a prompt).
 // usage: bun scripts/auth-e2e.ts
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire } from "./lib/wire.js";
+import { check, finish, makeRepo, startDaemon, stopDaemon, expectError } from "./lib/e2e.js";
 
 const PORT = 4399;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-auth-"));
 const dataDir = path.join(root, "data");
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=machine", "-c", "user.email=machine@host", ...a], { cwd, encoding: "utf8" }).trim();
-const repo = path.join(root, "app");
-execFileSync("mkdir", ["-p", repo]);
-git(repo, "init", "-q");
-writeFileSync(path.join(repo, "README.md"), "# app\n");
-git(repo, "add", ".");
-git(repo, "commit", "-q", "-m", "init");
-const repoRoot = git(repo, "rev-parse", "--show-toplevel");
+const repo = makeRepo(path.join(root, "app"));
+const repoRoot = repo;
 
-/** The daemon process with everything it printed so far. */
-type Daemon = ChildProcess & { out?: string };
-function startDaemon(extra: Record<string, string> = {}): Promise<Daemon> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Lionel", ...extra }, stdio: ["ignore", "pipe", "pipe"] });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    let out = "";
-    child.stdout!.on("data", (d) => {
-      out += d;
-      (child as Daemon).out = out;
-      if (out.includes("maalem daemon")) (clearTimeout(timer), resolve(child));
-    });
-  });
-}
-const stop = (c: ChildProcess) => new Promise<void>((r) => (c.once("exit", () => r()), c.kill("SIGINT")));
 const base = `http://127.0.0.1:${PORT}`;
 const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -49,15 +22,10 @@ class Client extends Wire {
   constructor(auth: { token?: string; cookie?: string; origin?: string }) {
     super({ port: PORT, ...auth });
   }
-  async expectError(what: string, action: () => void, needle: string) {
-    this.errors.length = 0;
-    action();
-    await this.waitFor(what, () => this.errors.length > 0, 10_000);
-    check(this.errors[0]!.includes(needle), what, `(${this.errors[0]})`);
-  }
 }
 
-let daemon = await startDaemon();
+const start = (extra: Record<string, string> = {}) => startDaemon({ port: PORT, dataDir, env: { MAALEM_OWNER: "Lionel", ...extra } });
+let daemon = await start();
 try {
   // ---- 1. first start
   const tokenFile = path.join(dataDir, "owner.token");
@@ -97,24 +65,24 @@ try {
   await lionel.waitFor("bob token", () => lionel.tokens.length === 1);
   const bobToken = lionel.tokens[0].token as string;
   check(bobToken.startsWith("mlm_") && !JSON.stringify(lionel.users).includes(bobToken), "the new token is sent once, to the admin, and is not in the user list");
-  await lionel.expectError("duplicate name refused", () => lionel.send({ t: "user_create", name: "bob", role: "member" }), "already taken");
+  await expectError(lionel, "duplicate name refused", () => lionel.send({ t: "user_create", name: "bob", role: "member" }), "already taken");
   const bob = new Client({ token: bobToken });
   check(await bob.opened(), "Bob connects with his token");
   await bob.waitFor("bob me", () => !!bob.me!);
   await lionel.waitFor("bob online", () => lionel.users.find((u) => u.name === "Bob")?.online === true);
   check(true, "presence: Bob shows as online");
   check(bob.me!.role === "member" && bob.me!.email === "bob@team.io", "Bob is a member");
-  await bob.expectError("a member cannot create users", () => bob.send({ t: "user_create", name: "Eve", role: "member" }), "only an admin");
-  await bob.expectError("a member cannot register repositories", () => bob.send({ t: "repo_add", path: repoRoot }), "only an admin");
+  await expectError(bob, "a member cannot create users", () => bob.send({ t: "user_create", name: "Eve", role: "member" }), "only an admin");
+  await expectError(bob, "a member cannot register repositories", () => bob.send({ t: "repo_add", path: repoRoot }), "only an admin");
   const bobId = bob.me!.id as string;
-  await bob.expectError("a member cannot promote himself", () => bob.send({ t: "user_update", id: bobId, role: "admin" }), "only an admin");
-  await lionel.expectError("the last admin cannot be revoked", () => lionel.send({ t: "user_revoke", id: lionel.me!.id }), "at least one admin");
+  await expectError(bob, "a member cannot promote himself", () => bob.send({ t: "user_update", id: bobId, role: "admin" }), "only an admin");
+  await expectError(lionel, "the last admin cannot be revoked", () => lionel.send({ t: "user_revoke", id: lionel.me!.id }), "at least one admin");
 
   // ---- 5. authorship
   lionel.send({ t: "repo_add", path: repoRoot });
   
   await new Promise((r) => setTimeout(r, 500));
-  await bob.expectError("a member cannot name a folder of the machine", () => bob.send({ t: "create", repo: repoRoot }), "only an admin");
+  await expectError(bob, "a member cannot name a folder of the machine", () => bob.send({ t: "create", repo: repoRoot }), "only an admin");
   lionel.send({ t: "workspace_create", name: "Team" });
   await lionel.waitFor("workspace", () => lionel.workspaces.some((w) => w.name === "Team"));
   const team = lionel.workspaces.find((w) => w.name === "Team")!.id;
@@ -139,8 +107,8 @@ try {
   await carol.waitFor("carol me", () => !!carol.me!);
   carol.send({ t: "hello", cursors: {} });
   await carol.waitFor("carol sees session", () => carol.sessions.length === 1);
-  await carol.expectError("another member cannot delete Bob's comment", () => carol.send({ t: "comment_delete", session: S, id: cid }), "only the author");
-  await carol.expectError("another member cannot remove Bob's session", () => carol.send({ t: "close", session: S, remove: true }), "only the person who started");
+  await expectError(carol, "another member cannot delete Bob's comment", () => carol.send({ t: "comment_delete", session: S, id: cid }), "only the author");
+  await expectError(carol, "another member cannot remove Bob's session", () => carol.send({ t: "close", session: S, remove: true }), "only the person who started");
 
   // commits are attributed to the person who clicked
   const wt = bob.sessions[0].mounts[0].worktree as string;
@@ -166,7 +134,7 @@ try {
   await lionel.waitFor("bob revoked in list", () => lionel.users.find((u) => u.id === bobId)?.revoked === true);
   check(lionel.comments[S]?.[0]?.author === bobId && lionel.users.some((u) => u.id === bobId && u.name === "Bob"), "his name stays attached to what he did");
   carol.send({ t: "close", session: S, remove: true });
-  await carol.expectError("still refused for Carol after Bob is revoked", () => carol.send({ t: "close", session: S, remove: true }), "only the person who started");
+  await expectError(carol, "still refused for Carol after Bob is revoked", () => carol.send({ t: "close", session: S, remove: true }), "only the person who started");
   lionel.send({ t: "close", session: S, remove: true });
   await lionel.waitFor("admin removed it", () => lionel.sessions.length === 0);
   check(true, "an admin can remove anyone's session");
@@ -178,8 +146,8 @@ try {
   check((await post("/api/login", { token: ownerToken })).status === 429, "…even with the right token, until the window passes");
 
   // ---- 8. restart keeps accounts; owner file consumed by rotation
-  await stop(daemon);
-  daemon = await startDaemon();
+  await stopDaemon(daemon);
+  daemon = await start();
   check((await fetch(`${base}/api/me`, { headers: { authorization: `Bearer ${ownerToken}` } })).status === 200, "accounts and tokens survive a restart");
   check(!(daemon.out ?? "").includes("first start"), "no second bootstrap");
   const l2 = new Client({ token: ownerToken });
@@ -192,5 +160,4 @@ try {
 } finally {
   daemon.kill("SIGINT");
 }
-log(failures ? `${failures} CHECK(S) FAILED` : "ALL CHECKS PASSED");
-process.exit(failures ? 1 : 0);
+finish();

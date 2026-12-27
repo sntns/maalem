@@ -1,49 +1,18 @@
 // Coordination between the sessions of a task, with real agents: messages and contract proposals reach the human first,
 // nothing crosses before approval, the human can edit, rejections are reported back, the contract is versioned.
 // usage: bun scripts/coordination-e2e.ts
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire, need } from "./lib/wire.js";
+import { log, check, finish, makeRepo, startDaemon, exited } from "./lib/e2e.js";
 
 const PORT = 4396;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-coord-"));
 const dataDir = path.join(root, "data");
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
-function makeRepo(name: string): string {
-  const dir = path.join(root, name);
-  execFileSync("mkdir", ["-p", dir]);
-  const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir });
-  g("init", "-q");
-  writeFileSync(path.join(dir, "README.md"), `# ${name}\n`);
-  g("add", ".");
-  g("commit", "-q", "-m", "init");
-  return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8" }).trim();
-}
-const back = makeRepo("back");
-const front = makeRepo("front");
+const back = makeRepo(path.join(root, "back"));
+const front = makeRepo(path.join(root, "front"));
 
-function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir }, stdio: ["ignore", "pipe", "pipe"] });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    child.stdout!.on("data", (d) => {
-      if (String(d).includes("maalem daemon")) {
-        clearTimeout(timer);
-        resolve(child);
-      }
-    });
-  });
-}
-const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
 class Client extends Wire {
   humanPermissions: { session: string; title: string }[] = [];
@@ -81,7 +50,8 @@ async function connect(): Promise<Client> {
   return c;
 }
 
-let daemon = await startDaemon();
+const start = () => startDaemon({ port: PORT, dataDir });
+let daemon = await start();
 try {
   let c = await connect();
   c.send({ t: "repo_add", path: back });
@@ -183,7 +153,7 @@ try {
   c.ws.close();
   daemon.kill("SIGINT");
   await exited(daemon);
-  daemon = await startDaemon();
+  daemon = await start();
   c = await connect();
   await c.waitFor("restored", () => c.handoffs.length >= 3 && (c.contracts[taskId] ?? []).length === 2);
   check(c.handoffs.every((h) => h.status !== "pending"), "decisions and contract history survived a restart");
@@ -193,7 +163,7 @@ try {
   check(c.errors[0]!.includes("already decided"), "a handoff cannot be decided twice");
   c.ws.close();
 } catch (e) {
-  failures++;
+  check(false, "the script stopped");
   log("ERROR", e);
   const dump = lastClient;
   if (dump) log("DEBUG", JSON.stringify({ errors: dump.errors, sessions: dump.sessions.map((s) => ({ id: s.id, state: s.state, inbox: s.inboxPending })), promptsA: dump.sessions.map((x) => [x.id, dump.prompts(x.id).map((t) => t.slice(0, 90))]), handoffs: dump.handoffs.map((h) => ({ id: h.id, kind: h.kind, status: h.status, reason: h.reason })) }));
@@ -201,5 +171,4 @@ try {
   daemon.kill("SIGINT");
   await exited(daemon);
 }
-console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+finish();

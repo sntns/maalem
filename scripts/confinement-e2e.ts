@@ -1,12 +1,13 @@
 // Confined agents: the scripted agent (no model) tries to write and read where it must not, as the agent process and through a child shell.
 // Needs a confinement engine on this machine (macOS sandbox-exec, Linux bubblewrap); otherwise it says SKIPPED.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire, need } from "./lib/wire.js";
 import { detectEngine } from "../packages/daemon/src/confine.js";
 import { PROTOCOL_VERSION } from "../packages/protocol/src/index.js";
+import { check, finish, startDaemon } from "./lib/e2e.js";
 
 if (detectEngine() === "none") {
   console.log("SKIPPED  no confinement engine on this machine");
@@ -29,13 +30,7 @@ writeFileSync(path.join(repo, "README.md"), "hello\n");
 git("add", ".");
 git("commit", "-q", "-m", "init");
 
-let failed = 0;
-const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
-const daemon: ChildProcess = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, HOME: home, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: ["ignore", "pipe", "inherit"] });
-await new Promise<void>((resolve, reject) => {
-  const t = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-  daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(t), resolve()));
-});
+const daemon = await startDaemon({ port: PORT, dataDir, env: { HOME: home } });
 const token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
 
 class Page extends Wire {
@@ -103,12 +98,10 @@ try {
   check((await probe(c, `write ${outside}`)).endsWith(": ok") && existsSync(outside), "control: with the setting off the same agent can write outside");
   check((p.events[c.id] ?? []).some((e) => e.kind === "confinement" && e.data.mode === "off"), "an unconfined session says so");
 } catch (e) {
-  failed++;
-  console.log(`FAIL  ${(e as Error).message}`);
+  check(false, (e as Error).message);
 } finally {
   daemon.kill("SIGINT");
   await new Promise((r) => setTimeout(r, 500));
   rmSync(root, { recursive: true, force: true }); // the folder this script made in the home folder
 }
-console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
-process.exit(failed ? 1 : 0);
+finish();

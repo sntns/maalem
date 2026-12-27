@@ -1,34 +1,19 @@
 // Delivery of a task: order, commit, push, pull request (fake gh), local merge (real agents, real git, local bare remotes).
 // usage: bun scripts/delivery-e2e.ts
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire, need } from "./lib/wire.js";
+import { check, finish, makeRepo, startDaemon, exited, expectError } from "./lib/e2e.js";
 
 const PORT = 4398;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-delivery-"));
 const dataDir = path.join(root, "data");
-const t0 = Date.now();
-const log = (...a: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
-let failures = 0;
-const check = (ok: boolean, what: string, extra = "") => {
-  if (!ok) failures++;
-  log(ok ? "PASS" : "FAIL", what, extra);
-};
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
-function makeRepo(name: string): string {
-  const dir = path.join(root, name);
-  execFileSync("mkdir", ["-p", dir]);
-  git(dir, "init", "-q");
-  writeFileSync(path.join(dir, "README.md"), `# ${name}\n`);
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "init");
-  return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8" }).trim();
-}
-const back = makeRepo("back");
-const front = makeRepo("front");
+const back = makeRepo(path.join(root, "back"));
+const front = makeRepo(path.join(root, "front"));
 const bare = (name: string, repo: string) => {
   const b = path.join(root, `${name}.git`);
   execFileSync("git", ["init", "-q", "--bare", b]);
@@ -44,23 +29,6 @@ execFileSync("chmod", ["+x", fakeGh]);
 const notGit = path.join(root, "plain");
 execFileSync("mkdir", ["-p", notGit]);
 
-function startDaemon(): Promise<ChildProcess> {
-  const child = spawn("bun", ["packages/daemon/src/main.ts"], {
-    env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_GH: fakeGh, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stderr!.on("data", (d) => process.stderr.write(`  [daemon] ${d}`));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-    child.stdout!.on("data", (d) => {
-      if (String(d).includes("maalem daemon")) {
-        clearTimeout(timer);
-        resolve(child);
-      }
-    });
-  });
-}
-const exited = (c: ChildProcess) => new Promise<void>((r) => (c.exitCode !== null ? r() : c.once("exit", () => r())));
 
 class Client extends Wire {
   constructor() {
@@ -77,12 +45,6 @@ class Client extends Wire {
     return this.opened().then(() => {});
   }
   waitFor = (what: string, pred: () => boolean, ms = 120_000) => this.until(what, pred, ms);
-  async expectError(what: string, action: () => void, needle: string) {
-    this.errors.length = 0;
-    action();
-    await this.waitFor(what, () => this.errors.length > 0, 15_000);
-    check(this.errors[0]!.includes(needle), what, `(${this.errors[0]})`);
-  }
 }
 async function connect(): Promise<Client> {
   const c = new Client();
@@ -93,7 +55,8 @@ async function connect(): Promise<Client> {
 
 
 const bg = (cwd: string, ...a: string[]) => git(cwd, ...a).trim();
-let daemon = await startDaemon();
+const start = () => startDaemon({ port: PORT, dataDir, env: { MAALEM_GH: fakeGh, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+let daemon = await start();
 try {
   const c = await connect();
   c.send({ t: "repo_add", path: back });
@@ -134,11 +97,11 @@ try {
   await c.waitFor("reordered", () => c.delivery[taskId]?.[0]?.session === B);
   list = await items();
   check(list[0].session === B && list[0].blockedBy.length === 0 && list[1].blockedBy.length === 1, "reordering flips who blocks whom");
-  await c.expectError("a non-listed session is not an error but unknown ids in a delivery call are", () => c.send({ t: "delivery_commit", session: "ghost", mount: "back", message: "x" }), "unknown session");
+  await expectError(c, "a non-listed session is not an error but unknown ids in a delivery call are", () => c.send({ t: "delivery_commit", session: "ghost", mount: "back", message: "x" }), "unknown session");
 
   // ---- 3. guards before anything is committed
-  await c.expectError("push refuses uncommitted work", () => c.send({ t: "delivery_push", session: B, mount: "back" }), "commit the session's changes first");
-  await c.expectError("pull request refuses an unpushed branch", () => c.send({ t: "delivery_pr", session: B, mount: "back", title: "t", body: "" }), "push the branch first");
+  await expectError(c, "push refuses uncommitted work", () => c.send({ t: "delivery_push", session: B, mount: "back" }), "commit the session's changes first");
+  await expectError(c, "pull request refuses an unpushed branch", () => c.send({ t: "delivery_pr", session: B, mount: "back", title: "t", body: "" }), "push the branch first");
 
   // ---- 4. commit + push both; front's PR is refused while back is not delivered
   c.send({ t: "delivery_commit", session: B, mount: "back", message: "API: greeting file" });
@@ -154,7 +117,7 @@ try {
   check(bg(backRemote, "branch", "--list", `maalem/${B}`).includes(`maalem/${B}`), "back branch is on its remote");
   check(bg(frontRemote, "branch", "--list", `maalem/${F}`).includes(`maalem/${F}`), "front branch is on its remote");
   check((await item(B)).state === "pushed", "state is pushed");
-  await c.expectError("front's PR is refused while back is not delivered", () => c.send({ t: "delivery_pr", session: F, mount: "front", title: "UI", body: "" }), "earlier session of the task is not delivered");
+  await expectError(c, "front's PR is refused while back is not delivered", () => c.send({ t: "delivery_pr", session: F, mount: "front", title: "UI", body: "" }), "earlier session of the task is not delivered");
 
   // ---- 5. back's PR first, then front's
   c.send({ t: "delivery_pr", session: B, mount: "back", title: "API: greeting", body: 'Body with "quotes" and $(touch /tmp/pwned) `x`' });
@@ -169,13 +132,13 @@ try {
   c.send({ t: "delivery_pr", session: F, mount: "front", title: "UI: greeting", body: "Depends on the API PR" });
   await new Promise((r) => setTimeout(r, 1500));
   check((await item(F)).state === "pr", "front PR opened");
-  await c.expectError("a second PR is refused", () => c.send({ t: "delivery_pr", session: F, mount: "front", title: "again", body: "" }), "already open");
+  await expectError(c, "a second PR is refused", () => c.send({ t: "delivery_pr", session: F, mount: "front", title: "again", body: "" }), "already open");
 
   // ---- 6. restart keeps the delivery state
   c.ws.close();
   daemon.kill("SIGINT");
   await exited(daemon);
-  daemon = await startDaemon();
+  daemon = await start();
   const d = await connect();
   await d.waitFor("sessions back", () => d.sessions.length === 2);
   d.send({ t: "delivery_inspect", taskId });
@@ -200,10 +163,9 @@ try {
   await new Promise((r) => setTimeout(r, 800));
   check(d.delivery[taskId]!.find((i) => i.session === L)!.state === "merged", "state is merged");
   check(!existsSync(path.join(back, "api.txt")), "the PR'd session's file is NOT in the source checkout (only the merged one)");
-  await d.expectError("merging twice is refused", () => d.send({ t: "delivery_merge", session: L, mount: "back", message: "again" }), "already merged");
+  await expectError(d, "merging twice is refused", () => d.send({ t: "delivery_merge", session: L, mount: "back", message: "again" }), "already merged");
   d.ws.close();
 } finally {
   daemon.kill("SIGINT");
 }
-log(failures ? `${failures} CHECK(S) FAILED` : "ALL CHECKS PASSED");
-process.exit(failures ? 1 : 0);
+finish();

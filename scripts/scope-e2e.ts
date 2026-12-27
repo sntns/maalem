@@ -1,21 +1,16 @@
 // A page only receives the sessions/tasks of the workspace it opened. No agent needed (tasks and workspaces only).
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
+import { check, finish, startDaemon } from "./lib/e2e.js";
 
 const PORT = 4390 + Math.floor(Math.random() * 8);
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-scope-"));
 const dataDir = path.join(root, "data");
-let failed = 0;
-const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
 
-const daemon: ChildProcess = spawn("bun", ["packages/daemon/src/main.ts"], { env: { ...process.env, PORT: String(PORT), MAALEM_DATA: dataDir, MAALEM_OWNER: "Tester" }, stdio: ["ignore", "pipe", "inherit"] });
-await new Promise<void>((resolve, reject) => {
-  const t = setTimeout(() => reject(new Error("daemon did not start")), 20_000);
-  daemon.stdout!.on("data", (d) => String(d).includes("maalem daemon") && (clearTimeout(t), resolve()));
-});
+const daemon = await startDaemon({ port: PORT, dataDir });
 const token = readFileSync(path.join(dataDir, "owner.token"), "utf8").trim();
 
 class Page {
@@ -105,5 +100,4 @@ try {
 } finally {
   daemon.kill("SIGINT");
 }
-console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
-process.exit(failed ? 1 : 0);
+finish();

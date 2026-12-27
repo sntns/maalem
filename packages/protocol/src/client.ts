@@ -129,6 +129,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     body: z.string().max(60_000).default(""),
     /** Open the PR even though an earlier session of the task has not been delivered yet. */
     ignoreOrder: z.boolean().optional(),
+    /** Admin only: open it although the workspace's checks are not green. The reason is recorded in the session's log. */
+    override: z.string().trim().min(OVERRIDE_REASON_MIN).max(OVERRIDE_REASON_MAX).optional(),
   }),
   z.object({
     t: z.literal("delivery_merge"),

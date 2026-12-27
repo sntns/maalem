@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { CheckResult } from "@maalem/protocol";
-import { CircleCheck, CircleX, Loader2, Play, TimerOff, TriangleAlert } from "@lucide/vue";
-import { computed } from "vue";
+import { CircleCheck, CircleX, Loader2, Play, Send, TimerOff, TriangleAlert } from "@lucide/vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
+import { checkFailurePrompt } from "@/lib/checkfailure";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -12,6 +13,12 @@ const store = useMaalem();
 const rows = computed(() =>
   store.wsChecks.map((def) => ({ def, results: store.checkResults.filter((r) => r.checkId === def.id) })),
 );
+/** One gesture from a red check to the agent: it goes out now, or waits its turn in the queue. */
+const sent = ref(new Set<string>());
+function sendBack(r: CheckResult) {
+  store.prompt(checkFailurePrompt(r));
+  sent.value = new Set([...sent.value, r.runId]);
+}
 const busy = computed(() => store.checkResults.some((r) => r.status === "running"));
 const seconds = (r: CheckResult) => (r.durationMs === undefined ? "" : r.durationMs < 1000 ? `${r.durationMs} ms` : `${(r.durationMs / 1000).toFixed(1)} s`);
 </script>
@@ -31,6 +38,12 @@ const seconds = (r: CheckResult) => (r.durationMs === undefined ? "" : r.duratio
           <Button size="sm" variant="ghost" class="ml-auto h-6 px-2" :disabled="busy || !store.selectedId" :title="t('checks.runOne')" @click="store.runChecks(row.def.id)"><Play class="size-3" /></Button>
         </div>
         <p v-if="!row.results.length" class="text-xs text-muted-foreground">{{ t("checks.never") }}</p>
+        <!-- outside the fold: one tap from the red line, without opening its output -->
+        <div v-for="r in row.results.filter((r) => (r.status === 'failed' || r.status === 'timeout') && !r.stale)" :key="`back-${r.runId}`" class="mt-1">
+          <Button size="sm" variant="outline" class="h-7" :disabled="sent.has(r.runId)" @click="sendBack(r)">
+            <Send class="size-3.5" /> {{ sent.has(r.runId) ? t("checks.sent") : t("checks.sendBack") }}<span v-if="row.results.length > 1" class="text-muted-foreground">· {{ r.mount }}</span>
+          </Button>
+        </div>
         <details v-for="r in row.results" :key="r.runId" class="mt-0.5">
           <summary class="flex cursor-pointer items-center gap-1.5 text-xs">
             <Loader2 v-if="r.status === 'running'" class="size-3.5 animate-spin text-sky-400" />

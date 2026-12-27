@@ -158,6 +158,10 @@ export const workspaceEn: typeof workspaceFr = {
     runOne: "Run this check",
     never: "Never run on this session.",
     staleTitle: "An agent turn happened since: the code may have changed",
+    sendBack: "Send to the agent",
+    sent: "Sent to the agent",
+    failurePrompt: "The check \"{name}\" (`{command}`) failed in {mount} ({status}). Fix the cause, run the command again, and say what you changed.",
+    failureOutput: "End of its output:",
     stale: "stale",
   },
   coordination: {

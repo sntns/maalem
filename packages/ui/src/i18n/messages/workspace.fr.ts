@@ -156,6 +156,10 @@ export const workspaceFr = {
     runOne: "Lancer cette vérification",
     never: "Jamais lancée sur cette session.",
     staleTitle: "Un tour de l'agent a eu lieu depuis : le code a pu changer",
+    sendBack: "Renvoyer à l'agent",
+    sent: "Envoyé à l'agent",
+    failurePrompt: "Le contrôle « {name} » (`{command}`) a échoué dans {mount} ({status}). Corrige la cause, relance la commande, et dis ce que tu as changé.",
+    failureOutput: "Fin de la sortie :",
     stale: "périmé",
   },
   coordination: {

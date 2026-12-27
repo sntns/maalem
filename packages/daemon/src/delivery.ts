@@ -230,7 +230,7 @@ export class DeliveryService {
     this.done(s);
   }
 
-  async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false, atomic: Atomic = (w) => w()): Promise<string> {
+  async pullRequest(session: string, mount: string, title: string, body: string, ignoreOrder = false, atomic: Atomic = (w) => w(), verify: () => void = () => {}): Promise<string> {
     const { s, m } = this.target(session, mount);
     const url = await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
@@ -240,6 +240,9 @@ export class DeliveryService {
       if (it.dirty) throw new Error("commit the session's changes and push again first");
       if (!it.target) throw new Error("the source repository is on a detached HEAD: no base branch for the pull request");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
+      // again under the lock: a check may have turned red while this waited
+      this.target(session, mount);
+      verify();
       const u = await createPullRequest(m, { title, body, base: it.target });
       atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "pr", prUrl: u }));
       return u;

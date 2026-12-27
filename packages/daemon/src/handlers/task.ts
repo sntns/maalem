@@ -75,8 +75,8 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     await deliverOwn({ me, sess: app.sessions.get(m.session), action: "push", mount: m.mount, extra: m.remote ? { remote: m.remote } : {} }, (atomic) => app.delivery.push(m.session, m.mount, m.remote, atomic));
   },
   async delivery_pr(m, { app, me }) {
-    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "pr", mount: m.mount, extra: { title: m.title.slice(0, 200) } }, (atomic) =>
-      app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder, atomic),
+    await deliverOwn({ me, sess: app.sessions.get(m.session), action: "pr", mount: m.mount, extra: { title: m.title.slice(0, 200) }, gate: { checks: app.checksPolicy, override: m.override } }, (atomic, verify) =>
+      app.delivery.pullRequest(m.session, m.mount, m.title, m.body, m.ignoreOrder, atomic, verify),
     );
   },
   async delivery_merge(m, { app, me }) {

@@ -5,8 +5,16 @@ import { promisify } from "node:util";
 
 const execFileP = promisify(execFile);
 
+/**
+ * Hooks are programs of the repository, and the daemon is not confined: where agents are confined, the files a hook runs
+ * (a tracked `.husky/`, for instance) are theirs to write, so no hook runs in those folders. The app says which they are.
+ */
+let noHooks: (cwd: string) => boolean = () => false;
+export const setHookGuard = (guard: (cwd: string) => boolean) => void (noHooks = guard);
+export const hookArgs = (cwd: string): string[] => (noHooks(cwd) ? ["-c", "core.hooksPath=/dev/null"] : []);
+
 export async function git(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
-  const { stdout } = await execFileP("git", args, { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) });
+  const { stdout } = await execFileP("git", [...hookArgs(cwd), ...args], { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) });
   return stdout;
 }
 

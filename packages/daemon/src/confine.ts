@@ -14,6 +14,12 @@ export interface ConfinementPolicy {
   writable: string[];
   /** Folders the agent may not read, unless inside a writable one (its own worktree). */
   denyRead: string[];
+  /**
+   * What stays read-only inside a writable folder, because the daemon (not confined) later runs git on these repositories:
+   * configuration and hooks would run as the daemon. `tree`: the path and everything under it; `entry`: only the path itself
+   * (it cannot be replaced, renamed or removed, its content stays writable); `match`: any path matching the pattern.
+   */
+  protect?: { tree: string[]; entry: string[]; match: string[] };
 }
 export type Engine = "seatbelt" | "bwrap" | "none";
 
@@ -57,11 +63,27 @@ export function defaultDenyRead(home: string, dataDir: string, worktreeParents: 
 /** Places development tools write to as a matter of course. */
 export const COMMON_WRITABLE = ["~/.cache", "~/.npm", "~/.bun", "~/Library/Caches", "~/.local/share", "/private/tmp", "/tmp", "/var/tmp"];
 
-export function buildPolicy(o: { cwd: string; dirs: string[]; gitDirs: string[]; home?: string; dataDir: string; worktreeParents: string[]; provider?: string[]; tmp?: string }): ConfinementPolicy {
+/** The parts of a repository's `.git` and of its worktrees that decide what git executes. */
+export function gitProtection(repoRoots: string[], worktreeDirs: string[]): NonNullable<ConfinementPolicy["protect"]> {
+  const gits = [...new Set(repoRoots.map((r) => path.join(real(r), ".git")))];
+  const dirs = worktreeDirs.map(real);
+  return {
+    tree: gits.flatMap((g) => ["config", "config.worktree", "hooks", "info", "commondir"].map((x) => path.join(g, x))),
+    // the pointer from a worktree to its repository, and the folders that hold it: swapping one brings another configuration
+    entry: [...gits, ...gits.map((g) => path.join(g, "worktrees")), ...gits.map((g) => path.join(g, "modules")), ...dirs, ...dirs.map((d) => path.join(d, ".git"))],
+    match: gits.flatMap((g) => [`^${reEscape(g)}/worktrees/[^/]+(/(commondir|gitdir|config\\.worktree))?$`, `^${reEscape(g)}/modules/.*/(config|hooks)(/.*)?$`]),
+  };
+}
+
+export function buildPolicy(o: { cwd: string; dirs: string[]; gitDirs: string[]; repoRoots?: string[]; home?: string; dataDir: string; worktreeParents: string[]; provider?: string[]; tmp?: string }): ConfinementPolicy {
   const home = o.home ?? os.homedir();
   const own = [o.cwd, ...o.dirs, ...o.gitDirs].map(real);
   const writable = [...own, ...(o.provider ?? []).map((p) => expand(p, home)), ...COMMON_WRITABLE.map((p) => expand(p, home)), o.tmp ?? os.tmpdir()].map((p) => (p.endsWith("*") ? p : real(p)));
-  return { writable: [...new Set(writable)], denyRead: defaultDenyRead(home, real(o.dataDir), o.worktreeParents.map(real)).map((p) => (existsSync(p) ? real(p) : p)) };
+  return {
+    writable: [...new Set(writable)],
+    denyRead: defaultDenyRead(home, real(o.dataDir), o.worktreeParents.map(real)).map((p) => (existsSync(p) ? real(p) : p)),
+    ...(o.repoRoots?.length ? { protect: gitProtection(o.repoRoots, o.dirs) } : {}),
+  };
 }
 
 const lit = (p: string) => {
@@ -80,6 +102,13 @@ export function seatbeltProfile(p: ConfinementPolicy): string {
     ...p.writable.map((x) => allowPath(x, "file-write*")),
     '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/(fd|pts|ttys|pty)"))',
     ...p.denyRead.map((x) => `(deny file-read* (subpath ${lit(x)}))`),
+    // after the allowances, so that they win
+    ...(p.protect?.tree ?? []).map((x) => `(deny file-write* (subpath ${lit(x)}))`),
+    ...(p.protect?.entry ?? []).map((x) => `(deny file-write* (literal ${lit(x)}))`),
+    ...(p.protect?.match ?? []).map((x) => {
+      if (/["\n\r\0]/.test(x)) throw new Error(`refusing to confine with an unsafe path: ${JSON.stringify(x)}`);
+      return `(deny file-write* (regex #"${x}"))`;
+    }),
     // a confined agent still reads and writes its own worktrees, even when they sit under a denied folder
     ...p.writable.filter((x) => !x.endsWith("*")).map((x) => `(allow file-read* (subpath ${lit(x)}))`),
   ].join("\n");
@@ -95,6 +124,9 @@ export function bwrapArgs(p: ConfinementPolicy, kind: (x: string) => "dir" | "fi
     else if (k === "file") args.push("--ro-bind", "/dev/null", x);
   }
   for (const x of p.writable) if (!x.endsWith("*") && kind(x)) args.push("--bind", x, x);
+  // read-only over the writable folders; only what exists can be bound, and a bound path cannot be renamed
+  for (const x of p.protect?.tree ?? []) if (kind(x)) args.push("--ro-bind", x, x);
+  for (const x of p.protect?.entry ?? []) if (kind(x) === "file") args.push("--ro-bind", x, x);
   return [...args, "--die-with-parent", "--"];
 }
 

@@ -11,7 +11,7 @@ import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
 import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
-import { repoRootOf } from "./git.js";
+import { setHookGuard, repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -362,6 +362,9 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     const msg: ServerMessage = { t: "kept", list: kept.list(), ...(busy ? { busy } : {}) };
     for (const c of to) send(c, msg);
   };
+  const confinementMode = (s: Session): "off" | "files" => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off");
+  // the daemon is not confined: in the folders of a confined workspace it runs no hook (see `setHookGuard`)
+  setHookGuard((cwd) => [...sessions.values()].some((s) => s.mounts.some((m) => cwd === m.repoRoot || cwd === m.dir || cwd.startsWith(m.dir + path.sep)) && confinementMode(s) === "files"));
   const budgets = new BudgetService({ sessions: () => sessions.values(), setting: workspaceSetting });
   const sessionServices: SessionServices = {
     dataDir: store.dataDir,
@@ -374,7 +377,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       const mode = workspaceSetting<string>(w, "sessions.defaultMode");
       return mode === "default" ? undefined : mode;
     },
-    confinementMode: (s) => (workspaceSetting<string>(s.workspaceId, "agents.confinement") === "files" ? "files" : "off"),
+    confinementMode,
     budgetBlock: (s) => budgets.block(s),
     keptDir: (agent, id) => kept.dirOf(agent, id),
     ...(opts.launchAgent ? { launchAgent: opts.launchAgent } : {}),

@@ -1,7 +1,7 @@
 import type { Atomic } from "./delivery-steps.js";
 import { execFile } from "node:child_process";
 import type { DeliveryItem } from "@maalem/protocol";
-import { git } from "./git.js";
+import { git, hookArgs } from "./git.js";
 import type { Session } from "./session.js";
 import type { Store } from "./store.js";
 
@@ -15,7 +15,7 @@ export interface GitMount {
 
 const run = (file: string, args: string[], cwd: string, timeout = 120_000) =>
   new Promise<string>((resolve, reject) => {
-    execFile(file, args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } }, (err, stdout, stderr) => {
+    execFile(file, file === "git" ? [...hookArgs(cwd), ...args] : args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || stdout || err.message).toString().trim().split("\n").slice(-6).join("\n")));
       else resolve(stdout);
     });

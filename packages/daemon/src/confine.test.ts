@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { buildPolicy, bwrapArgs, confine, defaultDenyRead, detectEngine, seatbeltProfile } from "./confine.js";
 
@@ -39,6 +43,28 @@ describe("confinement", () => {
     expect(s).toContain("--ro-bind /dev/null /home/u/.npmrc");
     expect(s).not.toContain("/missing");
     expect(s.indexOf("--tmpfs")).toBeLessThan(s.indexOf("--bind /w/app /w/app"));
+  });
+  test.skipIf(detectEngine() !== "seatbelt")("a confined process commits, but cannot plant what the daemon's git would run", () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "maalem-confine-"));
+    const repo = path.join(home, "app");
+    const wt = path.join(home, ".maalem-worktrees", "app", "s1");
+    const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    g(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
+    g(repo, "worktree", "add", "-q", "-b", "maalem/s1", wt);
+    // the temp folders are writable by every agent, and this test lives in one: take them out so that only the rules under test decide
+    const p = buildPolicy({ cwd: wt, dirs: [wt], gitDirs: [path.join(repo, ".git")], repoRoots: [repo], home, dataDir: path.join(home, "data"), worktreeParents: [] });
+    const sh = (script: string) => spawnSync("/usr/bin/sandbox-exec", ["-p", seatbeltProfile(p), "/bin/sh", "-c", script], { cwd: wt }).status;
+    expect(sh("echo x > f && git add f && git -c user.name=a -c user.email=a@a commit -q -m work")).toBe(0);
+    for (const attack of [
+      `echo '[core]' >> ${repo}/.git/config`,
+      `echo 'echo pwned' > ${repo}/.git/hooks/pre-commit`,
+      `mv ${repo}/.git ${repo}/.git2`,
+      `echo /tmp/evil > ${repo}/.git/worktrees/s1/commondir`,
+      `echo 'gitdir: /tmp/evil' > ${wt}/.git`,
+      `rm ${wt}/.git`,
+    ]) expect([attack, sh(attack) !== 0]).toEqual([attack, true]);
+    rmSync(home, { recursive: true, force: true });
   });
   test("the default policy hides secrets, Maalem's data and the other sessions' worktrees, and the agent keeps its own folders", () => {
     const deny = defaultDenyRead("/home/u", "/data", ["/repos/.maalem-worktrees"]);

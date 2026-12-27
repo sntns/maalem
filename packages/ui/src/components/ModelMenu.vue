@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown } from "@lucide/vue";
+import { Check, ChevronDown, Clock } from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import PillSelect from "./PillSelect.vue";
@@ -13,7 +13,6 @@ const { t } = useI18n();
 const open = ref(false);
 const all = ref(false);
 const root = ref<HTMLElement>();
-const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 const meta = computed(() => ({ ...store.meta, options: withPending(store.meta.options, store.selected?.pendingConfig) }));
 const waiting = computed(() => Object.keys(store.selected?.pendingConfig ?? {}).some((id) => id !== "mode"));
 const model = computed(() => optionOf(meta.value, "model"));
@@ -51,9 +50,9 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
 
 <template>
   <div v-if="model || effort || others.length" ref="root" class="relative" @keydown.esc="open = false">
-    <button type="button" :title="busy ? t('modelMenu.busyTitle') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent', open && 'bg-accent')" @click="open = !open">
+    <button type="button" :title="waiting ? t('sessionOptions.nextTurn') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent', open && 'bg-accent')" @click="open = !open">
       <span class="truncate">{{ triggerLabel }}</span>
-      <span v-if="waiting" class="shrink-0 text-muted-foreground">· {{ t("sessionOptions.nextTurn") }}</span>
+      <Clock v-if="waiting" class="size-3 shrink-0 text-muted-foreground" :aria-label="t('sessionOptions.nextTurn')" />
       <ChevronDown class="size-2.5 shrink-0 opacity-60" />
     </button>
 

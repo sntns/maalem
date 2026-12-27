@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { canUseMode, isUnattendedMode } from "@maalem/protocol";
-import { Hand, ListChecks, Pencil, ShieldOff, Sparkles } from "@lucide/vue";
+import { Clock, Hand, ListChecks, Pencil, ShieldOff, Sparkles } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import ModelMenu from "./ModelMenu.vue";
@@ -36,12 +36,12 @@ defineExpose({
 
 <template>
   <ModelMenu v-if="props.part === 'left'" />
-  <span v-if="props.part === 'right' && waiting" class="text-[0.6875rem] text-muted-foreground">{{ t("sessionOptions.nextTurn") }}</span>
+  <Clock v-if="props.part === 'right' && waiting" class="size-3 shrink-0 text-muted-foreground" :aria-label="t('sessionOptions.nextTurn')" />
   <PopupSelect
     v-if="props.part === 'right' && mode"
     :model-value="String(mode.currentValue)"
     :items="modeItems"
-    :title="optionLabel(mode)"
+    :title="waiting ? t('sessionOptions.nextTurn') : optionLabel(mode)"
     :hint="t('sessionOptions.cycleHint')"
     align="right"
     :class="risky ? 'text-amber-300' : 'text-muted-foreground'"

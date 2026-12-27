@@ -66,7 +66,7 @@ export const transcriptFr = {
     },
   },
   sessionOptions: {
-    nextTurn: "au tour suivant",
+    nextTurn: "Sera appliqué au tour suivant",
     cycleHint: "Maj + Tab pour changer",
     mode: {
       default: "Demande avant les modifications et la plupart des commandes",
@@ -102,7 +102,6 @@ export const transcriptFr = {
     closed: "fermée",
   },
   modelMenu: {
-    busyTitle: "Appliqué au tour suivant",
     title: "Modèle et effort",
     model: "Modèle",
     defaultModel: "{description} (défaut)",

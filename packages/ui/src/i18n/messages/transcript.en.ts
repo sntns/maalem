@@ -68,7 +68,7 @@ export const transcriptEn: typeof transcriptFr = {
     },
   },
   sessionOptions: {
-    nextTurn: "next turn",
+    nextTurn: "Applies from the next turn",
     cycleHint: "Shift + Tab to change",
     mode: {
       default: "Asks before edits and most commands",
@@ -104,7 +104,6 @@ export const transcriptEn: typeof transcriptFr = {
     closed: "closed",
   },
   modelMenu: {
-    busyTitle: "Applies from the next turn",
     title: "Model and effort",
     model: "Model",
     defaultModel: "{description} (default)",

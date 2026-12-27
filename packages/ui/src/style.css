@@ -132,6 +132,7 @@
     scrollbar-width: thin;
     scrollbar-color: oklch(1 0 0 / 16%) transparent;
   }
+  html, body { overflow: hidden; overscroll-behavior: none; }
   body {
     @apply bg-background text-foreground;
   }

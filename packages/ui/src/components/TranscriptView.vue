@@ -160,7 +160,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
 </script>
 
 <template>
-  <div ref="box" class="h-full overflow-y-auto px-4 py-3" @scroll.passive="onScroll">
+  <div ref="box" class="relative h-full overflow-y-auto overscroll-contain px-4 py-3" @scroll.passive="onScroll">
     <Loading v-if="store.loading && (store.loading.step === 'events' || !store.transcript.length)" :label="loadingLabel" :progress="loadingProgress" />
     <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
     <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">

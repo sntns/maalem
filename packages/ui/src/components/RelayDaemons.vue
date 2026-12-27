@@ -48,7 +48,7 @@ const { t } = useI18n();
 <style scoped>
 .brand-page {
   --bg: #043a46; --bg2: #06303a; --card: #0b4a58; --line: #1b6475; --text: #d4eae3; --muted: #94c3ce; --accent: #448d9d; --btn: #d4eae3; --btn-text: #043a46; --soft: #0f5666;
-  min-height: 100%; display: flex; justify-content: center; overflow: auto; padding: 2rem 1.25rem;
+  height: 100%; display: flex; justify-content: center; overflow: auto; padding: 2rem 1.25rem;
   color: var(--text); background: radial-gradient(120% 90% at 50% 0, var(--bg2), var(--bg));
 }
 @media (prefers-color-scheme: light) {

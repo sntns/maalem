@@ -57,6 +57,12 @@ export function canDrain(o: { state: SessionState; claimed: boolean; queued: num
 const BACKGROUND_TOOLS = new Set(["Monitor", "CronCreate", "ScheduleWakeup"]);
 
 /** How many background tasks the agent started since its process was last started: they die (or go silent) with it. */
+/** When the session last did something, for the resume order at start: a person marking turns read is not activity. */
+export function lastActivity(events: readonly SessionEvent[]): number {
+  for (let i = events.length - 1; i >= 0; i--) if (events[i]!.kind !== "turns_seen") return events[i]!.ts;
+  return 0;
+}
+
 export function backgroundTasksStarted(events: readonly SessionEvent[]): number {
   const calls = new Set<string>();
   for (let i = events.length - 1; i >= 0; i--) {

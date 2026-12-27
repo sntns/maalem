@@ -10,6 +10,7 @@ import { NEWER_DATA_EXIT, NewerDataError } from "./store/migrations.js";
 import { handlers, type Call } from "./handlers/index.js";
 import { json, readBody, sameOrigin as sameOriginOf, serveStatic as serveStaticIn } from "./http-utils.js";
 import { serveMcp } from "./mcp.js";
+import { turnsSeenFrom } from "./review-service.js";
 import { UI_DIST } from "./ui-files.js";
 import { defaultDataDir } from "./store.js";
 
@@ -144,7 +145,7 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
     who.delete(ws);
     app.pushUsers();
   });
-  send(ws, { t: "me", user: me0 });
+  send(ws, { t: "me", user: me0, turnsSeenFrom: turnsSeenFrom(store.settings.turnsSeenFrom(), me0) });
   app.pushUsers();
   send(ws, { t: "repos", list: store.workspaces.listRepos() });
   send(ws, { t: "workspaces", list: store.workspaces.listWorkspaces() });

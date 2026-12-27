@@ -71,7 +71,8 @@ export type ServerMessage =
   | { t: "web_response"; session: string; id: string; start?: { status: number; statusText: string; headers: [string, string][] }; data?: string; done?: boolean; error?: string }
   | { t: "web_ws"; session: string; id: string; event: "open" | "message" | "close"; data?: string; binary?: boolean; protocol?: string; code?: number; reason?: string }
   | { t: "api_response"; session: string; id: string; result?: ApiResult; error?: string }
-  | { t: "me"; user: UserInfo }
+  /** `turnsSeenFrom`: turns written before this time count as read for this person (they came before the turn-by-turn review, or before the account). */
+  | { t: "me"; user: UserInfo; turnsSeenFrom?: number }
   | { t: "users"; list: UserInfo[] }
   | { t: "user_token"; userId: string; name: string; token: string }
   /** Admins only: this daemon's link to the hosted service. */

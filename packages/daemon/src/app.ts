@@ -22,6 +22,7 @@ import { ChecksPolicy } from "./checks-policy.js";
 import { Bus, projector, reactor } from "./bus.js";
 import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
+import { lastActivity } from "./session-rules.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { slimEvent } from "./slim.js";
 
@@ -418,8 +419,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   // The ones that had an agent running when the daemon stopped come back on their own (workspace setting
   // `sessions.resumeOnStart`), a few at a time and at most `RESUME_MAX`: every one starts an agent process.
   const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);
-  const lastTs = (s: Session) => s.events[s.events.length - 1]?.ts ?? 0;
-  toResume.sort((a, b) => lastTs(b) - lastTs(a));
+  toResume.sort((a, b) => lastActivity(b.events) - lastActivity(a.events));
   const due = toResume.slice(0, RESUME_MAX);
   for (const s of due) s.resumeDue = true;
   void (async () => {

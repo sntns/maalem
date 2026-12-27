@@ -236,6 +236,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("comment_status"), session: sessionId, id: z.string(), status: z.enum(["open", "resolved"]) }),
   /** Send every open comment (plus an optional general remark) to the agent as one prompt. */
   z.object({ t: z.literal("review_send"), session: sessionId, general: z.string().max(10_000).optional() }),
+  /** Turn-by-turn review: the person read these turns (seqs of `turn_changes` entries), or wants them back to read (`seen: false`). */
+  z.object({ t: z.literal("turns_seen"), session: sessionId, seqs: z.array(z.number().int().positive()).min(1).max(500), seen: z.boolean() }),
   z.object({ t: z.literal("close"), session: sessionId, remove: z.boolean().optional() }),
   /**
    * Preview of what a session produces: local servers it started, its docker containers, an API client.

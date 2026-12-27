@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CommentStatus, ReviewComment, UserInfo } from "@maalem/protocol";
-import { ReviewService, type Reviewer, type ReviewTarget } from "./review-service.js";
+import { ReviewService, turnsSeenFrom, type Reviewer, type ReviewTarget } from "./review-service.js";
 
 const member = (id: string): UserInfo => ({ id, name: id, role: "member" }) as UserInfo;
 const admin = { id: "root", name: "root", role: "admin" } as UserInfo;
@@ -10,6 +10,7 @@ class Target implements ReviewTarget {
   prompts: string[] = [];
   accept = true;
   constructor(public id = "s1", public title = "Fix login", public state = "idle", public reviewOf?: string, public parts = [{ mount: "app", diff: "+x" }]) {}
+  events: { seq: number; ts: number; kind: string; data: unknown }[] = [];
   diff = async () => this.parts;
   note(k: string, d: Record<string, unknown>) { this.notes.push([k, d]); }
   async prompt(text: string, onAccepted?: () => void) {
@@ -149,5 +150,53 @@ describe("ReviewService.startReview", () => {
     const { svc, started } = make();
     await svc.startReview(new Target("s", "x".repeat(200)), member("a"), { agent: "agent-x" });
     expect(started[0]!.split("|")[1]).toHaveLength(80);
+  });
+});
+
+describe("ReviewService.markTurnsSeen", () => {
+  const turn = (seq: number, outside = false) => ({ seq, ts: seq, kind: "turn_changes", data: { parts: [], ...(outside ? { outside: true } : {}) } });
+  const withTurns = () => {
+    const t = new Target();
+    t.events = [turn(2), { seq: 3, ts: 3, kind: "user_prompt", data: { text: "x" } }, turn(4), turn(6, true)];
+    return t;
+  };
+
+  test("records the turns a person read, with who did it", () => {
+    const { svc } = make();
+    const t = withTurns();
+    svc.markTurnsSeen(t, member("ada"), [2, 4], true);
+    expect(t.notes).toEqual([["turns_seen", { seqs: [2, 4], by: "ada" }]]);
+  });
+  test("only turns of this session count, and nothing is written when nothing changes", () => {
+    const { svc } = make();
+    const t = withTurns();
+    svc.markTurnsSeen(t, member("ada"), [3, 99, 6], true); // a prompt, an unknown seq, a change outside a turn
+    expect(t.notes).toEqual([]);
+    t.events.push({ seq: 7, ts: 7, kind: "turns_seen", data: { seqs: [2], by: "ada" } });
+    svc.markTurnsSeen(t, member("ada"), [2], true);
+    expect(t.notes).toEqual([]);
+    svc.markTurnsSeen(t, member("bob"), [2], true); // another person has their own
+    expect(t.notes).toEqual([["turns_seen", { seqs: [2], by: "bob" }]]);
+  });
+  test("marking to review again is recorded as such, only for turns that were seen", () => {
+    const { svc } = make();
+    const t = withTurns();
+    t.events.push({ seq: 7, ts: 7, kind: "turns_seen", data: { seqs: [2], by: "ada" } });
+    svc.markTurnsSeen(t, member("ada"), [2, 4], false);
+    expect(t.notes).toEqual([["turns_seen", { seqs: [2], by: "ada", seen: false }]]);
+  });
+  test("a reviewer agent's session has no turns to read", () => {
+    const { svc } = make();
+    const t = withTurns();
+    t.reviewOf = "s0";
+    expect(() => svc.markTurnsSeen(t, member("ada"), [2], true)).toThrow();
+    expect(t.notes).toEqual([]);
+  });
+});
+
+describe("turnsSeenFrom", () => {
+  test("turns before the review began, or before the account, count as read", () => {
+    expect(turnsSeenFrom(100, { createdAt: 50 })).toBe(100);
+    expect(turnsSeenFrom(100, { createdAt: 300 })).toBe(300);
   });
 });

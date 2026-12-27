@@ -1,9 +1,9 @@
-import type { ClientMessage, ReviewComment, ReviewScope } from "@maalem/protocol";
+import { foldTurnsSeen, type ClientMessage, type ReviewComment, type ReviewScope, type SessionEvent, type UserInfo } from "@maalem/protocol";
 import { computed, ref, type Ref } from "vue";
 
 /** Review comments of the selected session. They live in the daemon (SQLite): shared by every client and kept across restarts. */
-export function createReview(d: { send: (m: ClientMessage) => void; selectedId: Ref<string | null> }) {
-  const { send, selectedId } = d;
+export function createReview(d: { send: (m: ClientMessage) => void; selectedId: Ref<string | null>; events: Record<string, SessionEvent[]>; me: Ref<UserInfo | undefined> }) {
+  const { send, selectedId, events, me } = d;
   const comments = ref<Record<string, ReviewComment[]>>({});
   const sessionComments = computed(() => comments.value[selectedId.value ?? ""] ?? []);
   const openComments = computed(() => sessionComments.value.filter((c) => c.status === "open"));
@@ -28,5 +28,12 @@ export function createReview(d: { send: (m: ClientMessage) => void; selectedId: 
   const setReviewScope = (s: { scope: ReviewScope; seq?: number }) => {
     if (selectedId.value) scopes.value[selectedId.value] = s;
   };
-  return { reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
+  /** The turns of the selected session this person read (turn-by-turn review), from its log: per person, the same on every device. */
+  const seenTurns = computed(() => (me.value ? foldTurnsSeen(events[selectedId.value ?? ""] ?? [], me.value.id) : new Set<number>()));
+  /** Turns written before this time count as read (the daemon's `me` message). */
+  const turnsSeenFrom = ref(0);
+  const markTurnsSeen = (seqs: number[], seen: boolean) => {
+    if (seqs.length) onSelected((session) => ({ t: "turns_seen", session, seqs, seen }));
+  };
+  return { seenTurns, turnsSeenFrom, markTurnsSeen, reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
 }

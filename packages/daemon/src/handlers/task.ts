@@ -5,7 +5,7 @@ import { deliverOwn, mergeBranch } from "../delivery-steps.js";
 import type { Handlers } from "./types.js";
 
 /** Tasks, coordination between sessions, and delivery (commit, push, PR, merge). */
-export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete" | "handoff_decide" | "contract_save" | "task_order" | "delivery_inspect" | "delivery_commit" | "delivery_push" | "delivery_pr" | "delivery_merge"> = {
+export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete" | "handoff_decide" | "contract_save" | "task_order" | "delivery_inspect" | "delivery_inspect_session" | "delivery_commit" | "delivery_push" | "delivery_pr" | "delivery_merge"> = {
   task_create(m, { app, me }) {
     const { store } = app;
     const workspace = m.workspaceId ? app.workspaceById(m.workspaceId) : undefined;
@@ -61,6 +61,10 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
   async delivery_inspect(m, { app, ws }) {
     if (!app.store.tasks.listTasks().some((t) => t.id === m.taskId)) throw notFound(`unknown task ${m.taskId}`);
     await app.pushDelivery(m.taskId, ws);
+  },
+  async delivery_inspect_session(m, { app, ws }) {
+    if (!app.sessions.has(m.session)) throw notFound(`unknown session ${m.session}`);
+    await app.pushSessionDelivery(m.session, ws);
   },
   async delivery_commit(m, { app, me }) {
     await deliverOwn({ me, sess: app.sessions.get(m.session), action: "commit", mount: m.mount, extra: { message: m.message.slice(0, 300) } }, () =>

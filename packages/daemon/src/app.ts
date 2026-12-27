@@ -83,6 +83,7 @@ export interface App {
   pushHandoffs(): void;
   pushContract(taskId: string): void;
   pushDelivery(taskId: string, only?: WebSocket): Promise<void>;
+  pushSessionDelivery(session: string, only?: WebSocket): Promise<void>;
   pushRepos(): void;
   pushWorkspaces(): void;
   pushTasks(): void;
@@ -221,13 +222,20 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     store,
     session: (id) => sessions.get(id),
     tasks: () => store.tasks.listTasks(),
-    changed: (taskId) => {
+    changed: (taskId, session) => {
       if (taskId) void pushDelivery(taskId);
+      void pushSessionDelivery(session);
     },
   });
   const pushDelivery = async (taskId: string, only?: WebSocket) => {
     const items = await delivery.items(taskId).catch(() => []);
     const msg: ServerMessage = { t: "delivery", taskId, items };
+    if (only) send(only, msg);
+    else broadcast(msg);
+  };
+
+  const pushSessionDelivery = async (session: string, only?: WebSocket) => {
+    const msg: ServerMessage = { t: "session_delivery", session, items: await delivery.sessionItems(session).catch(() => []) };
     if (only) send(only, msg);
     else broadcast(msg);
   };
@@ -439,7 +447,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
-    pushComments, pushHandoffs, pushContract, pushDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
+    pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
   };
 

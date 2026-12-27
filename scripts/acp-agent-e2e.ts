@@ -85,6 +85,10 @@ try {
   const changes = (p.events[sid] ?? []).filter((e) => e.kind === "turn_changes").map((e) => e.data as { parts: { files: { path: string; adds: number }[] }[] });
   check(changes.length === 1 && changes[0]!.parts[0]!.files.map((f) => `${f.path}+${f.adds}`).join() === "notes/a.txt+1", "the turn that wrote says what it changed, the one that only answered says nothing", JSON.stringify(changes));
 
+  p.send({ t: "delivery_inspect_session", session: sid });
+  await p.until("session delivery", () => !!p.sessionDelivery[sid]);
+  check(p.sessionDelivery[sid]!.length === 1 && p.sessionDelivery[sid]![0]!.dirty, "a session in no task says what it has to deliver");
+
   p.autoAnswer = "deny";
   p.send({ t: "prompt", session: sid, text: "write notes/b.txt should not exist" });
   await p.until("refused turn", () => p.turnEnds(sid) === 3);

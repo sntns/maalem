@@ -11,19 +11,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-const props = defineProps<{ taskId: string; taskTitle: string }>();
+/** A task's sessions in landing order, or (`session`) one session on its own review page. `taskTitle` seeds the messages. */
+const props = defineProps<{ taskId?: string; session?: string; taskTitle: string }>();
 const { t } = useI18n();
 const store = useMaalem();
-const items = computed(() => store.delivery[props.taskId] ?? []);
+const items = computed(() => (props.session ? store.sessionDelivery[props.session] : store.delivery[props.taskId!]) ?? []);
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
 const key = (i: DeliveryItem) => `${i.session}/${i.mount}`;
 const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string; override: string }>>({});
 const f = (i: DeliveryItem) =>
   (form[key(i)] ??= { message: "", title: props.taskTitle, body: "", ignoreOrder: false, open: "", override: "" });
 
-const refresh = () => store.inspectDelivery(props.taskId);
+const refresh = () => (props.session ? store.inspectSessionDelivery(props.session) : store.inspectDelivery(props.taskId!));
 onMounted(refresh);
-watch(() => props.taskId, refresh);
+watch(() => [props.taskId, props.session], refresh);
 // the diff of a running session moves under our feet: re-read when a session changes state
 watch(() => store.sessions.map((s) => `${s.id}:${s.state}`).join(), () => refresh());
 
@@ -33,7 +34,7 @@ function move(sid: string, by: number) {
   const j = i + by;
   if (j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-  store.setTaskOrder(props.taskId, ids);
+  store.setTaskOrder(props.taskId!, ids);
 }
 const title = (sid: string) => store.sessionLabel(sid);
 const STATE = { open: "delivery.stateOpen", pushed: "delivery.statePushed", pr: "delivery.statePr", merged: "delivery.stateMerged" } as const;
@@ -72,14 +73,14 @@ const toggle = (i: DeliveryItem, what: string) => {
 <template>
   <section class="flex flex-col gap-3">
     <div class="flex items-center gap-2">
-      <h3 class="text-sm font-medium">{{ t("delivery.title") }}</h3>
+      <h3 v-if="!session" class="text-sm font-medium">{{ t("delivery.title") }}</h3>
       <Button size="icon" variant="ghost" class="ml-auto size-7" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
-    <p class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
+    <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
     <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
 
     <div v-for="sid in sessionIds" :key="sid" class="rounded-lg border">
-      <div class="flex items-center gap-2 border-b px-3 py-2 text-sm">
+      <div v-if="!session" class="flex items-center gap-2 border-b px-3 py-2 text-sm">
         <span class="font-mono text-xs text-muted-foreground">#{{ (items.find((i) => i.session === sid)?.rank ?? 0) + 1 }}</span>
         <span class="min-w-0 truncate font-medium">{{ title(sid) }}</span>
         <div class="ml-auto flex">

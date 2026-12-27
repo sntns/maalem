@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { DEFAULT_AGENT } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
-import { Bot, ChevronDown, FileDiff, MessageSquarePlus, Send } from "@lucide/vue";
+import { Bot, ChevronDown, FileDiff, GitMerge, MessageSquarePlus, Send } from "@lucide/vue";
 import { computed, nextTick, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
+import DeliveryPanel from "./DeliveryPanel.vue";
 import ReviewScopeBar from "./ReviewScopeBar.vue";
 import ReviewTree from "./ReviewTree.vue";
 import SideColumn from "./SideColumn.vue";
@@ -32,8 +33,10 @@ type Narrow = Awaited<ReturnType<typeof store.reviewDiff>> & { key: string };
 const narrow = ref<Narrow | null>(null);
 const narrowKey = computed(() => `${store.selectedId}:${scope.value}:${seq.value ?? ""}`);
 let asked = 0;
+// what was delivered changes what "not on the default branch yet" holds, with the worktree's diff unchanged
+const landed = computed(() => (store.selectedId ? (store.sessionDelivery[store.selectedId] ?? []).map((i) => i.state).join() : ""));
 watch(
-  [narrowKey, whole],
+  [narrowKey, whole, landed],
   async () => {
     const id = store.selectedId;
     if (!id || (scope.value === "turn" && !seq.value)) return void (narrow.value = null);
@@ -87,6 +90,13 @@ function anchorOf(path: string, l: DiffLine): Anchor | null {
 }
 const sameAnchor = (a: Anchor | null, b: Anchor | null) => !!a && !!b && a.path === b.path && a.side === b.side && a.line === b.line;
 
+const pick = (path: string, l: DiffLine) => {
+  const a = anchorOf(path, l);
+  if (a) startDraft(a);
+};
+// delivering reads the repositories: only once asked for
+const delivering = ref(false);
+watch(() => store.selectedId, () => (delivering.value = false));
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
 const anchored = computed(() => anchorComments(files.value, visible.value));
@@ -174,6 +184,10 @@ watch(
   <template v-if="files.length && !isMobile" #side><ReviewTree :files="files" @goto="goto" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
     <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
+    <div v-if="store.selected && !store.selected.reviewOf" class="px-4 pt-3">
+      <Button size="sm" variant="outline" class="h-8" :aria-expanded="delivering" @click="delivering = !delivering"><GitMerge class="size-4" /> {{ t("delivery.title") }}</Button>
+      <DeliveryPanel v-if="delivering" class="mt-2" :session="store.selected.id" :task-title="store.selected.title" />
+    </div>
     <ReviewScopeBar :scope="scope" :seq="seq" :turns="turns" :commits="commits" />
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <p v-else-if="answer?.error && scope !== 'all'" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
@@ -217,7 +231,7 @@ watch(
           <ReviewComment v-for="c in orphans" :key="c.id" :comment="c" orphan />
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" default-open class="border-t">
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" :default-open="!isMobile || files.length === 1" class="border-t">
         <CollapsibleTrigger class="group/file sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
           <span class="min-w-0 truncate">{{ f.path }}</span>
@@ -226,7 +240,7 @@ watch(
         </CollapsibleTrigger>
         <CollapsibleContent>
           <WhenNear :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
-          <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" @need="need(f.path)">
+          <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" :pickable="isMobile && !draft" @need="need(f.path)" @pick="pick(f.path, $event)">
             <template #gutter="{ line }">
               <button v-if="anchorOf(f.path, line)" type="button" class="absolute left-0.5 top-0.5 hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover:flex" :title="t('diffView.commentLine')" @click="startDraft(anchorOf(f.path, line)!)"><MessageSquarePlus class="size-3" /></button>
             </template>

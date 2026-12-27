@@ -117,6 +117,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
    */
   z.object({ t: z.literal("task_order"), taskId: z.string(), order: z.array(z.string()).max(200) }),
   z.object({ t: z.literal("delivery_inspect"), taskId: z.string() }),
+  /** The same facts for one session, in a task or not. Answered with `session_delivery`. */
+  z.object({ t: z.literal("delivery_inspect_session"), session: sessionId }),
   z.object({ t: z.literal("delivery_commit"), session: sessionId, mount: z.string(), message: z.string().trim().min(1).max(5000) }),
   z.object({ t: z.literal("delivery_push"), session: sessionId, mount: z.string(), remote: z.string().max(100).optional() }),
   z.object({

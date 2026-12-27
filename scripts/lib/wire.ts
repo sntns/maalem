@@ -38,6 +38,7 @@ export class Wire {
   contents: Record<string, string> = {};
   contracts: Record<string, ContractVersion[]> = {};
   delivery: Record<string, DeliveryItem[] | undefined> = {};
+  sessionDelivery: Record<string, DeliveryItem[] | undefined> = {};
   dirs?: Msg<"dir_list">;
   repoFiles?: Msg<"repo_files">;
   repoFile?: Msg<"repo_file">;
@@ -90,6 +91,7 @@ export class Wire {
       case "file": this.contents[`${m.session}\0${m.path}`] = m.content; break;
       case "contract": this.contracts[m.taskId] = m.versions; break;
       case "delivery": this.delivery[m.taskId] = m.items; break;
+      case "session_delivery": this.sessionDelivery[m.session] = m.items; break;
       case "user_token": this.tokens.push(m); this.issued = m.token; break;
       case "dir_list": this.dirs = m; break;
       case "repo_files": this.repoFiles = m; break;

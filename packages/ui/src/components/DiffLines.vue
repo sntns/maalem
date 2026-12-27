@@ -12,8 +12,9 @@ import HighlightedLine from "./HighlightedLine.vue";
  * changed a little stronger. What did not change is folded and opens on a click. `content` is the file as it is now: given from the
  * start it opens at once, else `need` asks for it. Slots: `gutter` (beside the number) and `after` (under a changed line).
  */
-const props = defineProps<{ file: DiffFile; content?: string; tokens?: (ThemedToken[] | null)[]; all?: boolean }>();
-const emit = defineEmits<{ need: [] }>();
+const props = defineProps<{ file: DiffFile; content?: string; tokens?: (ThemedToken[] | null)[]; all?: boolean; pickable?: boolean }>();
+/** `pick`: a tap on a changed or unchanged line of the diff (where there is no hover to show a button). */
+const emit = defineEmits<{ need: []; pick: [line: DiffLine] }>();
 const { t } = useI18n();
 const unfolded = ref<Unfolded>({});
 watch(() => props.file.path, () => (unfolded.value = {}));
@@ -51,7 +52,7 @@ const markStyle = (at?: number) => { const m = at === undefined ? undefined : ma
           <span class="h-px flex-1 bg-border/60" />
         </button>
         <template v-else>
-          <div :class="cn('group flex border-l-2 border-transparent', EDGE[r.line.type])">
+          <div :class="cn('group flex border-l-2 border-transparent', EDGE[r.line.type])" @click="pickable && r.at !== undefined && emit('pick', r.line)">
             <span class="relative -ml-0.5 w-14 shrink-0 select-none px-3 text-right text-muted-foreground/60"><slot v-if="r.at !== undefined" name="gutter" :line="r.line" />{{ r.line.newNo ?? "" }}<span v-if="SIGN[r.line.type]" class="absolute right-0.5 text-muted-foreground/70">{{ SIGN[r.line.type] }}</span></span>
             <span :class="cn('relative whitespace-pre pl-2.5 pr-6', r.line.type === 'del' && 'opacity-60', r.line.type === 'meta' && 'text-muted-foreground')"><span class="relative"><span v-if="markStyle(r.at)" :class="cn('absolute inset-y-0 rounded-sm', MARK[r.line.type])" :style="markStyle(r.at)" /><HighlightedLine class="relative" :tokens="tokensOf(r.line, r.at)" :text="r.line.text || ' '" /></span></span>
           </div>

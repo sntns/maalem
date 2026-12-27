@@ -125,7 +125,7 @@ export interface DeliveryHost {
   store: Store;
   session(id: string): Session | undefined;
   tasks(): { id: string }[];
-  changed(taskId: string | undefined): void;
+  changed(taskId: string | undefined, session: string): void;
 }
 
 const lanes = new Map<string, Promise<unknown>>();
@@ -176,6 +176,15 @@ export class DeliveryService {
     return flat;
   }
 
+  /** One session's repositories: where each stands, with the order of its task when it has one. */
+  async sessionItems(session: string): Promise<DeliveryItem[]> {
+    const s = this.host.session(session);
+    if (!s || s.state === "closed") return [];
+    const busy = s.state === "working" || s.state === "waiting-approval";
+    const items = await Promise.all(s.mounts.map((m) => this.item(s, m.name).then((i) => ({ ...i, busy }), () => undefined)));
+    return items.filter((i): i is DeliveryItem => !!i);
+  }
+
   private target(session: string, mountName: string): { s: Session; m: Session["mounts"][number] } {
     const s = this.host.session(session);
     const m = s?.mounts.find((x) => x.name === mountName);
@@ -197,7 +206,7 @@ export class DeliveryService {
   }
 
   private done(s: Session) {
-    this.host.changed(s.taskId);
+    this.host.changed(s.taskId, s.id);
   }
 
   async commit(session: string, mount: string, message: string, author?: Author): Promise<string> {

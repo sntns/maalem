@@ -1,11 +1,10 @@
 // Preview panel against a real daemon (no LLM call): local servers of a session, docker (read-only here), OpenAPI, HTTP client fence.
 // usage: bun scripts/preview-e2e.ts
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Wire } from "./lib/wire.js";
-import WebSocket from "ws";
 
 const PORT = 4400;
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-preview-"));
@@ -39,10 +38,6 @@ function startDaemon(extra: Record<string, string> = {}): Promise<ChildProcess> 
     });
   });
 }
-const stop = (c: ChildProcess) => new Promise<void>((r) => (c.once("exit", () => r()), c.kill("SIGINT")));
-const base = `http://127.0.0.1:${PORT}`;
-const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(base + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 class Client extends Wire {
   constructor(auth: { token?: string; cookie?: string; origin?: string }) {

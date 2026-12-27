@@ -50,9 +50,6 @@ const waitFor = async (what: string, pred: () => boolean, ms = 120_000) => {
   }
   throw new Error(`timeout waiting for: ${what}`);
 };
-const text = (sid: string, after: number) => (events[sid] ?? []).filter((e) => e.seq > after && e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk").map((e) => e.data.content?.text ?? "").join("");
-const last = (sid: string) => events[sid]?.at(-1)?.seq ?? 0;
-const turnEnds = (sid: string) => (events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
 
 try {
   await new Promise((r) => ws.once("open", r));

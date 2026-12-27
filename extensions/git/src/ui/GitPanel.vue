@@ -56,7 +56,6 @@ const graphWidth = computed(() => graph.value.lanes * LANE + 6);
 const x = (lane: number) => 7 + lane * LANE;
 const color = (lane: number) => COLORS[lane % COLORS.length]!;
 const current = computed(() => commits.value.find((c) => c.hash === selected.value));
-const branchHeads = computed(() => commits.value.flatMap((c) => c.refs.filter((r) => r.kind === "branch" || r.kind === "remote").map((r) => ({ ...r, hash: c.hash }))));
 
 const short = (h: string) => h.slice(0, 7);
 function ago(sec: number): string {

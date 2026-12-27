@@ -4,7 +4,6 @@ import { formatTag } from "@/i18n";
 import { budgetState, foldUsage, groupUsage, weekStart, type UsageGroup, type UsageSource } from "@maalem/protocol";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button } from "@/components/ui/button";
 import { fmtTokens } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";

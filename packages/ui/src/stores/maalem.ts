@@ -1,5 +1,5 @@
-import { UNTITLED, isAdminRole, checksGate, foldChecks, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, resolveSetting, type SettingDef, type SettingScope, type SettingValue, type SettingValues, type ReviewCommit, type ReviewScope } from "@maalem/protocol";
-import type { PreviewState, ExternalConversation, ExternalSession, KeptSession, FolderChanges, LinkEnd, LinkKind, SessionLink, AgentCheckStep, SearchHit, AgentSummary, ApprovalRule, CheckDef, Recipe, ExtensionSummary, ApiResult, ApiSpec, ClientMessage, ContractVersion, DeliveryItem, UserInfo, HandoffInfo, RepoInfo, ReviewComment, ServerMessage, SessionEvent, QuotaPoolInfo, SessionSummary, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
+import { UNTITLED, isAdminRole, foldPromptQueue, isServerMessage, PROTOCOL_VERSION, type ReviewCommit, type ReviewScope } from "@maalem/protocol";
+import type { PreviewState, ExternalConversation, ExternalSession, KeptSession, FolderChanges, AgentCheckStep, SearchHit, AgentSummary, ExtensionSummary, ClientMessage, UserInfo, ServerMessage, QuotaPoolInfo, SessionSummary } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
 import { beforeLeaving } from "@/lib/backstack";
 import { createDaemonWatch } from "@/lib/daemonwatch";
@@ -18,7 +18,7 @@ import { createReview } from "./slices/review";
 import { createTasks } from "./slices/tasks";
 import { createWorkspaces } from "./slices/workspaces";
 import { createSettings } from "./slices/settings";
-import type { RelayDaemonInfo, RelayLinkStatus, RelayUserInfo } from "@maalem/protocol";
+import type { RelayUserInfo } from "@maalem/protocol";
 import { createSessionLog } from "@/lib/sessionlog";
 import { createSeen } from "@/lib/seen";
 import { newestFirst } from "@/lib/sessionmeta";

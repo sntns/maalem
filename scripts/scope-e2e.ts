@@ -1,6 +1,6 @@
 // A page only receives the sessions/tasks of the workspace it opened. No agent needed (tasks and workspaces only).
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";

@@ -26,7 +26,7 @@ export default defineExtension({
   name: "Git",
   version: "0.1.0",
   description: "Commit graph of the workspace repositories (including session branches and remote branches), with messages, diffs and blame.",
-  activate(ctx) {
+  activate() {
     return {
       settings: [{ key: "git.pollSeconds", label: "Rafraîchissement du graphe Git", description: "Intervalle, en secondes, entre deux relectures de l'historique quand l'onglet Git est visible.", category: "Git", scopes: ["application", "user"], type: "number", default: 4, min: 2, max: 120 }],
       handlers: {

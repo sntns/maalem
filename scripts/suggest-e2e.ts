@@ -34,11 +34,11 @@ await new Promise<void>((resolve, reject) => {
 const wire = new Wire({ port: PORT, token: readFileSync(path.join(dataDir, "owner.token"), "utf8").trim() });
 const ws = wire.ws;
 const events = wire.events;
-let sessions = wire.sessions, workspaces = wire.workspaces, links = wire.links, handoffs = wire.handoffs;
+let sessions = wire.sessions, workspaces = wire.workspaces;
 let external = wire.history?.sessions ?? [];
 const errors: string[] = [];
 wire.onMessage = (m) => {
-  sessions = wire.sessions; workspaces = wire.workspaces; links = wire.links; handoffs = wire.handoffs; external = wire.history?.sessions ?? [];
+  sessions = wire.sessions; workspaces = wire.workspaces; external = wire.history?.sessions ?? [];
   if (m.t === "error") (errors.push(m.message), log("daemon error:", m.message));
 };
 const send = (o: unknown) => ws.send(JSON.stringify(o));
@@ -50,9 +50,6 @@ const waitFor = async (what: string, pred: () => boolean, ms = 120_000) => {
   }
   throw new Error(`timeout waiting for: ${what}`);
 };
-const text = (sid: string, after: number) => (events[sid] ?? []).filter((e) => e.seq > after && e.kind === "update" && e.data.sessionUpdate === "agent_message_chunk").map((e) => e.data.content?.text ?? "").join("");
-const last = (sid: string) => events[sid]?.at(-1)?.seq ?? 0;
-const turnEnds = (sid: string) => (events[sid] ?? []).filter((e) => e.kind === "turn_end").length;
 
 try {
   await new Promise((r) => ws.once("open", r));

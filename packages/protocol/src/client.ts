@@ -3,7 +3,6 @@ import { z } from "zod";
 import { agentId, externalId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
 import { LINK_KINDS } from "./history.js";
 import { TOOL_KINDS } from "./rules.js";
-import { SESSION_STATES } from "./types.js";
 
 const sessionId = z.string().min(1);
 const webId = z.string().regex(/^[\w-]{1,80}$/);

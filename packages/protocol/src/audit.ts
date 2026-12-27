@@ -30,7 +30,6 @@ interface Ev {
   data: unknown;
 }
 type Who = (userId: string) => string;
-type D = Record<string, unknown>;
 
 /** The entry in its typed form, or undefined for a kind this version does not know (or a payload that is not an object). A missing payload reads as empty. */
 function asTyped(e: Ev): TypedEvent | undefined {

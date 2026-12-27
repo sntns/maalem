@@ -33,7 +33,7 @@ export default defineExtension({
   name: "Android emulator",
   version: "0.1.0",
   description: "Preview → Android: run and drive an emulator or device from the browser.",
-  activate(ctx) {
+  activate() {
     return {
       // a device or emulator already there, or a project one would build for Android
       previews: { android: async (dirs) => (await isAndroidProject(dirs)) || (await androidStatus()).devices.length > 0 },

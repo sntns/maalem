@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { reactive, ref } from "vue";
 import type { ClientMessage, ReviewComment, SessionEvent, UserInfo } from "@maalem/protocol";
+import type { Turn } from "@/lib/turns";
 import { createReview } from "./review";
 
 const c = (id: string, status: ReviewComment["status"]) => ({ id, status }) as unknown as ReviewComment;
@@ -62,5 +63,48 @@ describe("turns read", () => {
       { t: "turns_seen", session: "s1", seqs: [2, 4], seen: true },
       { t: "turns_seen", session: "s1", seqs: [4], seen: false },
     ]);
+  });
+});
+
+describe("where the review opens", () => {
+  const turn = (seq: number, ts = seq) => ({ seq, ts, n: seq, outside: false, files: [], adds: 0, dels: 0, more: 0, reviewable: true }) as Turn;
+  test("without a choice for the session: its first turn not read yet, then its last one, then what main lacks", () => {
+    const turns = ref<Turn[]>([turn(2), turn(4)]);
+    const events = reactive<Record<string, SessionEvent[]>>({ a: [] });
+    const r = createReview({ send: () => {}, selectedId: ref("a"), events, me: ref({ id: "ada" } as UserInfo), turns: () => turns.value });
+    expect(r.reviewScope.value).toEqual({ scope: "turn", seq: 2 });
+    events.a = [{ seq: 5, ts: 5, kind: "turns_seen", data: { seqs: [2], by: "ada" } }];
+    expect(r.reviewScope.value).toEqual({ scope: "turn", seq: 4 });
+    r.turnsSeenFrom.value = 10; // both before the review began: read
+    expect(r.reviewScope.value).toEqual({ scope: "turn", seq: 4 });
+    turns.value = [];
+    expect(r.reviewScope.value).toEqual({ scope: "pending" });
+  });
+  test("a choice made for the session stays", () => {
+    const r = createReview({ send: () => {}, selectedId: ref("a"), events: reactive({}), me: ref(undefined), turns: () => [turn(2)] });
+    r.setReviewScope({ scope: "all" });
+    expect(r.reviewScope.value).toEqual({ scope: "all" });
+  });
+  test("the turns to read, counted for this person", () => {
+    const events = reactive<Record<string, SessionEvent[]>>({ a: [{ seq: 5, ts: 5, kind: "turns_seen", data: { seqs: [2], by: "ada" } }] });
+    const r = createReview({ send: () => {}, selectedId: ref("a"), events, me: ref({ id: "ada" } as UserInfo), turns: () => [turn(2), turn(4), { ...turn(6), reviewable: false }] });
+    expect(r.unseenTurns.value.map((t) => t.seq)).toEqual([4]);
+  });
+});
+
+describe("what the Review shows stays put while it is read", () => {
+  test("pinning keeps the turn it opened on when that turn gets read", () => {
+    const turn = (seq: number) => ({ seq, ts: seq, n: seq, outside: false, files: [], adds: 0, dels: 0, more: 0, reviewable: true }) as Turn;
+    const events = reactive<Record<string, SessionEvent[]>>({ a: [] });
+    const r = createReview({ send: () => {}, selectedId: ref("a"), events, me: ref({ id: "ada" } as UserInfo), turns: () => [turn(2), turn(4)] });
+    r.pinReviewScope();
+    events.a = [{ seq: 5, ts: 5, kind: "turns_seen", data: { seqs: [2], by: "ada" } }];
+    expect(r.reviewScope.value).toEqual({ scope: "turn", seq: 2 });
+  });
+  test("pinning leaves a choice already made alone", () => {
+    const r = createReview({ send: () => {}, selectedId: ref("a"), events: reactive({}), me: ref(undefined), turns: () => [] });
+    r.setReviewScope({ scope: "all" });
+    r.pinReviewScope();
+    expect(r.reviewScope.value).toEqual({ scope: "all" });
   });
 });

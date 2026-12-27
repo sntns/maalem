@@ -94,6 +94,8 @@ export const useEditor = defineStore("editor", () => {
     setMaximized: (on: boolean) => L.setMaximized(state.value, on),
     toggleReview: () => {
       front();
+      // opening it: on the first turn not read yet (see openTurn)
+      if (!(state.value.open && state.value.active === L.REVIEW)) maalem.setReviewScope({ ...maalem.defaultReviewTarget });
       L.toggleReview(state.value);
     },
   };

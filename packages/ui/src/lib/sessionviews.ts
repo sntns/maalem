@@ -30,9 +30,22 @@ export function isShown(v: SessionView): boolean {
   return shownPanel() === v.panel && (v.panel !== "preview" || previewSub.value === v.sub);
 }
 
+/**
+ * Opens the Review on a turn of the selected session: `seq`, or where the review opens by itself (its first turn not
+ * read yet, `defaultReviewTarget`). The choice is kept for the session until the next time.
+ */
+export function openTurn(seq?: number) {
+  const store = useMaalem();
+  if (!store.selectedId) return;
+  store.setReviewScope(seq !== undefined ? { scope: "turn", seq } : { ...store.defaultReviewTarget });
+  useEditor().openPanel("review"); // also brings the session page to the front
+  mobileDetail.value = true;
+}
+
 export function openView(v: SessionView) {
   const store = useMaalem();
   if (!store.selectedId) return;
+  if (v.panel === "review") return isShown(v) ? useEditor().openPanel("review") : openTurn(); // already shown: what it shows stays
   if (v.sub) previewSub.value = v.sub;
   useEditor().openPanel(v.panel); // also brings the session page to the front
   mobileDetail.value = true;

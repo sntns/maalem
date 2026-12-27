@@ -6,6 +6,7 @@ import { ATTENTION_LABEL, TONE_CLASS, fold, paletteSections, sessionTone, type S
 import FileIcon from "@/components/FileIcon.vue";
 import { askNewSession } from "@/lib/newsession";
 import { paletteKey, previousSession, rankFiles } from "@/lib/palette";
+import { openTurn } from "@/lib/sessionviews";
 import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -52,7 +53,7 @@ const rows = computed<Row[]>(() => {
     { key: "a:new", section: "actions", label: t("sessionPicker.newSession"), icon: Plus, shortcut: inDesktopApp ? `${modKey}N` : undefined, run: askNewSession },
     ...(id
       ? [
-          { key: "a:review", section: "actions", label: t("palette.openReview"), icon: GitCompareArrows, run: () => (toSession(), editor.openPanel("review")) },
+          { key: "a:review", section: "actions", label: t("palette.openReview"), icon: GitCompareArrows, run: () => (toSession(), openTurn()) },
           { key: "a:files", section: "actions", label: t("palette.searchFile"), icon: Search, shortcut: `${modKey}P`, keep: true, run: () => show("files") },
         ]
       : []),

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, FileDiff } from "@lucide/vue";
+import { Check, ChevronRight, FileDiff } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { openView, sessionViews } from "@/lib/sessionviews";
+import { openTurn } from "@/lib/sessionviews";
 import type { TranscriptItem } from "@/lib/transcript";
 import { turnFiles } from "@/lib/turns";
+import { TONE_CLASS } from "@/lib/attention";
 import { useMaalem } from "@/stores/maalem";
 
 /** What a turn changed, whatever wrote the files; its diff opens in the Review view. */
@@ -22,24 +23,26 @@ const counted = computed(() => f.value.counted);
 const adds = computed(() => f.value.adds);
 const dels = computed(() => f.value.dels);
 
-function view() {
-  store.setReviewScope({ scope: "turn", seq: props.item.seq });
-  const review = sessionViews.value.find((v) => v.key === "review");
-  if (review) openView(review);
-}
+// the turn's number and whether this person read it (lib/turns.ts, read state from the log)
+const turn = computed(() => store.turns.find((x) => x.seq === props.item.seq));
+const unread = computed(() => store.unseenTurns.some((x) => x.seq === props.item.seq));
+const view = () => openTurn(props.item.seq);
 </script>
 
 <template>
-  <div class="rounded-lg border bg-card/40 text-xs">
+  <div class="rounded-lg border text-xs" :class="turn?.reviewable && unread ? 'border-sky-400/40 bg-sky-400/5' : item.outside ? 'bg-card/20 text-muted-foreground' : 'bg-card/40'">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5">
       <button type="button" class="flex min-w-0 items-center gap-1.5 text-left hover:text-foreground" :aria-expanded="open" :title="t('turnChanges.show')" @click="open = !open">
         <ChevronRight class="size-3.5 shrink-0 text-muted-foreground transition-transform" :class="open && 'rotate-90'" />
         <FileDiff class="size-3.5 shrink-0 text-muted-foreground" />
+        <span v-if="turn?.n" class="font-medium">{{ t("turnChanges.turnNo", { n: turn.n }) }} ·</span>
         <span>{{ t("turnChanges.files", { count: counted.length + more }) }}</span>
         <span class="font-mono text-emerald-400">+{{ adds }}</span>
         <span class="font-mono text-red-400">−{{ dels }}</span>
       </button>
       <span v-if="item.outside" class="text-muted-foreground">· {{ t("turnChanges.outside") }}</span>
+      <span v-if="turn?.reviewable && unread" class="flex items-center gap-1" :class="TONE_CLASS.working.text"><span class="size-1.5 rounded-full" :class="TONE_CLASS.working.dot" />{{ t("turnChanges.unread") }}</span>
+      <span v-else-if="turn?.reviewable" class="flex items-center gap-1 text-muted-foreground"><Check class="size-3" />{{ t("turnChanges.read") }}</span>
       <span v-if="incoming && own.length" class="text-muted-foreground">· {{ t("turnChanges.incoming", { count: incoming }) }}</span>
       <button type="button" class="ml-auto rounded border px-1.5 py-0.5 hover:bg-accent" @click="view">{{ t("turnChanges.view") }}</button>
     </div>

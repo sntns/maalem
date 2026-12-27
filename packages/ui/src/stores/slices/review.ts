@@ -1,9 +1,11 @@
 import { foldTurnsSeen, type ClientMessage, type ReviewComment, type ReviewScope, type SessionEvent, type UserInfo } from "@maalem/protocol";
 import { computed, ref, type Ref } from "vue";
+import { defaultTarget, type Turn, unseenTurns as unseenOf } from "@/lib/turns";
 
 /** Review comments of the selected session. They live in the daemon (SQLite): shared by every client and kept across restarts. */
-export function createReview(d: { send: (m: ClientMessage) => void; selectedId: Ref<string | null>; events: Record<string, SessionEvent[]>; me: Ref<UserInfo | undefined> }) {
+export function createReview(d: { send: (m: ClientMessage) => void; selectedId: Ref<string | null>; events: Record<string, SessionEvent[]>; me: Ref<UserInfo | undefined>; turns?: () => Turn[] }) {
   const { send, selectedId, events, me } = d;
+  const turns = d.turns ?? (() => []);
   const comments = ref<Record<string, ReviewComment[]>>({});
   const sessionComments = computed(() => comments.value[selectedId.value ?? ""] ?? []);
   const openComments = computed(() => sessionComments.value.filter((c) => c.status === "open"));
@@ -22,11 +24,13 @@ export function createReview(d: { send: (m: ClientMessage) => void; selectedId: 
   const setComments = (session: string, list: ReviewComment[]) => {
     comments.value[session] = list;
   };
-  /** What the Review view shows, per session; `seq` is the turn's log entry (none: the last one). */
-  const scopes = ref<Record<string, { scope: ReviewScope; seq?: number }>>({});
-  const reviewScope = computed(() => scopes.value[selectedId.value ?? ""] ?? { scope: "pending" as ReviewScope, seq: undefined });
+
   const setReviewScope = (s: { scope: ReviewScope; seq?: number }) => {
     if (selectedId.value) scopes.value[selectedId.value] = s;
+  };
+  /** The Review is on screen: what it shows becomes the session's choice, so reading a turn does not move it elsewhere. */
+  const pinReviewScope = () => {
+    if (selectedId.value && !scopes.value[selectedId.value]) scopes.value[selectedId.value] = { ...defaultReviewTarget.value };
   };
   /** The turns of the selected session this person read (turn-by-turn review), from its log: per person, the same on every device. */
   const seenTurns = computed(() => (me.value ? foldTurnsSeen(events[selectedId.value ?? ""] ?? [], me.value.id) : new Set<number>()));
@@ -35,5 +39,14 @@ export function createReview(d: { send: (m: ClientMessage) => void; selectedId: 
   const markTurnsSeen = (seqs: number[], seen: boolean) => {
     if (seqs.length) onSelected((session) => ({ t: "turns_seen", session, seqs, seen }));
   };
-  return { seenTurns, turnsSeenFrom, markTurnsSeen, reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
+  /** The selected session's turns this person has to read, in order. */
+  const unseenTurns = computed(() => unseenOf(turns(), seenTurns.value, turnsSeenFrom.value));
+  /**
+   * What the Review view shows, per session; `seq` is the turn's log entry (none: the last one). Without a choice for the
+   * session: its first turn not read yet, then its last turn, then what the default branch lacks (`defaultTarget`).
+   */
+  const scopes = ref<Record<string, { scope: ReviewScope; seq?: number }>>({});
+  const defaultReviewTarget = computed(() => defaultTarget(turns(), seenTurns.value, turnsSeenFrom.value));
+  const reviewScope = computed<{ scope: ReviewScope; seq?: number }>(() => scopes.value[selectedId.value ?? ""] ?? defaultReviewTarget.value);
+  return { seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
 }

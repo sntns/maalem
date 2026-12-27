@@ -2,7 +2,7 @@
 import { DEFAULT_AGENT } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
 import { Bot, Check, ChevronDown, FileDiff, MessageSquarePlus, RotateCcw, Send, X } from "@lucide/vue";
-import { computed, nextTick, reactive, ref, shallowReactive, watch } from "vue";
+import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import ReviewScopeBar from "./ReviewScopeBar.vue";
@@ -17,6 +17,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { type DiffFile, type DiffLine, diffTotals, parseDiff, STATUS_LETTER, statusColour } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
+import { createDiffLoader } from "@/lib/diffloader";
 import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import AgentIcon from "./AgentIcon.vue";
@@ -33,19 +34,25 @@ const seq = computed(() => (scope.value === "turn" ? store.reviewScope.seq ?? tu
 type Narrow = Awaited<ReturnType<typeof store.reviewDiff>> & { key: string };
 const narrow = ref<Narrow | null>(null);
 const narrowKey = computed(() => `${store.selectedId}:${scope.value}:${seq.value ?? ""}`);
-let asked = 0;
-watch(
-  [narrowKey, whole],
-  async () => {
-    const id = store.selectedId;
-    if (!id || (scope.value === "turn" && !seq.value)) return void (narrow.value = null);
-    const key = narrowKey.value;
-    const mine = ++asked;
-    const got = await store.reviewDiff(id, scope.value, seq.value);
-    if (mine === asked) narrow.value = { ...got, key };
+// what is asked and when (lib/diffloader.ts): a turn once, nothing while closed, a late answer never shown for another key
+const loader = createDiffLoader<Awaited<ReturnType<typeof store.reviewDiff>>>({
+  fetch: (key) => {
+    const [id, sc, sq] = key.split(":");
+    return store.reviewDiff(id!, sc as typeof scope.value, sq ? Number(sq) : undefined);
   },
-  { immediate: true },
-);
+  immutable: (key) => key.split(":")[1] === "turn",
+  show: (key, a) => void (narrow.value = a ? { ...a, key } : null),
+});
+const wantedKey = computed(() => (!store.selectedId || (scope.value === "turn" && !seq.value) ? null : narrowKey.value));
+watch(wantedKey, (k) => loader.want(k), { immediate: true });
+watch(whole, () => loader.moved());
+onDeactivated(() => loader.deactivate());
+// what it opened on stays while it is read (also for a pane restored open, or another session shown in it)
+onActivated(() => {
+  store.pinReviewScope();
+  loader.activate();
+});
+watch(() => store.selectedId, () => store.pinReviewScope());
 const answer = computed(() => (narrow.value?.key === narrowKey.value ? narrow.value : null));
 const commits = computed(() => answer.value?.commits ?? []);
 const state = computed(() => (scope.value === "all" ? whole.value : scope.value === "turn" && !seq.value ? [] : answer.value?.parts));

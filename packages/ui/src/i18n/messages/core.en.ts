@@ -28,9 +28,6 @@ export const coreEn: typeof coreFr = {
     preview: "Preview",
     files: "Files",
     branch: "Branch: {branch}",
-    history: "History",
-    resume: "Resume",
-    showRace: "Show the race",
   },
   composer: {
     busy: "The agent is working… what you send is queued",

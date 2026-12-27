@@ -27,9 +27,6 @@ export const coreFr = {
     preview: "Aperçu",
     files: "Fichiers",
     branch: "Branche : {branch}",
-    history: "Historique",
-    resume: "Reprendre",
-    showRace: "Voir la course",
   },
   composer: {
     busy: "L’agent travaille… votre message sera mis en file d'attente",

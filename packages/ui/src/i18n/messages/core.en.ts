@@ -44,7 +44,7 @@ export const coreEn: typeof coreFr = {
     moveFirst: "Move to the front",
     removeFromQueue: "Remove from the queue",
     interrupt: "Interrupt the agent",
-    send: "Send",
+    send: "Send (Ctrl/⌘ + Enter)",
   },
   settings: {
     language: "Language",

@@ -54,7 +54,7 @@ watch(text, () => nextTick(fit));
 onMounted(fit);
 onActivated(fit);
 
-// Enter is a new line: only the send button sends
+// Enter alone is a new line: the send button and Ctrl/⌘ + Enter send
 function submit() {
   const t = text.value.trim();
   if (!t || !store.selected) return; // while the agent works, the daemon queues it
@@ -89,6 +89,8 @@ function submit() {
         :placeholder="placeholder"
         :disabled="!store.selected"
         enterkeyhint="enter"
+        @keydown.ctrl.enter.prevent="submit"
+        @keydown.meta.enter.prevent="submit"
         @keydown.tab.exact="acceptSuggestion"
         @keydown.tab.shift.prevent="modes?.cycleMode()"
       />

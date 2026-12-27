@@ -239,12 +239,15 @@ export class DeliveryService {
     return url;
   }
 
-  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w()): Promise<void> {
+  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w(), verify: () => void = () => {}): Promise<void> {
     const { s, m } = this.target(session, mount);
     await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
       if (it.state === "merged") throw new Error("already merged");
       if (it.blockedBy.length && !ignoreOrder) throw new Error(`an earlier session of the task is not delivered yet (${it.blockedBy.map((b) => b.mount).join(", ")}): follow the order, or ignore it explicitly`);
+      // again, now that the repository is ours: a turn may have started, or a check turned red, while this waited
+      this.target(session, mount);
+      verify();
       const res = await mergeLocal(m, message, author);
       atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target }));
     });

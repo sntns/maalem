@@ -76,8 +76,8 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     );
   },
   async delivery_merge(m, { app, me }) {
-    await mergeBranch({ me, sess: app.sessions.get(m.session), mount: m.mount, message: m.message, override: m.override, checks: app.checksPolicy }, (atomic) =>
-      app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) }, atomic),
+    await mergeBranch({ me, sess: app.sessions.get(m.session), mount: m.mount, message: m.message, override: m.override, checks: app.checksPolicy }, (atomic, verify) =>
+      app.delivery.merge(m.session, m.mount, m.message, m.ignoreOrder, { name: me.name, ...(me.email ? { email: me.email } : {}) }, atomic, verify),
     );
   },
 };

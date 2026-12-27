@@ -48,12 +48,13 @@ export async function recorded(sess: DeliveryLog | undefined, action: string, mo
  */
 export async function mergeBranch(
   o: { me: UserInfo; sess: (CheckedSession & DeliveryLog) | undefined; mount: string; message: string; override?: string | undefined; checks: ChecksPolicy },
-  land: (atomic: Atomic) => Promise<unknown>,
+  /** `verify` asks the checks policy again: call it once nothing else can touch the repository, right before merging. */
+  land: (atomic: Atomic, verify: () => void) => Promise<unknown>,
 ): Promise<void> {
   if (!can.merge(o.me)) throw forbidden("only an admin can merge into the source repository");
   const { overridden } = o.checks.admitMerge(o.sess, o.mount, o.override);
   await recorded(o.sess, "merge", o.mount, o.me.id, { message: o.message.slice(0, 300) }, async (atomic) => {
-    await land(atomic);
+    await land(atomic, () => void o.checks.admitMerge(o.sess, o.mount, o.override));
     // logged once the merge really happened, so the log never claims an override that did not take effect
     if (overridden && o.override) o.sess?.noteCheckOverride(o.mount, o.override, o.me.id, overridden);
   });

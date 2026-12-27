@@ -113,6 +113,16 @@ describe("mergeBranch", () => {
     expect(l.overrides).toEqual([]);
     expect(l.notes).toEqual([{ action: "merge", mount: "app", by: "root", failed: true, message: "conflict" }]);
   });
+  test("the checks are asked again when the repository is ours: what turned red while waiting stops the merge", async () => {
+    const l = withLog([...green]);
+    let landed = false;
+    await expect(mergeBranch({ me: admin, sess: l, mount: "app", message: "m", checks: on }, async (_atomic, verify) => {
+      l.events.push(...red);
+      verify();
+      landed = true;
+    })).rejects.toThrow("checks are not green");
+    expect(landed).toBe(false);
+  });
   test("a branch with no session is merged and simply not logged", async () => {
     let ran = false;
     await mergeBranch({ me: admin, sess: undefined, mount: "app", message: "m", checks: on }, async () => void (ran = true));

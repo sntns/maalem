@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { Eye, GitCompareArrows, Maximize2, Minimize2, X } from "@lucide/vue";
+import { Eye, GitCompareArrows, X } from "@lucide/vue";
+import { computed } from "vue";
+import PaneControls from "./PaneControls.vue";
 import { allPreviewEntries, previewSub } from "@/lib/preview";
 import { previewView } from "@/lib/sessionviews";
 import { useI18n } from "vue-i18n";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
-import type { PanePanel, Tab } from "@/lib/editorlayout";
+import { REVIEW, type PanePanel, type Tab } from "@/lib/editorlayout";
 import type { Component } from "vue";
 import FileIcon from "@/components/FileIcon.vue";
 import { cn } from "@/lib/utils";
@@ -33,20 +35,23 @@ const meta = (t: Tab): { label: string; title: string; icon?: Component } => {
   const name = t.path.split("/").pop() ?? t.path;
   return { label: name, title: t.path };
 };
+const reviewShown = computed(() => editor.shownTab?.id === REVIEW);
+const stripTabs = computed(() => editor.view.tabs.filter((t) => t.id !== REVIEW));
 function tabMenu(e: MouseEvent, t: Tab) {
   openMenu(e, [
     { label: tr("editor.close"), action: () => editor.close(t.id) },
-    { label: tr("editor.closeOthers"), disabled: editor.view.tabs.length < 2, action: () => editor.closeOthers(t.id) },
+    { label: tr("editor.closeOthers"), disabled: stripTabs.value.length < 2, action: () => editor.closeOthers(t.id) },
   ]);
 }
 </script>
 
 <template>
   <section class="flex h-full min-h-0 min-w-0 flex-col border-l bg-background">
-    <div class="flex h-8 shrink-0 items-stretch border-b bg-muted/30">
+    <!-- the Review has no tab: it draws its own line (ReviewBar) with the pane's buttons; the strip lists the other tabs -->
+    <div v-if="!reviewShown" class="flex h-8 shrink-0 items-stretch border-b bg-muted/30">
       <div class="flex min-w-0 flex-1 items-stretch overflow-x-auto" role="tablist">
         <button
-          v-for="t in editor.view.tabs"
+          v-for="t in stripTabs"
           :key="t.id"
           type="button"
           role="tab"
@@ -63,11 +68,7 @@ function tabMenu(e: MouseEvent, t: Tab) {
           <span class="ml-1 grid size-4 shrink-0 place-items-center rounded opacity-0 hover:bg-accent group-hover:opacity-100" :class="t.id === editor.view.active && 'opacity-60'" :title="tr('editor.close')" @click.stop="editor.close(t.id)"><X class="size-3" /></span>
         </button>
       </div>
-      <div class="flex shrink-0 items-center gap-0.5 px-1 text-muted-foreground">
-        <button v-if="editor.view.maximized" type="button" class="rounded bg-accent p-1 text-foreground" :title="tr('editor.restorePane')" :aria-label="tr('editor.restorePane')" @click="editor.setMaximized(false)"><Minimize2 class="size-3.5" /></button>
-        <button v-else type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.maximizePane')" :aria-label="tr('editor.maximizePane')" @click="editor.setMaximized(true)"><Maximize2 class="size-3.5" /></button>
-        <button type="button" class="rounded p-1 hover:bg-accent" :title="tr('editor.closePane')" :aria-label="tr('editor.closePane')" @click="editor.closePane()"><X class="size-3.5" /></button>
-      </div>
+      <PaneControls />
     </div>
     <div class="relative min-h-0 flex-1">
       <KeepAlive :max="24">

@@ -1,7 +1,7 @@
 import type { SessionEvent, TurnFile, TurnPart } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
 import { buildTranscript, type TranscriptItem } from "./transcript";
-import { defaultTarget, openingSentence, turnFiles, turnsByFile, turnsOf, unseenTurns } from "./turns";
+import { defaultTarget, openingSentence, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
 
 const file = (path: string, o: Partial<TurnFile> = {}): TurnFile => ({ path, status: "M", adds: 1, dels: 0, ...o });
 const part = (files: TurnFile[], o: Partial<TurnPart> = {}): TurnPart => ({ mount: "app", from: "a", to: "b", files, ...o });
@@ -200,5 +200,31 @@ describe("what the reviewer found", () => {
     const old = [{ mount: "app", from: "a", to: "b", files: [{ path: "a.ts", status: "M" }] }] as unknown as TurnPart[];
     expect(turnFiles(old, false)).toMatchObject({ adds: 0, dels: 0 });
     expect(turnFiles([{ mount: "app", from: "a", to: "b" }] as unknown as TurnPart[], false).files).toEqual([]);
+  });
+});
+
+describe("turnNav", () => {
+  // turns 1 (seq 2), 2 (seq 5), 3 (seq 7), and a change outside a prompt at seq 6
+  const turns = turnsOf(M, [
+    user("a"), changes(2, [part([file("a.ts")])]),
+    user("b"), changes(5, [part([file("b.ts")])]),
+    changes(6, [part([file("me.ts")])], true),
+    user("c"), changes(7, [part([file("c.ts")])]),
+  ]);
+
+  test("where a turn stands among the numbered ones, and its neighbours", () => {
+    const nav = turnNav(turns, 5, new Set());
+    expect([nav.current?.n, nav.index, nav.total, nav.prev, nav.next]).toEqual([2, 1, 3, 2, 7]);
+    expect(turnNav(turns, 2, new Set()).prev).toBeUndefined();
+    expect(turnNav(turns, 7, new Set()).next).toBeUndefined();
+  });
+  test("a change outside a prompt sits between the turns around it, without a number", () => {
+    const nav = turnNav(turns, 6, new Set());
+    expect([nav.current?.outside, nav.index, nav.prev, nav.next]).toEqual([true, -1, 5, 7]);
+  });
+  test("the next turn to read after this one, else the first one before it, never this one", () => {
+    expect(turnNav(turns, 2, new Set([5, 7])).nextUnread).toBe(5);
+    expect(turnNav(turns, 7, new Set([2, 7])).nextUnread).toBe(2);
+    expect(turnNav(turns, 7, new Set([7])).nextUnread).toBeUndefined();
   });
 });

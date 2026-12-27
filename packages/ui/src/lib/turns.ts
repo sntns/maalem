@@ -122,3 +122,19 @@ export function turnsByFile(turns: Turn[]): { byFile: Map<string, number[]>; cap
   }
   return { byFile, capped };
 }
+
+/**
+ * Where turn `seq` stands for the review's line: its number among the turns that answered a prompt (`index`, -1 for a change
+ * outside one, which sits between its neighbours), the previous and next of those, and the next one to read (`unread`):
+ * after this one, else the first before it, never this one.
+ */
+export function turnNav(turns: Turn[], seq: number | undefined, unread: ReadonlySet<number>) {
+  const numbered = turns.filter((t) => t.n !== undefined);
+  const at = seq ?? 0;
+  const index = numbered.findIndex((t) => t.seq === seq);
+  const prev = (index >= 0 ? numbered[index - 1] : numbered.filter((t) => t.seq < at).at(-1))?.seq;
+  const next = (index >= 0 ? numbered[index + 1] : numbered.find((t) => t.seq > at))?.seq;
+  const toRead = numbered.filter((t) => unread.has(t.seq) && t.seq !== seq);
+  const nextUnread = (toRead.find((t) => t.seq > at) ?? toRead[0])?.seq;
+  return { current: turns.find((t) => t.seq === seq), index, total: numbered.length, prev, next, nextUnread };
+}

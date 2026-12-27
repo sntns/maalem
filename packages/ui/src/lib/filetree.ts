@@ -152,16 +152,3 @@ export function search(query: string, paths: string[], limit = 200): Match[] {
   }
   return out.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path)).slice(0, limit);
 }
-
-/** Split a path into runs for rendering, marking the matched characters. */
-export function highlightRuns(path: string, hits: number[]): { text: string; hit: boolean }[] {
-  const set = new Set(hits);
-  const runs: { text: string; hit: boolean }[] = [];
-  for (let i = 0; i < path.length; i++) {
-    const hit = set.has(i);
-    const last = runs.at(-1);
-    if (last && last.hit === hit) last.text += path[i];
-    else runs.push({ text: path[i]!, hit });
-  }
-  return runs;
-}

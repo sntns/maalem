@@ -5,7 +5,6 @@ export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
-    loading: "Loading the session…",
     older: {
       load: "Load older exchanges",
       loading: "Loading older exchanges…",
@@ -141,7 +140,6 @@ export const transcriptEn: typeof transcriptFr = {
     mostExpensive: "the most expensive session",
     thisWeekWorkspace: "This week (workspace)",
     title: "Usage and costs · {workspace}",
-    intro: "Computed from the session log: the tokens of each turn and the cost the agent reports. Only the sessions run in Maalem count here: what an agent spends outside is on the page to recover its sessions. An agent that does not report a cost only shows up in tokens. Weeks run from Monday 00:00 UTC to Sunday.",
     budgets: "Budgets",
     modeStop: "stops at the limit",
     modeWarn: "warning only",

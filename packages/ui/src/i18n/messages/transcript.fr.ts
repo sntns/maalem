@@ -3,7 +3,6 @@ export const transcriptFr = {
   transcriptView: {
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
-    loading: "Chargement de la session…",
     older: {
       load: "Charger les échanges plus anciens",
       loading: "Chargement des échanges plus anciens…",
@@ -139,7 +138,6 @@ export const transcriptFr = {
     mostExpensive: "la session la plus chère",
     thisWeekWorkspace: "Cette semaine (workspace)",
     title: "Usage et coûts · {workspace}",
-    intro: "Calculé à partir du journal des sessions : les jetons de chaque tour et le coût que l'agent déclare. Seules les sessions lancées dans Maalem comptent ici : ce qu'un agent dépense en dehors est sur la page de récupération de ses sessions. Un agent qui ne déclare pas de coût n'apparaît qu'en jetons. Les semaines vont du lundi 00:00 UTC au dimanche.",
     budgets: "Budgets",
     modeStop: "arrêt à la limite",
     modeWarn: "avertissement seulement",

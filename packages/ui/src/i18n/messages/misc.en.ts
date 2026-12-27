@@ -71,7 +71,6 @@ export const miscEn: typeof miscFr = {
   },
   settingsView: {
     title: "Settings",
-    intro: "Default, then the application, then you, then the workspace: the value closest to the work wins.",
     tabs: {
       user: {
         label: "User",

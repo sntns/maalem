@@ -79,7 +79,6 @@ export const auditEn: typeof auditFr = {
     title: "History · {heading}",
     copy: "Copy",
     export: "Export (.md)",
-    intro: "Who asked, allowed, commented, checked and delivered what, in order. Everything comes from the session log; the agent's actions are summarised at the end of each turn.",
     empty: "No events.",
     copied: "History copied",
     copyFailed: "Could not copy",

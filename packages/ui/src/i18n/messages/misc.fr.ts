@@ -70,7 +70,6 @@ export const miscFr = {
   },
   settingsView: {
     title: "Paramètres",
-    intro: "Par défaut, puis l'application, puis vous, puis le workspace : la valeur la plus proche du travail l'emporte.",
     tabs: {
       user: {
         label: "Utilisateur",

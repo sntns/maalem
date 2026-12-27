@@ -9,7 +9,6 @@
 import { DEFAULT_AGENT } from "./ids.js";
 
 export type SettingScope = "application" | "user" | "workspace";
-export const SETTING_SCOPES: SettingScope[] = ["application", "user", "workspace"];
 export type SettingValue = boolean | number | string;
 export type SettingValues = Record<string, SettingValue>;
 

@@ -25,4 +25,3 @@ export function columnWidth(name: string, fallback: number) {
 export const sidebarOpen = remembered("maalem.sidebar.open", true);
 /** The side panel (sessions and their files, tasks) goes with a session, here or outside, or a task: the other pages take the whole width. */
 export const panelFits = (view: string) => view === "session" || view === "task" || view === "external";
-export const sessionsOpen = remembered("maalem.sessions.open", true);

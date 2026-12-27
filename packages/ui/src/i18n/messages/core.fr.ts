@@ -16,8 +16,6 @@ export const coreFr = {
     help: "Premiers pas",
     claudeSessions: "Sessions d'agents",
     usage: "Usage et coûts",
-    team: "Équipe",
-    teamOnline: "{count} en ligne",
     settings: "Paramètres",
     logout: "Se déconnecter",
   },
@@ -46,7 +44,5 @@ export const coreFr = {
     send: "Envoyer (Ctrl/⌘ + Entrée)",
   },
   settings: {
-    language: "Langue",
-    languageAuto: "Automatique (celle du navigateur)",
   },
 };

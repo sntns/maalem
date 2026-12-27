@@ -84,7 +84,3 @@ export async function statusShort(wt: Worktree): Promise<string> {
   // read-only: without --no-optional-locks `git status` refreshes the index and can make a concurrent `add -N` fail
   return git(wt.dir, ["--no-optional-locks", "status", "--porcelain=v1", "-b"]);
 }
-
-export async function commitsSinceBase(wt: Worktree): Promise<string> {
-  return git(wt.dir, ["log", "--oneline", `${wt.base}..HEAD`]);
-}

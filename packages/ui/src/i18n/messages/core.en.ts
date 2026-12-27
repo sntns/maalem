@@ -17,8 +17,6 @@ export const coreEn: typeof coreFr = {
     help: "Getting started",
     claudeSessions: "Agent sessions",
     usage: "Usage and costs",
-    team: "Team",
-    teamOnline: "{count} online",
     settings: "Settings",
     logout: "Sign out",
   },
@@ -47,7 +45,5 @@ export const coreEn: typeof coreFr = {
     send: "Send (Ctrl/⌘ + Enter)",
   },
   settings: {
-    language: "Language",
-    languageAuto: "Automatic (the browser's)",
   },
 };

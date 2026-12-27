@@ -17,7 +17,6 @@
     "@maalem/ext-terminal": "workspace:*",
     "@maalem/ext-vm": "workspace:*",
     "@maalem/ext-api": "workspace:*",
-    "@maalem/ext-forge": "workspace:*",
     "@maalem/ext-git": "workspace:*",
     "@maalem/ext-github": "workspace:*",
     "@maalem/ext-gitlab": "workspace:*",

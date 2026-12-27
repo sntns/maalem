@@ -322,6 +322,8 @@ export const workspaceFr = {
     kind: { related: "Liée à", continues: "Poursuit", dependsOn: "Dépend de" },
   },
   race: {
+    time: "Durée des tours",
+    tokens: "{n} tokens",
     title: "Course · même consigne, {count} concurrents",
     note: "Garder un concurrent supprime les autres sessions et leurs worktrees.",
     files: "{count} fichier | {count} fichiers",

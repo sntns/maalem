@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ArrowLeft, Check, ExternalLink } from "@lucide/vue";
-import { computed, onMounted, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentIcon from "./AgentIcon.vue";
 import StateBadge from "./StateBadge.vue";
 import { Button } from "@/components/ui/button";
 import { parseDiff } from "@/lib/diff";
+import { raceStats } from "@/lib/racestats";
+import { fmtCost, fmtTokens } from "@/lib/sessionmeta";
+import { elapsed } from "@/lib/working";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -22,6 +25,11 @@ onMounted(() => racers.value.forEach((r) => ask(r.id)));
 watch(() => racers.value.map((r) => `${r.id}:${r.state}:${r.lastSeq}`).join(), () => racers.value.filter((r) => r.state === "idle").forEach((r) => ask(r.id)));
 // once decided (only one left) there is nothing to compare
 watch(() => racers.value.length, (n) => { if (n < 2 && store.view.kind === "race") store.view = { kind: "session" }; });
+// a turn under way counts as it goes
+const now = ref(Date.now());
+const clock = setInterval(() => (now.value = Date.now()), 1000);
+onBeforeUnmount(() => clearInterval(clock));
+const stats = computed(() => Object.fromEntries(racers.value.map((r) => [r.id, raceStats(store.events[r.id] ?? [], now.value)])));
 const open = (id: string) => store.select(id);
 const keep = (id: string) => store.keepRacer(id);
 const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-300" : t === "del" ? "bg-red-500/10 text-red-300" : t === "hunk" ? "text-sky-300" : "text-muted-foreground");
@@ -42,6 +50,9 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
           <span class="font-mono text-emerald-400">+{{ totals(r.id).adds }}</span>
           <span class="font-mono text-red-400">-{{ totals(r.id).dels }}</span>
           <span class="text-muted-foreground">{{ t("race.files", { count: files(r.id).length }, files(r.id).length) }}</span>
+          <span v-if="stats[r.id]?.ms" class="tabular-nums text-muted-foreground" :title="t('race.time')">{{ elapsed(stats[r.id]!.ms) }}</span>
+          <span v-if="stats[r.id]?.tokens" class="tabular-nums text-muted-foreground">{{ t("race.tokens", { n: fmtTokens(stats[r.id]!.tokens) }) }}</span>
+          <span v-if="stats[r.id]?.cost" class="tabular-nums text-muted-foreground">{{ fmtCost({ amount: stats[r.id]!.cost, currency: stats[r.id]!.currency }) }}</span>
           <div class="ml-auto flex gap-1">
             <Button size="sm" variant="ghost" class="h-6 px-2" :title="t('race.openSession')" @click="open(r.id)"><ExternalLink class="size-3.5" /></Button>
             <Button size="sm" class="h-6 px-2" :disabled="r.state === 'working'" :title="r.state === 'working' ? t('race.wait') : t('race.keepTitle')" @click="keep(r.id)"><Check class="size-3.5" /> {{ t("race.keep") }}</Button>

@@ -324,6 +324,8 @@ export const workspaceEn: typeof workspaceFr = {
     kind: { related: "Related to", continues: "Continues", dependsOn: "Depends on" },
   },
   race: {
+    time: "Time spent in turns",
+    tokens: "{n} tokens",
     title: "Race · same prompt, {count} contenders",
     note: "Keeping a contender deletes the other sessions and their worktrees.",
     files: "{count} file | {count} files",

@@ -1,6 +1,8 @@
-import { defineExtension, type DaemonExtension, type ExtRequest } from "@maalem/ext-api";
+import { defineExtension, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
+import { run } from "./exec.js";
 import type { ForgeAdapter } from "./model.js";
+import { parseRemote } from "./remote.js";
 
 const Repo = z.object({ repo: z.string().max(100) });
 const Num = Repo.extend({ number: z.number().int().min(1).max(10_000_000) });
@@ -29,8 +31,29 @@ function repoDir(req: ExtRequest, id: string): string {
  * their name since the forge sees only the machine's account. Merging and closing are admin-only: they cannot be undone
  * from here and they act with the machine's credentials.
  */
-export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter }): DaemonExtension {
+export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter; /** The number of a pull request URL of this forge (its host checked), else undefined. */ prNumber: (url: string) => number | undefined; /** Is a repository whose `origin` is on this host one of this forge's? */ ownsHost: (host: string) => boolean; /** URL of the `origin` remote of a checkout (tests hand in their own). */ remoteUrl?: (dir: string) => Promise<string> }): DaemonExtension {
   const { adapter } = opts;
+  const remoteUrl = opts.remoteUrl ?? ((dir: string) => run("git", ["remote", "get-url", "origin"], { cwd: dir, timeoutMs: 10_000 }));
+  // the daemon's own reads and merges (an agent following its pull request): the same adapter as the panel, no second client
+  const pullRequests: PullRequestAccess = {
+    mergeMethods: adapter.capabilities.mergeMethods,
+    numberOf: (url) => opts.prNumber(url),
+    async status(dir, number) {
+      const av = await adapter.available();
+      if (!av.ok) throw new Error(av.reason);
+      const pr = await adapter.detail(dir, number);
+      return {
+        number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, base: pr.base,
+        checks: pr.checks.map((c) => ({ name: c.name, status: c.skipped ? "skipped" : c.status })), mergeable: pr.mergeable, approvals: pr.approvals,
+        ...(pr.headSha ? { headSha: pr.headSha } : {}), ...(pr.mergeState ? { mergeState: pr.mergeState } : {}),
+        files: pr.files.map((f) => f.path), filesComplete: pr.filesComplete === true,
+      };
+    },
+    async merge(dir, number, method, sha) {
+      if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
+      await adapter.merge(dir, number, method, sha);
+    },
+  };
   const admin = (req: ExtRequest, what: string) => {
     if (req.user.role !== "admin") throw new Error(`only an admin can ${what}`);
   };
@@ -41,9 +64,19 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     description: opts.description,
     activate(ctx) {
       return {
+        pullRequests,
         ...(adapter.issues ? { issues: (dir: string, label: string) => adapter.issues!(dir, label) } : {}),
-        settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API).", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600 }],
+        settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Entre deux relectures des demandes, tant que l'onglet est visible.", details: "Chaque relecture compte dans les limites de débit de l'API : un intervalle trop court les épuise.", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600, unit: "s" }],
         handlers: {
+          // which of the page's repositories are on this forge: its entry is only offered when there is one. Nothing leaves the machine
+          async hosted(_data, req) {
+            const repos = req.repos();
+            const on = await Promise.all(repos.map(async (r) => {
+              const host = parseRemote(await remoteUrl(r.path).catch(() => ""))?.host; // no `origin`: on no forge
+              return host && opts.ownsHost(host) ? r.id : undefined;
+            }));
+            req.reply("hosted", { repos: on.filter((id) => id !== undefined), of: repos.map((r) => r.id) });
+          },
           async list(data, req) {
             const { repo, state, count } = ListReq.parse(data);
             const av = await adapter.available();

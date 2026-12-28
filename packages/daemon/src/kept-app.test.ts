@@ -254,7 +254,7 @@ describe("sessions kept from an agent's own history", () => {
     const second = path.join(root, "web");
     git(root, "clone", "-q", repo, second);
     const repos = [...app.store.workspaces.listRepos(), await app.registerRepo(second)];
-    await expect(Session.create(repos, app.store, app.sessionServices, undefined, "x", "no-such-workspace", "claude-code", undefined, undefined, { id: "s3", carry: true })).rejects.toThrow();
+    await expect(Session.create(repos, app.store, app.sessionServices, { createdBy: "x", workspaceId: "no-such-workspace", agentId: "claude-code", adopt: { id: "s3", carry: true } })).rejects.toThrow();
     expect(traces()).toEqual(before);
     expect(git(second, "branch", "--list", "maalem/*")).toBe("");
     expect(existsSync(transcript("s3"))).toBe(true);
@@ -263,7 +263,7 @@ describe("sessions kept from an agent's own history", () => {
   test("the copy made for a session over several repositories is not taken for the original either", async () => {
     outside("s5", "over two");
     const repos = app.store.workspaces.listRepos();
-    const s = await Session.create(repos, app.store, app.sessionServices, undefined, admin.user.id, w, "claude-code", undefined, undefined, { id: "s5" });
+    const s = await Session.create(repos, app.store, app.sessionServices, { createdBy: admin.user.id, workspaceId: w, agentId: "claude-code", adopt: { id: "s5" } });
     app.track(s);
     expect(s.mounts).toHaveLength(2);
     expect(existsSync(copyFor(s))).toBe(true);

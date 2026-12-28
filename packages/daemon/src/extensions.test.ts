@@ -56,6 +56,14 @@ describe("extension host", () => {
     expect(h.summaries().find((s) => s.id === "b")?.error).toContain('must start with "b."');
   });
 
+  it("a preview detector that fails counts as nothing to show, and is logged", async () => {
+    const logged: string[] = [];
+    const h = new ExtensionHost({ dataDir: await mkdtemp(path.join(os.tmpdir(), "maalem-ext-")), sessionDirs: () => [], repos: () => [], log: (m) => logged.push(m) });
+    await h.load([ext("a", { activate: () => ({ previews: { yes: () => true, no: async () => false, boom: () => { throw new Error("adb gone"); } } }) })], cfg());
+    expect(Object.fromEntries(await h.previewRelevance(["/w"]))).toEqual({ "ext:a:yes": true, "ext:a:no": false, "ext:a:boom": false });
+    expect(logged.some((m) => m.includes("ext:a:boom") && m.includes("adb gone"))).toBe(true);
+  });
+
   it("refuses two agents with the same id", async () => {
     const h = await host();
     const a = (id: string) => ext(id, { activate: () => ({ agents: [{ id: "same", label: id, launch: () => ({ command: id, args: [] }) }] }) });
@@ -111,5 +119,27 @@ describe("extension host", () => {
     expect((await readConfig(dir)).disable).toEqual(["android"]);
     await writeFile(path.join(dir, "config.json"), "{ nope");
     await expect(readConfig(dir)).rejects.toThrow("config.json");
+  });
+});
+
+describe("pull requests", () => {
+  it("finds the forge that owns a pull request URL, with its number", async () => {
+    const h = await host();
+    const access = (re: RegExp) => ({ mergeMethods: ["merge" as const], numberOf: (u: string) => Number(re.exec(u)?.[1]) || undefined, status: async () => { throw new Error("unused"); }, merge: async () => {} });
+    await h.load([ext("gh", { activate: () => ({ pullRequests: access(/\/pull\/(\d+)/) }) }), ext("gl", { activate: () => ({ pullRequests: access(/merge_requests\/(\d+)/) }) })], cfg());
+    expect(h.pullRequest("https://github.com/o/r/pull/4")).toMatchObject({ extension: "gh", number: 4 });
+    expect(h.pullRequest("https://gitlab.com/o/r/-/merge_requests/9")).toMatchObject({ extension: "gl", number: 9 });
+    expect(h.pullRequest("https://example.com/nothing")).toBeUndefined();
+  });
+  it("refuses a malformed contribution, and a matcher that throws only loses its own turn", async () => {
+    const h = await host();
+    const ok = { mergeMethods: ["merge" as const], numberOf: (u: string) => (u.includes("/pull/") ? 4 : undefined), status: async () => { throw new Error("unused"); }, merge: async () => {} };
+    await h.load([
+      ext("bad", { activate: () => ({ pullRequests: { numberOf: "nope" } as never }) }),
+      ext("boom", { activate: () => ({ pullRequests: { ...ok, numberOf: () => { throw new Error("regex blew up"); } } }) }),
+      ext("good", { activate: () => ({ pullRequests: ok }) }),
+    ], cfg());
+    expect(h.summaries().find((x) => x.id === "bad")).toMatchObject({ error: expect.stringContaining("pullRequests") });
+    expect(h.pullRequest("https://github.com/o/r/pull/4")).toMatchObject({ extension: "good", number: 4 });
   });
 });

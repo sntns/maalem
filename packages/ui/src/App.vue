@@ -17,20 +17,25 @@ import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import SessionHeader from "@/components/SessionHeader.vue";
 import SessionPane from "@/components/SessionPane.vue";
+import SessionTabs from "@/components/SessionTabs.vue";
 import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
-import ActivityBar from "@/components/ActivityBar.vue";
+import NavColumn from "@/components/NavColumn.vue";
+import ShowColumn from "@/components/ShowColumn.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
-import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
-import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
+import { activate, navShown, overviewTabs, toggleNav } from "@/lib/activity";
+import { columnWidth, escapeRestoresPane } from "@/lib/layout";
+import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
+import { hosting, shown, windowHooks } from "@/lib/frames";
+import { askNewWindow, NEW_WINDOW_EVENT } from "@/lib/newwindow";
 import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
@@ -40,6 +45,7 @@ import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
 watchPreviewEntries();
+watchAgentOptions();
 watchTurnReview();
 const { t } = useI18n();
 const reloadPage = () => location.reload();
@@ -58,27 +64,18 @@ watch(
   },
 );
 
-// the side panel: docked or hidden, from its icon in the activity bar or Ctrl/⌘ B
-const side = ref<{ collapse: () => void; expand: () => void }>();
+// the left column: its width is the person's (only what they drag is remembered), hidden and shown again by its buttons or Ctrl/⌘ B
+const navWidth = columnWidth("nav", 252);
+const navStart = ref(navWidth.value); // what it is drawn with: not followed while it is dragged
+const navDragging = ref(false);
+const column = computed(() => navShown());
+watch(column, () => (navStart.value = navWidth.value), { flush: "pre" });
 // An admin who arrives with no workspace gets the wizard (agent, workspace, repository); it stays up through its steps.
 watch(
   () => store.auth === "ready" && store.connected && store.workspacesLoaded && store.isAdmin && !store.workspaces.length && !wizardDismissed.value,
   (yes) => { if (yes) wizardOpen.value = true; },
   { immediate: true },
 );
-const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
-const panelShown = computed(() => sidePanelShown()); // a maximized pane folds it without forgetting it was docked
-function syncPanel() {
-  // already in that state when the panel itself was dragged shut or open
-  try {
-    if (panelShown.value) side.value?.expand();
-    else side.value?.collapse();
-  } catch {
-    /* nothing to do */
-  }
-}
-watch(panelShown, syncPanel);
-watch(side, (p) => p && void nextTick(syncPanel)); // drawn again (a phone's width and back, another daemon): it starts from its first size
 // the pane at the right of the Transcript: its width is the person's (only what they drag is remembered), shut when it has nothing to show
 const paneWidth = columnWidth("pane", 560);
 // only a width the person settles on is remembered: the one at the end of a drag, unless that drag folded the Transcript (maximized)
@@ -110,7 +107,7 @@ function paneRoom() {
   const row = document.getElementById("pane")?.parentElement?.getBoundingClientRect().width ?? 0;
   return row ? Math.max(320, Math.min(paneWidth.value, Math.floor(row * (1 - TRANSCRIPT_MIN)) - 2)) : paneWidth.value;
 }
-// maximized, the pane takes the Transcript's place (and the side panel's, see panelShown); dragging the Transcript shut does the same
+// maximized, the pane takes the Transcript's place (and the left column's, see `navShown`); dragging the Transcript shut does the same
 const transcript = ref<{ collapse: () => void; expand: () => void }>();
 function syncMaximized() {
   try {
@@ -146,9 +143,9 @@ const regainPaneWidth = () => {
   }, 150);
 };
 const onKey = (e: KeyboardEvent) => {
-  // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
+  // ⌘/Ctrl + 1…9: the n-th tab of the Overview (the agents, the extensions' pages, messages, tasks)
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-    const item = visibleItems.value[Number(e.key) - 1];
+    const item = overviewTabs.value[Number(e.key) - 1];
     if (item) {
       e.preventDefault();
       activate(item.key);
@@ -168,11 +165,15 @@ const onKey = (e: KeyboardEvent) => {
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    if (!panelFits(store.view.kind)) return; // the other pages have no side panel
-    if (editor.view.maximized) showSidePanel(); // it was only folded for the pane
-    else sidebarOpen.value = !sidebarOpen.value;
+    toggleNav();
   }
 };
+const onNewWindow = (e: Event) => {
+  e.preventDefault();
+  if (shown.value) windowHooks.ask();
+  else hosting?.newWindow(); // another daemon's page is over this one: its workspaces are the ones to offer
+};
+windowHooks.ask = () => void askNewWindow(store, store.openWorkspaceWindow);
 watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
 watch(
@@ -188,12 +189,14 @@ watch(
 onMounted(() => {
   store.init();
   addEventListener("keydown", onKey);
+  addEventListener(NEW_WINDOW_EVENT, onNewWindow);
   addEventListener("resize", regainPaneWidth);
   document.addEventListener("keydown", onEscape, true);
   addEventListener("pointerup", dragOver);
 });
 onBeforeUnmount(() => {
   removeEventListener("keydown", onKey);
+  removeEventListener(NEW_WINDOW_EVENT, onNewWindow);
   removeEventListener("resize", regainPaneWidth);
   document.removeEventListener("keydown", onEscape, true);
   removeEventListener("pointerup", dragOver);
@@ -227,6 +230,11 @@ onBeforeUnmount(() => {
           <MobileNav />
         </template>
       </template>
+      <!-- the Overview and the Workspace page are places of the bottom bar, like the lists: no "back" bar, the bar stays -->
+      <template v-else-if="(store.view.kind === 'workspace' || store.view.kind === 'overview') && !gated(store)">
+        <div class="min-h-0 flex-1"><PageContent /></div>
+        <MobileNav />
+      </template>
       <template v-else>
         <header class="flex shrink-0 items-center border-b px-1 py-1">
           <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
@@ -236,15 +244,18 @@ onBeforeUnmount(() => {
     </div>
     <div v-else class="flex h-full min-w-0 flex-col">
     <div class="flex min-h-0 min-w-0 flex-1">
-    <ActivityBar />
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
-      <ResizablePanel ref="side" class="window-start" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
-      <ResizableHandle :with-handle="panelShown" :disabled="!panelShown" :class="!panelShown && 'invisible w-0'" />
-      <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
+      <template v-if="column">
+        <ResizablePanel id="nav" :order="1" size-unit="px" :default-size="navStart" :min-size="200" :max-size="420" @resize="(px: number) => navDragging && px && (navWidth = Math.round(px))"><NavColumn /></ResizablePanel>
+        <ResizableHandle id="nav-handle" class="hover:bg-primary/60" @dragging="(on: boolean) => (navDragging = on)" />
+      </template>
+      <ResizablePanel id="main" :order="2" :min-size="45" :class="column ? 'window-main' : 'window-start relative'">
+        <!-- the column is hidden: the way back to it, at the start of whatever page is shown (style.css keeps the place) -->
+        <ShowColumn v-if="!column" />
         <PageContent v-if="store.view.kind !== 'session'" />
         <WorkspaceGate v-else-if="gated(store)" />
         <main v-else class="flex h-full min-h-0 flex-col">
-          <SessionHeader v-if="store.selected" />
+          <template v-if="store.selected"><SessionHeader /><SessionTabs /></template>
           <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />

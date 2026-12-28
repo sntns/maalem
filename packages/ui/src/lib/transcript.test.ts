@@ -1,5 +1,18 @@
 import { describe, expect, test } from "vitest";
 
+describe("prompt attachments", () => {
+  test("the person's bubble carries what was attached, named only; malformed entries and older logs give none", async () => {
+    const { buildTranscript } = await import("./transcript");
+    const ref = { id: "a".repeat(64), name: "shot.png", mime: "image/png", size: 3, kind: "image" };
+    const items = buildTranscript([
+      { seq: 1, ts: 0, kind: "user_prompt", data: { text: "", attachments: [ref, { name: 3 }] } },
+      { seq: 2, ts: 0, kind: "user_prompt", data: { text: "hi" } },
+    ]);
+    expect(items[0]).toMatchObject({ kind: "user", text: "", attachments: [ref] });
+    expect(items[1]).not.toHaveProperty("attachments");
+  });
+});
+
 describe("interruptedNote", () => {
   test("a daemon stop is a warning with a way to continue, anything else stays an error", async () => {
     const { interruptedNote } = await import("./transcript");
@@ -140,9 +153,26 @@ describe("messages between sessions", () => {
       ev("user_prompt", { text: "go on", by: "u1" }),
     ]);
     const users = items.filter((i) => i.kind === "user");
-    expect(users[0]).toMatchObject({ kind: "user", peers: [{ id: "m1", title: "Toasts", session: "s2" }, { id: "m9", title: "", session: "s3" }] });
+    expect(users[0]).toMatchObject({ kind: "user", carried: [{ kind: "message", id: "m1", title: "Toasts", session: "s2", text: "the API moved" }, { id: "m9", title: "", session: "s3" }] });
     expect(users[1]).toMatchObject({ kind: "user", text: "go on", by: "u1" });
-    expect((users[1] as { peers?: unknown }).peers).toBeUndefined();
+    expect((users[1] as { carried?: unknown }).carried).toBeUndefined();
+  });
+  test("messages and notices stored as plain prompts are told apart, only when no person signed them and never in a conversation from outside", () => {
+    const text = 'Message from session "Toasts [app]" (approved by the human):\n\nthe API moved';
+    const read = (e: SessionEvent[], o?: { foreign: boolean }) => (buildTranscript(e, o)[0] as { carried?: unknown[] }).carried;
+    expect(read([ev("user_prompt", { text })])).toMatchObject([{ kind: "message", title: "Toasts", text: "the API moved" }]);
+    expect(read([ev("user_prompt", { text: "[Maalem] Your process was restarted: check." })])).toMatchObject([{ kind: "notice", about: "restarted" }]);
+    expect(read([ev("user_prompt", { text, by: "u1" })])).toBeUndefined();
+    expect(read([ev("user_prompt", { text })], { foreign: true })).toBeUndefined();
+    expect(read([ev("user_prompt", { text: "go on" })])).toBeUndefined();
+    expect((buildTranscript([ev("imported", { entries: [{ seq: 1, ts: 0, kind: "user_prompt", data: { text } }] })])[0] as { carried?: unknown }).carried).toBeUndefined();
+  });
+  test("the notice of a restart takes the place of the line that said the session was resumed", () => {
+    const items = buildTranscript([ev("user_prompt", { text: "go", by: "u1" }), ev("session_resumed", {}), ev("user_prompt", { text: "[Maalem] Your process was restarted: check." })]);
+    expect(items.map((i) => i.kind)).toEqual(["user", "user"]);
+  });
+  test("a prompt another session's agent wrote is that session's message", () => {
+    expect(buildTranscript([ev("user_prompt", { text: "next step", by: "agent:p1" })])[0]).toMatchObject({ by: "agent:p1", carried: [{ kind: "message", session: "p1", text: "next step" }] });
   });
   test("a message the session sent is one line to its receiver, held or not; old ones without an id are not drawn", () => {
     const items = buildTranscript([
@@ -160,16 +190,83 @@ describe("messages between sessions", () => {
 describe("messages between sessions: older or partial logs", () => {
   test("a peer origin naming no message leaves the prompt a bubble, so its text is not lost", () => {
     const items = buildTranscript([ev("user_prompt", { text: "hello from far", origin: { kind: "peer", messages: [{ from: "s2" }], hop: 1 } })]);
-    const u = items.find((i) => i.kind === "user") as { text: string; peers?: unknown };
+    const u = items.find((i) => i.kind === "user") as { text: string; carried?: unknown };
     expect(u.text).toBe("hello from far");
-    expect(u.peers).toBeUndefined();
+    expect(u.carried).toBeUndefined();
   });
   test("an unknown title stays empty with the session's id, for the page to name it", () => {
     const items = buildTranscript([
       ev("user_prompt", { text: "x", origin: { kind: "peer", messages: [{ id: "m1", from: "s2" }], hop: 1 } }),
       ev("message_sent", { id: "m2", to: "s3", direct: true, text: "y", hop: 1 }),
     ]);
-    expect(items.find((i) => i.kind === "user")).toMatchObject({ peers: [{ id: "m1", title: "", session: "s2" }] });
+    expect(items.find((i) => i.kind === "user")).toMatchObject({ carried: [{ id: "m1", title: "", session: "s2", text: "x" }] });
     expect(items.find((i) => i.kind === "message")).toMatchObject({ id: "m2", title: "", session: "s3" });
+  });
+});
+
+describe("what agents do to other sessions", () => {
+  const e = (seq: number, kind: string, data: unknown) => ({ seq, ts: seq, kind, data });
+  test("the parent shows the sub-sessions it started and each request; a request that waited ends where it was asked, approved, refused or failed", () => {
+    const items = buildTranscript([
+      e(1, "agent_action", { id: "h1", action: "create", by: "agent:p", onBehalfOf: "u1", held: "h1" }),
+      e(2, "session_spawned", { id: "c1", key: "k", by: "agent:p", onBehalfOf: "u1" }),
+      e(3, "agent_action", { id: "h1", action: "create", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", message: "Started session c1." }),
+      e(4, "agent_action", { id: "x2", action: "stop", target: "c1", by: "agent:p", onBehalfOf: "u1", message: "Stopped" }),
+      e(5, "agent_action", { id: "x3", action: "close", target: "c1", by: "agent:p", onBehalfOf: "u1", failed: true, message: "Removing it would lose work" }),
+      e(6, "agent_action", { id: "h4", action: "pr_merge", target: "c1", by: "agent:p", onBehalfOf: "u1", held: "h4" }),
+      e(7, "agent_action", { id: "h5", action: "prompt", target: "c1", by: "agent:p", onBehalfOf: "u1", held: "h5" }),
+      e(8, "agent_action", { id: "h4", action: "pr_merge", target: "c1", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", failed: true, message: "facts changed" }),
+      e(9, "handoff_decided", { handoffId: "h5", kind: "action", decision: "reject", by: "u1" }),
+      e(10, "agent_action", { id: "x6", action: "create", by: "agent:p", onBehalfOf: "u1", message: "Started session c2." }),
+    ] as SessionEvent[]);
+    expect(items.map((i) => i.kind === "agentAction" && [i.role, i.id ?? i.session])).toEqual([["done", "h1"], ["spawned", "c1"], ["done", "x2"], ["failed", "x3"], ["failed", "h4"], ["refused", "h5"]]);
+    expect(items[0]).toMatchObject({ key: "1", action: "create", approvedBy: "u2" }); // in place: the held row's key, the approver kept
+    expect(items[4]).toMatchObject({ key: "6", action: "pr_merge", approvedBy: "u2", message: "facts changed" });
+    expect(items[5]).toMatchObject({ key: "7", action: "prompt", session: "c1" });
+  });
+  test("an approved request says who let it run", () => {
+    const [item] = buildTranscript([e(1, "agent_action", { id: "h", action: "deliver", target: "c1", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", message: "Pushed" })] as SessionEvent[]);
+    expect(item).toMatchObject({ role: "done", approvedBy: "u2" });
+  });
+  test("the sub-session says which session started it, for whom", () => {
+    const [item] = buildTranscript([e(1, "spawned", { parent: "p", by: "agent:p", onBehalfOf: "u1", key: "k" })] as SessionEvent[]);
+    expect(item).toMatchObject({ kind: "agentAction", role: "spawnedBy", session: "p", onBehalfOf: "u1" });
+  });
+});
+
+test("two answers with nothing between them are two, one in pieces is one", () => {
+  const said = (seq: number, messageId: string | undefined, text: string): SessionEvent => ({ seq, ts: seq, kind: "update", data: { sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } } });
+  const texts = (l: SessionEvent[]) => buildTranscript(l).map((i) => ("text" in i ? i.text : i.kind));
+  expect(texts([said(1, "a", "It is "), said(2, "a", "yours."), said(3, "b", "The plan is back.")])).toEqual(["It is yours.", "The plan is back."]);
+  expect(texts([said(1, undefined, "It is "), said(2, undefined, "yours.")])).toEqual(["It is yours."]); // an agent that names none
+});
+
+describe("a context summed up by the agent", () => {
+  const up = (seq: number, data: object): SessionEvent => ({ seq, ts: seq, kind: "update", data });
+  const start = up(2, { sessionUpdate: "tool_call", toolCallId: "c", title: "Compact conversation", kind: "think", status: "in_progress", toolName: "compact" });
+  test("is a line of its own, not one more action: under way, then with its figures", () => {
+    expect(buildTranscript([start])).toEqual([{ kind: "compaction", key: "2", id: "c", state: "running" }]);
+    const done = [start, up(3, { sessionUpdate: "tool_call_update", toolCallId: "c", status: "completed", toolName: "compact" }), up(4, { sessionUpdate: "tool_call_update", toolCallId: "c", toolName: "compact", rawOutput: { trigger: "automatic", preTokens: 467713, postTokens: 34677 } })];
+    expect(buildTranscript(done)).toEqual([{ kind: "compaction", key: "2", id: "c", state: "done", before: 467713, after: 34677 }]);
+    expect(buildTranscript(done, { whole: 10 })).toHaveLength(1); // in the older part too
+  });
+  test("does not stay under way when the turn was cut short", () => {
+    expect(buildTranscript([start, { seq: 3, ts: 3, kind: "turn_end", data: { stopReason: "end_turn" } }])).toMatchObject([{ state: "failed" }]);
+  });
+  test("says when it failed", () => {
+    expect(buildTranscript([start, up(3, { sessionUpdate: "tool_call_update", toolCallId: "c", status: "failed", toolName: "compact" })])).toMatchObject([{ state: "failed" }]);
+  });
+});
+
+describe("an older conversation whose actions were not loaded", () => {
+  const up = (seq: number, data: object): SessionEvent => ({ seq, ts: seq, kind: "update", data });
+  const said = (seq: number, text: string) => up(seq, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+  const call = (seq: number, o = {}) => up(seq, { sessionUpdate: "tool_call", toolCallId: `t${seq}`, title: "Terminal", status: "pending", ...o });
+  const log = [{ seq: 1, ts: 1, kind: "user_prompt", data: { text: "go", by: "u" } }, said(2, "I look."), call(3), call(4), call(5, { parentToolCallId: "t4" }), said(6, "Found."), call(7), said(8, "Done.")];
+  test("shows what was said, and only counts what was done", () => {
+    expect(buildTranscript(log, { whole: 7 }).map((i) => (i.kind === "skipped" ? i.count : "text" in i ? i.text : i.kind))).toEqual(["go", "I look.", 2, "Found.", "tool", "Done."]);
+  });
+  test("counts nothing once everything is there", () => {
+    expect(buildTranscript(log).filter((i) => i.kind === "skipped")).toEqual([]);
   });
 });

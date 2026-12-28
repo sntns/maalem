@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Counts from "./Counts.vue";
 import { ArrowLeft, Check, ExternalLink } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -47,8 +48,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
         <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
           <span class="inline-flex items-center gap-1 font-medium"><AgentIcon :agent="r.agent" />{{ label(r.agent) }}</span>
           <StateBadge :state="r.state" />
-          <span class="font-mono text-emerald-400">+{{ totals(r.id).adds }}</span>
-          <span class="font-mono text-red-400">-{{ totals(r.id).dels }}</span>
+          <Counts class="font-mono" :adds="totals(r.id).adds" :dels="totals(r.id).dels" />
           <span class="text-muted-foreground">{{ t("race.files", { count: files(r.id).length }, files(r.id).length) }}</span>
           <span v-if="stats[r.id]?.ms" class="tabular-nums text-muted-foreground" :title="t('race.time')">{{ elapsed(stats[r.id]!.ms) }}</span>
           <span v-if="stats[r.id]?.tokens" class="tabular-nums text-muted-foreground">{{ t("race.tokens", { n: fmtTokens(stats[r.id]!.tokens) }) }}</span>
@@ -61,7 +61,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
         <div class="min-h-0 flex-1 overflow-auto p-2 text-[0.6875rem] leading-snug">
           <p v-if="!files(r.id).length" class="p-2 text-muted-foreground">{{ r.state === "working" ? t("race.working") : t("race.noChanges") }}</p>
           <div v-for="f in files(r.id)" :key="f.path" class="mb-2 overflow-hidden rounded border">
-            <div class="flex items-center gap-2 bg-muted/40 px-2 py-1 font-mono"><span class="min-w-0 flex-1 truncate">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">-{{ f.dels }}</span></div>
+            <div class="flex items-center gap-2 bg-muted/40 px-2 py-1 font-mono"><span class="min-w-0 flex-1 truncate">{{ f.path }}</span><Counts :adds="f.adds" :dels="f.dels" /></div>
             <pre class="overflow-x-auto font-mono"><template v-for="(l, i) in f.lines.slice(0, 200)" :key="i"><span :class="cn('block whitespace-pre px-2', lineClass(l.type))">{{ l.text || " " }}</span></template><span v-if="f.lines.length > 200" class="block px-2 text-muted-foreground">{{ t("race.moreLines", { count: f.lines.length - 200 }) }}</span></pre>
           </div>
         </div>

@@ -72,3 +72,14 @@ describe("newestFirst", () => {
     expect(list[0]!.id).toBe("1");
   });
 });
+
+describe("sessionMeta commands", () => {
+  it("keeps the agent's latest command list", () => {
+    const m = sessionMeta([
+      ev(1, "update", { sessionUpdate: "available_commands_update", availableCommands: [{ name: "old", description: "" }] }),
+      ev(2, "update", { sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "Review", input: { hint: "PR" } }] }),
+    ]);
+    expect(m.commands).toEqual([{ name: "review", description: "Review", hint: "PR" }]);
+    expect(sessionMeta([]).commands).toEqual([]);
+  });
+});

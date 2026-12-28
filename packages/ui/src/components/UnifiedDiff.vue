@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Counts from "./Counts.vue";
 import HighlightedLine from "./HighlightedLine.vue";
 import type { DiffFile, DiffLine } from "@/lib/diff";
 import type { ThemedToken } from "@/lib/highlight";
@@ -14,7 +15,7 @@ const SIGN: Record<DiffLine["type"], string> = { add: "+", del: "-", ctx: " ", h
 
 <template>
   <div v-for="f in files" :key="f.path" class="mb-3 min-w-max">
-    <div class="sticky top-0 z-10 flex gap-2 border-b bg-muted px-3 py-1"><span class="font-semibold">{{ f.path }}</span><span class="text-emerald-400">+{{ f.adds }}</span><span class="text-red-400">−{{ f.dels }}</span></div>
+    <div class="sticky top-0 z-10 flex gap-2 border-b bg-muted px-3 py-1"><span class="font-semibold">{{ f.path }}</span><Counts :adds="f.adds" :dels="f.dels" /></div>
     <template v-for="(l, i) in f.lines" :key="i">
       <div :class="cn('group flex', l.type === 'add' && 'bg-emerald-500/10', l.type === 'del' && 'bg-red-500/10', l.type === 'hunk' && 'bg-sky-500/10 text-sky-300', l.type === 'meta' && 'text-muted-foreground')">
         <span class="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">{{ l.oldNo ?? "" }}</span>

@@ -37,9 +37,13 @@ export function categoryOf(t: ToolItem): ToolCategory {
 
 const verbOf = (cat: ToolCategory) => (cat === "other" ? "" : t(`toolView.verb.${cat}`));
 
-/** One short line: what the agent did, to what. */
-export function toolLabel(t: ToolItem, roots: string[]): { verb: string; target: string } {
+/** What the agent says a call does (`rawInput.description`, on commands and subagents), as one line; "" when it says nothing. */
+export const toolDescription = (t: ToolItem) => (typeof t.input?.description === "string" ? t.input.description.trim().split("\n")[0]! : "");
+
+/** One short line: what the agent did, to what. `said`: a command's own description, shown in place of the command. */
+export function toolLabel(t: ToolItem, roots: string[]): { verb: string; target: string; said?: boolean } {
   const cat = categoryOf(t);
+  if (cat === "run" && toolDescription(t)) return { verb: "", target: toolDescription(t), said: true };
   const file = t.path ?? t.diffs[0]?.path;
   const input = t.input ?? {};
   let target = t.title;
@@ -70,6 +74,21 @@ export function groupSummary(tools: ToolItem[]): string {
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** At most so many descriptions in a group's line; the number of actions tells there is more. */
+const SAID = 4;
+/** A sentence that follows another one: its first letter goes down, unless it starts a name or an acronym. */
+const follow = (s: string) => (/^\p{Lu}(?:\p{Ll}|\s\p{Ll})/u.test(s) && !/^\p{Lu}\p{Ll}*[\p{Lu}\d]/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
+
+/**
+ * The line of a folded group: what its calls say they do, and how many there are. Without any description, the counts by kind
+ * (which already say how many).
+ */
+export function groupLine(tools: ToolItem[]): { text: string; actions?: number } {
+  const said = [...new Set(tools.map(toolDescription).filter(Boolean))];
+  if (!said.length) return { text: groupSummary(tools) };
+  return { text: said.slice(0, SAID).map((s, i) => { const x = s.replace(/[.…]+$/, ""); return i ? follow(x) : x; }).join(", ") + (said.length > SAID ? "…" : ""), actions: tools.length };
 }
 
 export type Block = { kind: "item"; item: TranscriptItem } | { kind: "tools"; key: string; tools: ToolItem[] };

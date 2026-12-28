@@ -67,6 +67,11 @@ export interface AgentProvider {
      * better one of its own: under the same one an agent may go on writing in the original. Must not touch the original.
      */
     prepare(id: string, cwd: string, kept?: string): Promise<string>;
+    /**
+     * What session `id` last ran with, as the agent's own record says: `model` as the agent named it there (not necessarily one of the
+     * values of its `model` option), `mode` its permission mode. Either is left out when the record does not tell. Never touches the session.
+     */
+    lastOptions?(id: string, kept?: string): Promise<{ model?: string; mode?: string }>;
     /** Take back what `prepare` put for `cwd` (`id`: the one it returned): the new session could not be started. Called while `cwd` still exists; never touches the original. */
     discard?(id: string, cwd: string): Promise<void>;
     /**
@@ -97,6 +102,11 @@ export interface AgentProvider {
    * stop asking"). The daemon refuses such a choice to whoever may not use the mode; without this it cannot tell.
    */
   permissionOptionMode?(optionId: string): string | undefined;
+  /**
+   * The name and email of the person signed in to this agent on this machine, read locally, to suggest them to the first admin (who
+   * confirms). Nothing else of the account, never a token, and never logged. Undefined when nobody is signed in.
+   */
+  account?(): Promise<{ name?: string; email?: string } | undefined>;
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
   quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
 }
@@ -131,6 +141,39 @@ export interface ExtRequest {
   delivery(repoId: string, branch: string): { check(): void; record(action: string, detail?: string): void };
 }
 
+/** Where a pull request stands, as a merge decision needs it. */
+export interface PullRequestStatus {
+  number: number;
+  url: string;
+  state: "open" | "closed" | "merged";
+  draft: boolean;
+  head: string;
+  base: string;
+  /** `skipped`: did not run (skipped, stale, manual): never a pass. */
+  checks: { name: string; status: "success" | "failure" | "pending" | "neutral" | "skipped" }[];
+  /** null = unknown / still being computed. */
+  mergeable: boolean | null;
+  approvals: number;
+  /** The commit the branch points at (a merge is pinned to it). */
+  headSha?: string;
+  /** The forge's verdict on merging when it gives one: `clean` = every rule of the target branch is met. */
+  mergeState?: string;
+  /** Paths the pull request changes; `filesComplete` false when the forge cut the list. */
+  files: string[];
+  filesComplete: boolean;
+}
+
+/** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
+export interface PullRequestAccess {
+  /** The number of this pull request URL when it is one of this forge's, else undefined. */
+  numberOf(url: string): number | undefined;
+  /** Every call runs for the repository whose checkout is `dir`. */
+  status(dir: string, number: number): Promise<PullRequestStatus>;
+  /** `sha`: only if the branch still points there. */
+  merge(dir: string, number: number, method: "merge" | "squash" | "rebase", sha?: string): Promise<void>;
+  mergeMethods: readonly ("merge" | "squash" | "rebase")[];
+}
+
 /** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */
 export interface Issue {
   number: number;
@@ -141,6 +184,8 @@ export interface Issue {
 
 export interface DaemonContributions {
   agents?: AgentProvider[];
+  /** A forge's pull requests, for the daemon's own checks before an agent merges (who may act is the daemon's to decide). */
+  pullRequests?: PullRequestAccess;
   /**
    * The open issues carrying `label` of the repository checked out in `dir`; an empty list when the repository is not on this
    * forge. Recipes started by an issue ask every extension that has this.
@@ -157,7 +202,8 @@ export interface DaemonContributions {
   routes?: Record<string, (req: http.IncomingMessage, res: http.ServerResponse, user: UserInfo) => void | Promise<void>>;
   /**
    * Per Preview tab id: does it have something to show for a session working in these folders? A tab whose answer is no is
-   * hidden unless the session's agent asks for it; a tab without an entry here is always shown. Keep it cheap: it is polled.
+   * hidden unless the session's agent asks for it; so is a tab without an entry here, or whose detector throws (logged): it
+   * waits in the "…" menu until the person opens it. Keep it cheap: it is polled.
    */
   previews?: Record<string, (dirs: string[]) => boolean | Promise<boolean>>;
   dispose?(): void | Promise<void>;
@@ -190,15 +236,19 @@ export interface UiApi {
   setting<T extends boolean | number | string>(key: string): T | undefined;
   /** The repositories of the current workspace. A function so that it stays reactive when called from a component. */
   workspaceRepos(): { id: string; name: string }[];
-  /** Add a tab to the Preview view. */
-  previewTab(tab: { id: string; label: string; component: UiComponent; order?: number }): void;
   /**
-   * Add an icon to the activity bar (the narrow bar on the left). Clicking it shows `panel` in the side panel (a compact list) and/or
-   * `view` in the main area (the full page). With only a `view`, the side panel is left as it is.
-   * `icon` is a name from the host's set (kebab-case: "git-branch", "git-pull-request", "git-merge", "smartphone", "package", "puzzle"…);
-   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the icon, nothing hides it.
+   * Add a view of a session: a tab of the row under its title, when the workspace chose it, else in the row's "More". `adminOnly`: your
+   * daemon half refuses it to a member, so a member is not shown the tab. It only hides it: the refusal stays the daemon's.
    */
-  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined }): void;
+  previewTab(tab: { id: string; label: string; component: UiComponent; order?: number; adminOnly?: boolean }): void;
+  /**
+   * Add a tab to the Overview of the workspace. It shows `view`, or `panel` (a compact list) when there is no `view`. On a phone it is in the "More" sheet, where `panel` comes first.
+   * `icon` is a name from the host's set (kebab-case: "git-branch", "git-pull-request", "git-merge", "smartphone", "package", "puzzle"…);
+   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the tab, nothing hides it. `when` is read
+   * reactively too: the tab is only there while it answers true (left out: always). Undefined = not known yet: a page already open
+   * stays; it is left once the answer is false.
+   */
+  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined; when?: () => boolean | undefined }): void;
   /** Show the full `view` of one of this extension's activity items in the main area (default: its first one that has a view). */
   openView(itemId?: string): void;
   /** Send an `ext` message to this extension's daemon half. */

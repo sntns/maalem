@@ -1,14 +1,14 @@
 import { earlierBatches } from "../replay.js";
 import { toolImages } from "../tool-images.js";
+import { readAttachment } from "../attachments.js";
 import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
 import { readArtifact } from "../artifacts.js";
 import { reviewDiff } from "../review-diff.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
-import { Session } from "../session.js";
-import { kickOff } from "../start-sessions.js";
-import { launch } from "../launch.js";
+import type { Session } from "../session.js";
+import { planStart } from "../start-sessions.js";
 import type { Handlers } from "./types.js";
 
 /** Only whoever queued a prompt, or an admin, may take it back or reorder it. */
@@ -19,7 +19,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "attachment" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -40,9 +40,15 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       if (m.ref) reply({ t: "created", ref: m.ref });
       throw err;
     };
-    const { plan, started } = await launch(app, m, me).catch(refused);
-    if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
-    kickOff(started, plan, me.id, fail);
+    const plan = await planStart(m, me, app.planDeps()).catch(refused);
+    await app.startPlanned(plan, me, {
+      fail,
+      grantBy: me.id, // the person chose the mode
+      // before the first prompt goes: the page that asked opens the session it gets here
+      onStarted: (started) => {
+        if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
+      },
+    }).catch(refused);
   },
   async race_keep(_m, { app, me, s }) {
     await keepRace(s, me, {
@@ -58,7 +64,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   prompt(m, { s, me, fail }) {
-    s.submit(m.text, me.id).catch(fail);
+    s.send(m.text, me.id, m.attachments).catch(fail);
   },
   check_run(m, { app, s, me, fail }) {
     if (!s.workspaceId) throw new Error("this session has no workspace, so it has no checks");
@@ -109,6 +115,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
   },
+  async attachment(m, { s, reply }) {
+    const bytes = await readAttachment(s.attachmentsDir, m.id);
+    const ref = s.events.flatMap((e) => (e.kind === "user_prompt" || e.kind === "prompt_queued" ? ((e.data as { attachments?: { id: string; mime: string }[] }).attachments ?? []) : [])).find((a) => a.id === m.id);
+    reply({ t: "attachment", session: s.id, id: m.id, found: !!(bytes && ref), ...(bytes && ref ? { mime: ref.mime, data: bytes.toString("base64") } : {}) });
+  },
   artifact_open(m, { app, s, reply }) {
     const found = readArtifact(app.store.dataDir, s.id, m.id);
     if (!found) throw notFound("this page was not kept");
@@ -129,7 +140,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     // Maalem is about control: only an admin may switch the agent to a mode that stops asking or decides for itself.
     if (m.configId === "mode" && !canUseMode(m.value, can.manageRepos(me)))
       throw forbidden("only an admin can let the agent act without asking");
-    await s.setConfigOption(m.configId, m.value);
+    await s.setConfigOption(m.configId, m.value, { by: me.id, via: "config" });
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   async quota_status(_m, { s, reply }) {
@@ -153,15 +164,6 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async close(m, { app, me, s }) {
     if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can close or remove it");
-    await s.close(Boolean(m.remove));
-    if (s.adoptedId) app.pushKept();
-    if (m.remove) {
-      app.sessions.delete(s.id);
-      app.coordinator.forget(s.id);
-      app.pushHandoffs();
-      app.pushLinks();
-      if (s.taskId) void app.pushDelivery(s.taskId);
-    }
-    app.broadcast({ t: "sessions", list: app.listSessions() });
+    await app.closeSession(s, Boolean(m.remove));
   },
 };

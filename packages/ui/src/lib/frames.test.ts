@@ -56,6 +56,17 @@ describe("a frame per daemon", () => {
     host.show("mac", "");
     expect(depth.value).toBe(0);
   });
+  it("passes the app's \"New window\" on to the frame shown, if it knows it", () => {
+    const { host, newWindow } = setup();
+    host.show("old", "");
+    host.join("old", page());
+    newWindow(); // an older interface: nothing, and no error
+    host.show("xenux", "");
+    const x = { ...page(), newWindow: vi.fn() };
+    host.join("xenux", x);
+    newWindow();
+    expect(x.newWindow).toHaveBeenCalledTimes(1);
+  });
   it("drops every frame on the way back to the list", () => {
     const { host, made, leave } = setup();
     host.show("xenux", "");

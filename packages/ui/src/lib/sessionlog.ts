@@ -13,7 +13,7 @@ export function createSessionLog() {
   const cursors: Record<string, number> = {};
   /** A first load still on its way, by session: a long log comes in several messages. */
   const incoming = reactive<Record<string, { got: number; total: number }>>({});
-  /** Sessions whose older conversation was left out: it is whole from this seq on. */
+  /** Sessions whose older conversation came without what the agent did (`Skipped` rows): everything is there from this seq on. */
   const partial = reactive<Record<string, number>>({});
   /** The older conversation on its way, by session; put in place once it is all there. */
   const older = reactive<Record<string, { got: number; total: number }>>({});
@@ -77,12 +77,5 @@ export function createSessionLog() {
   /** The connection was cut: what was asked will not come, and may be asked again. */
   const giveUpEarlier = () => Object.keys(held).forEach(drop);
 
-  /** The part of the log the conversation is drawn from: without the holes left by what was not sent. */
-  const conversation = (session: string): SessionEvent[] => {
-    const all = events[session] ?? [];
-    const from = partial[session];
-    return from === undefined ? all : all.filter((e) => e.seq >= from);
-  };
-
-  return { events, lastTurnEnd, cursors, incoming, partial, older, add, replay, askEarlier, earlier, giveUpEarlier, conversation };
+  return { events, lastTurnEnd, cursors, incoming, partial, older, add, replay, askEarlier, earlier, giveUpEarlier };
 }

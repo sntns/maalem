@@ -9,7 +9,7 @@ import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { canRecover, filterSessions, fmtSize, fmtUsd, groupByProject, LINK_KEY, LINK_LABEL, LINK_LABEL_REVERSE, type ProjectGroup, totalCost, workspaceFor } from "@/lib/history";
+import { canRecover, filterSessions, fmtSize, fmtUsd, groupByProject, LINK_KEY, LINK_LABEL, LINK_LABEL_REVERSE, type ProjectGroup, shortHome, totalCost, workspaceFor } from "@/lib/history";
 import { recovering } from "@/lib/explorerstate";
 import { ago } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
@@ -78,46 +78,45 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
 </script>
 
 <template>
-  <PageShell wide :title="t('recover.title', { agent: agentLabel })">
+  <PageShell :title="t('recover.title', { agent: agentLabel })" :context="store.isAdmin ? t('recover.help', { agent: agentLabel }) : undefined">
     <template #actions>
       <SelectMenu v-if="store.withHistory.length > 1" v-model="store.historyAgent" :label="t('claudeSessions.agentLabel')" :options="store.withHistory.map((a) => ({ value: a.id, label: a.label }))" />
       <Button v-if="store.isAdmin" size="sm" variant="ghost" class="size-8 p-0" :title="t('claudeSessions.refresh')" :aria-label="t('claudeSessions.refresh')" :disabled="data?.loading" @click="store.loadHistory(AGENT)"><RefreshCw :class="cn('size-3.5', data?.loading && 'animate-spin')" /></Button>
     </template>
 
-    <p v-if="!store.isAdmin" class="rounded-md border p-3 text-sm text-muted-foreground">{{ t("claudeSessions.adminOnly") }}</p>
+    <p v-if="!store.isAdmin" class="mt-6 rounded-xl border p-4 text-sm text-muted-foreground">{{ t("claudeSessions.adminOnly") }}</p>
     <template v-else>
-      <p class="text-sm text-muted-foreground">{{ t("recover.help", { agent: agentLabel }) }}</p>
-      <p v-if="data?.error" class="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300" role="alert">{{ data.error }}</p>
+      <p v-if="data?.error" class="mt-5 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300" role="alert">{{ data.error }}</p>
 
-      <div class="flex flex-wrap items-center gap-2 text-sm">
+      <div class="mt-6 flex flex-wrap items-center gap-2">
         <div class="relative min-w-48 flex-1">
-          <Search class="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-          <Input v-model="query" class="pl-8" :placeholder="t('claudeSessions.searchPlaceholder')" :aria-label="t('claudeSessions.searchLabel')" />
+          <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input v-model="query" class="pl-8 text-[0.8125rem]" :placeholder="t('claudeSessions.searchPlaceholder')" :aria-label="t('claudeSessions.searchLabel')" />
         </div>
-        <SelectMenu v-model="period" class="h-9" :label="t('recover.period')" :options="PERIODS" />
+        <SelectMenu v-model="period" class="w-48 rounded-lg text-[0.8125rem] max-md:w-full" :label="t('recover.period')" :options="PERIODS" />
       </div>
 
-      <div class="flex items-center gap-3 px-3 text-xs text-muted-foreground tabular-nums">
+      <div class="mb-2 mt-4 flex items-center gap-3 px-4 text-xs text-muted-foreground tabular-nums">
         <label v-if="shown.length" class="flex cursor-pointer items-center gap-3 text-foreground"><input type="checkbox" class="size-4 accent-primary" :checked="stateOf(shown).all" :indeterminate="stateOf(shown).some" :disabled="stateOf(shown).none" @change="pick(shown, ($event.target as HTMLInputElement).checked)" /> {{ t("recover.all") }}</label>
         <span class="ml-auto">{{ t("claudeSessions.sessionsCount", { count: shown.length }, shown.length) }} · {{ t("claudeSessions.projectsCount", { count: groups.length }, groups.length) }}<span v-if="data?.loading">{{ t("claudeSessions.reading") }}</span></span>
       </div>
 
       <p v-if="!data?.loading && !shown.length" class="py-6 text-center text-sm text-muted-foreground">{{ t("claudeSessions.noMatch") }}</p>
 
-      <div v-if="groups.length" class="divide-y rounded-lg border">
+      <div v-if="groups.length" class="divide-y divide-border/80 rounded-xl border bg-card">
         <section v-for="g in groups" :key="g.cwd" :aria-label="g.name">
-          <div class="flex items-center gap-3 px-3">
+          <div class="flex items-center gap-3 px-4">
             <Check v-if="stateOf(g.sessions).none" class="size-4 shrink-0 text-emerald-400" :aria-label="t('recover.recovered')" />
             <input v-else type="checkbox" class="size-4 shrink-0 accent-primary" :aria-label="t('recover.wholeProject', { name: g.name })" :checked="stateOf(g.sessions).all" :indeterminate="stateOf(g.sessions).some" @change="pick(g.sessions, ($event.target as HTMLInputElement).checked)" />
             <button type="button" class="flex min-w-0 flex-1 items-center gap-2 py-2.5 text-left" :aria-expanded="isOpen(g)" @click="fold(g)">
               <ChevronRight :class="cn('size-3.5 shrink-0 text-muted-foreground transition-transform', isOpen(g) && 'rotate-90')" />
               <span class="shrink-0 text-sm font-medium">{{ g.name }}</span>
-              <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground" :title="g.cwd">{{ g.repoId || g.root ? g.cwd : t("recover.noRepository") }}</span>
+              <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground" :title="g.cwd">{{ g.repoId || g.root ? shortHome(g.cwd) : t("recover.noRepository") }}</span>
               <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ g.sessions.length }} · {{ ago(g.updatedAt) || t("claudeSessions.justNow") }}</span>
             </button>
           </div>
           <ul v-if="isOpen(g)" class="pb-2">
-            <li v-for="s in g.sessions" :key="s.id" class="px-3">
+            <li v-for="s in g.sessions" :key="s.id" class="px-4">
               <div class="group flex items-center gap-3 rounded-md py-1 hover:bg-accent/40">
                 <Check v-if="!canRecover(s)" class="size-4 shrink-0 text-emerald-400" aria-hidden="true" />
                 <input v-else type="checkbox" class="size-4 shrink-0 accent-primary" :aria-label="s.title" :checked="picked.has(s.id)" @change="pick([s], ($event.target as HTMLInputElement).checked)" />
@@ -150,10 +149,10 @@ const otherEnd = (l: ReturnType<typeof linksOf>[number]) => (l.from.kind === "ma
           </ul>
         </section>
       </div>
-      <p v-if="shown.length" class="px-3 text-xs text-muted-foreground tabular-nums">{{ t("recover.cost", { cost: fmtUsd(totalCost(shown)) }) }}</p>
+      <p v-if="shown.length" class="mt-2.5 text-[0.78125rem] text-muted-foreground tabular-nums">{{ t("recover.cost", { cost: fmtUsd(totalCost(shown)) }) }}</p>
 
       <!-- what is picked, always in view -->
-      <div v-if="store.keeping || chosen.length" class="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-lg border bg-popover px-3 py-2.5 text-sm shadow-xl" role="status">
+      <div v-if="store.keeping || chosen.length" class="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center gap-3 rounded-xl border bg-popover px-3 py-2.5 text-sm shadow-xl" role="status">
         <template v-if="store.keeping"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("recover.progress", { done: store.keeping.done, total: store.keeping.total }) }}</template>
         <template v-else>
           <span class="tabular-nums">{{ t("recover.picked", { count: chosen.length }, chosen.length) }} <span class="text-muted-foreground">· {{ fmtSize(chosen.reduce((n, s) => n + (s.size ?? 0), 0)) }}</span></span>

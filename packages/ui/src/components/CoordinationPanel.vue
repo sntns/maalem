@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DECIDED_SHOWN } from "@maalem/protocol";
 import { History, ShieldQuestion } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -15,7 +16,7 @@ const store = useMaalem();
 // messages between the task's sessions are decided in the shared thread; the task page keeps its contract
 const mine = computed(() => store.handoffs.filter((h) => h.taskId === props.taskId && h.kind !== "message"));
 const pending = computed(() => mine.value.filter((h) => h.status === "pending"));
-const decided = computed(() => mine.value.filter((h) => h.status !== "pending").slice(-8).reverse());
+const decided = computed(() => mine.value.filter((h) => h.status !== "pending").slice(-DECIDED_SHOWN).reverse());
 const versions = computed(() => store.contracts[props.taskId] ?? []);
 const current = computed(() => versions.value.at(-1));
 

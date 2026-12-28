@@ -11,6 +11,13 @@ describe("threadView", () => {
     expect(v.map((m) => [m.id, m.status])).toEqual([["a", "delivered"], ["b", "held"], ["c", "delivered"]]);
     expect(v[1]).toMatchObject({ text: "h-b", held: "mode", pending: true });
   });
+  test("a decided one the logs do not tell is shown with its decision, to read only, and never twice", () => {
+    const old: HandoffInfo = { ...pending("o", "s1", "s2", 5), status: "approved", decidedAt: 6, decidedBy: "u1" };
+    const no: HandoffInfo = { ...pending("n", "s2", "s1", 7), status: "rejected", decidedAt: 8 };
+    const v = threadView([msg("a", "s1", "s2", 10)], [old, no, { ...old, id: "a" }], "");
+    expect(v.map((m) => [m.id, m.status, m.pending, !!m.older])).toEqual([["o", "approved", false, true], ["n", "rejected", false, true], ["a", "delivered", false, false]]);
+    expect(v[0]).toMatchObject({ text: "h-o", ts: 5, decidedBy: "u1" });
+  });
   test("a held message is pending while its handoff is; a decided one is not", () => {
     const v = threadView([msg("a", "s1", "s2", 10, { status: "held", held: "loop" })], [pending("a", "s1", "s2", 10)], "");
     expect(v[0]).toMatchObject({ pending: true, held: "loop" });

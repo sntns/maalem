@@ -43,7 +43,7 @@ const open = (path: string) => store.selectedId && editor.openDocument(store.sel
 
 <template>
   <div v-if="page" class="flex h-full min-h-0 flex-col">
-    <div class="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-sm">
+    <div class="flex shrink-0 items-center gap-1 border-b px-3 py-1 text-sm">
       <Button size="icon" variant="ghost" class="size-8" :title="t('common.back')" :aria-label="t('common.back')" @click="reading = ''"><ArrowLeft class="size-4" /></Button>
       <span class="min-w-0 flex-1 truncate font-medium">{{ page.title }}</span>
       <a :href="page.url" target="_blank" rel="noreferrer" class="flex min-h-8 shrink-0 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"><ExternalLink class="size-3.5" /> {{ t("artifacts.openOnClaude") }}</a>
@@ -53,7 +53,7 @@ const open = (path: string) => store.selectedId && editor.openDocument(store.sel
     <!-- scripts without same-origin: the page an agent wrote reaches nothing of this one -->
     <iframe v-else :srcdoc="framed(content.content)" sandbox="allow-scripts" class="min-h-[60dvh] w-full flex-1 border-0 bg-white" :title="page.title" />
   </div>
-  <div v-else class="flex flex-col gap-4 p-3 text-sm">
+  <div v-else class="flex flex-col gap-4 px-4 py-3 text-sm">
     <p v-if="!files.length && !calls.length && !pages.length" class="text-muted-foreground">{{ t("artifacts.none") }}</p>
     <section v-if="pages.length">
       <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ t("artifacts.published") }}</h3>

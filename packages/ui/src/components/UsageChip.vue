@@ -18,7 +18,6 @@ const model = computed(() => {
 });
 // refresh the account's limits whenever the panel opens
 watch(open, (o) => o && store.fetchQuota());
-const ring = (p: number) => (p >= 90 ? "stroke-red-500" : p >= 70 ? "stroke-amber-500" : "stroke-emerald-500");
 const chipTitle = computed(() => [pct.value !== null ? t("usageChip.context", { pct: pct.value }) : "", m.value.cost ? fmtCost(m.value.cost) : "", t("usageChip.accountLimits")].filter(Boolean).join(" · "));
 const bar = (p: number) => (p >= 90 ? "bg-red-500" : p >= 70 ? "bg-amber-500" : "bg-emerald-500");
 const resets = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(formatTag.value, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
@@ -26,11 +25,9 @@ const resets = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(form
 
 <template>
   <div class="relative">
-    <button type="button" class="grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent" :title="chipTitle" :aria-label="chipTitle" :aria-expanded="open" @click="open = !open">
-      <svg v-if="pct !== null" viewBox="0 0 20 20" class="size-4 -rotate-90">
-        <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-20" />
-        <circle cx="10" cy="10" r="7.5" fill="none" stroke-width="2.5" stroke-linecap="round" :class="ring(pct)" :stroke-dasharray="`${(pct / 100) * 47.1} 47.1`" />
-      </svg>
+    <!-- a number, not a ring: beside a working agent a ring reads as one more spinner -->
+    <button type="button" :class="cn('grid h-6 min-w-6 place-items-center rounded px-1.5 text-xs tabular-nums text-muted-foreground hover:bg-accent', pct !== null && pct >= 70 && 'text-amber-400', pct !== null && pct >= 90 && 'text-red-400')" :title="chipTitle" :aria-label="chipTitle" :aria-expanded="open" @click="open = !open">
+      <template v-if="pct !== null">{{ pct }} %</template>
       <Gauge v-else class="size-3.5" />
     </button>
 

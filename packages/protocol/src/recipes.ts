@@ -55,6 +55,9 @@ export const UNATTENDED_MODES = ["bypassPermissions", "auto"];
 /** Is this permission mode one where the agent acts without asking? */
 export const isUnattendedMode = (mode: unknown): boolean => typeof mode === "string" && UNATTENDED_MODES.includes(mode);
 /** May this person use the mode? Unattended modes are for admins (the daemon decides; the UI only hides what would be refused). */
+/** How freely a mode lets the agent act without asking: 0 for every mode that asks; bypassPermissions above auto (which still has a classifier). */
+export const unattendedRank = (mode: unknown): number => (mode === "bypassPermissions" ? 2 : mode === "auto" ? 1 : 0);
+
 export const canUseMode = (mode: unknown, isAdmin: boolean): boolean => isAdmin || !isUnattendedMode(mode);
 
 /** Does using this recipe need the person to type something? */

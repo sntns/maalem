@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DeliveryService, commitAll, createPullRequest, inspectMount, mergeLocal, pushBranch, type GitMount } from "./delivery.js";
+import { DeliveryService, commitAll, createPullRequest, inspectMount, mergeLocal, pushBranch, unsavedWork, type GitMount } from "./delivery.js";
 import { createWorktree } from "./git.js";
 import type { Session } from "./session.js";
 import { Store } from "./store.js";
@@ -71,6 +71,18 @@ describe("local merge", () => {
     expect(existsSync(path.join(src, "feature.txt"))).toBe(true);
     expect(sh(src, "rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3); // two parents: --no-ff
     expect(sh(src, "log", "-1", "--format=%s")).toBe("Merge session");
+  });
+  test("given the commit that was checked, merges exactly it, and refuses once the branch moved", async () => {
+    const { m, src } = await fixture();
+    writeFileSync(path.join(m.dir, "feature.txt"), "f");
+    const checked = await commitAll(m, "feature");
+    writeFileSync(path.join(m.dir, "later.txt"), "l");
+    await commitAll(m, "later");
+    await expect(mergeLocal(m, "m", undefined, checked)).rejects.toThrow("the branch moved");
+    expect(sh(src, "log", "-1", "--format=%s")).toBe("init");
+    const head = sh(m.dir, "rev-parse", "HEAD");
+    await mergeLocal(m, "Merge pinned", undefined, head);
+    expect(sh(src, "rev-parse", "HEAD^2")).toBe(head);
   });
   test("refuses uncommitted session work, an empty branch, and a dirty or detached source", async () => {
     const a = await fixture();
@@ -244,5 +256,68 @@ describe("DeliveryService: order and guards", () => {
     await svc.merge(second.id, "app", "Merge ui");
     expect(existsSync(path.join(second.src, "ui.txt"))).toBe(true);
     await expect(svc.pullRequest("ghost", "app", "t", "")).rejects.toThrow("unknown session");
+  });
+});
+
+describe("DeliveryService: a session without a task", () => {
+  test("its pull request, remote and merge target are told, and a second pull request is refused", async () => {
+    const gh = path.join(root, "fake-gh3.sh");
+    writeFileSync(gh, "#!/bin/sh\necho https://github.com/acme/app/pull/9\n");
+    chmodSync(gh, 0o755);
+    process.env.MAALEM_GH = gh;
+    const store = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-dsvc-")));
+    const f = await fixture();
+    const now = Date.now();
+    store.sessions.insertSession({ id: f.id, repo_root: f.src, worktree_dir: f.m.dir, branch: f.m.branch, base: f.m.base, title: "alone", state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: null });
+    const session = { id: f.id, state: "idle", mounts: [{ name: "app", repoId: "r", ...f.m }] } as unknown as Session;
+    const svc = new DeliveryService({ store, session: (id) => (id === f.id ? session : undefined), tasks: () => [], changed: () => {} });
+    writeFileSync(path.join(f.m.dir, "a.txt"), "a");
+    await svc.commit(f.id, "app", "a");
+    await svc.push(f.id, "app");
+    expect((await svc.sessionItems(f.id))[0]).toMatchObject({ state: "pushed", remote: "origin" });
+    const url = await svc.pullRequest(f.id, "app", "A", "");
+    expect((await svc.sessionItems(f.id))[0]).toMatchObject({ state: "pr", prUrl: url, remote: "origin" });
+    await expect(svc.pullRequest(f.id, "app", "again", "")).rejects.toThrow("already open");
+    await svc.merge(f.id, "app", "Merge a");
+    expect((await svc.sessionItems(f.id))[0]).toMatchObject({ state: "merged", mergedInto: "main", prUrl: url });
+  });
+});
+
+describe("unsavedWork", () => {
+  test("counts uncommitted files, and commits no other branch or remote holds; pushed or merged work is saved", async () => {
+    const { m } = await fixture();
+    expect(await unsavedWork(m)).toEqual({ unpushed: 0, uncommitted: 0 });
+    writeFileSync(path.join(m.dir, "a.txt"), "a\n");
+    expect(await unsavedWork(m)).toEqual({ unpushed: 0, uncommitted: 1 });
+    await commitAll(m, "add a");
+    expect(await unsavedWork(m)).toEqual({ unpushed: 1, uncommitted: 0 });
+    await pushBranch(m, "origin");
+    expect(await unsavedWork(m)).toEqual({ unpushed: 0, uncommitted: 0 });
+    writeFileSync(path.join(m.dir, "b.txt"), "b\n");
+    await commitAll(m, "add b");
+    expect((await unsavedWork(m)).unpushed).toBe(1);
+    await mergeLocal(m, "merge");
+    expect((await unsavedWork(m)).unpushed).toBe(0); // in main now
+  });
+  test("counts each untracked file, commits left on a detached HEAD, and trusts only the refs of configured remotes", async () => {
+    const { m } = await fixture();
+    execFileSync("mkdir", ["-p", path.join(m.dir, "new")]);
+    writeFileSync(path.join(m.dir, "new", "a.txt"), "a\n");
+    writeFileSync(path.join(m.dir, "new", "b.txt"), "b\n");
+    expect((await unsavedWork(m)).uncommitted).toBe(2);
+    await commitAll(m, "add new");
+    await pushBranch(m, "origin");
+    // a commit on a detached HEAD: the branch is pushed, the work is not
+    sh(m.dir, "checkout", "-q", "--detach");
+    writeFileSync(path.join(m.dir, "c.txt"), "c\n");
+    sh(m.dir, "add", ".");
+    sh(m.dir, "commit", "-q", "-m", "detached");
+    expect((await unsavedWork(m)).unpushed).toBe(1);
+    // a ref under refs/remotes of a remote nobody configured proves nothing
+    sh(m.dir, "update-ref", "refs/remotes/ghost/keep", "HEAD");
+    expect((await unsavedWork(m)).unpushed).toBe(1);
+  });
+  test("a worktree that cannot be read says so (the removal is then refused)", async () => {
+    await expect(unsavedWork({ dir: path.join(root, "nope"), repoRoot: root, branch: "x", base: "y" })).rejects.toThrow();
   });
 });

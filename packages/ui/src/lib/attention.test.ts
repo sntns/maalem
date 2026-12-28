@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 import { describe, expect, it, test } from "vitest";
-import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionTone, stateTone } from "./attention";
+import { TONE_CLASS, attentionItems, elsewhereItems, heldBesides, paletteSections, quickAnswers, railSessions, sessionSaid, sessionTone, stateTone, workspaceCounts, ATTENTION_LABEL } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -25,6 +25,11 @@ describe("attentionItems", () => {
     expect(items).toHaveLength(1);
     expect(items[0]!.kind).toBe("approval");
   });
+  test("what is held is never lost behind a closed session or a more urgent reason", () => {
+    const sessions = [sess({ id: "gone", state: "closed" }), sess({ id: "asks", state: "waiting-approval", pendingApprovals: 1 }), sess({ id: "plain" })];
+    const handoffs = [ho({ id: "1", from: "gone" }), ho({ id: "2", from: "asks" }), ho({ id: "3", from: "plain" }), ho({ id: "4", from: "gone", status: "approved" })];
+    expect(heldBesides(handoffs, attentionItems({ ...base, sessions, handoffs })).map((h) => h.id)).toEqual(["1", "2"]);
+  });
   test("looking at a session clears 'done'; a later turn brings it back", () => {
     const s = [sess({ id: "a" })];
     expect(attentionItems({ ...base, sessions: s, lastTurnEnd: { a: 200 }, seenAt: { a: 250 } })).toEqual([]);
@@ -34,6 +39,13 @@ describe("attentionItems", () => {
     const s = [sess({ id: "a" })];
     expect(attentionItems({ ...base, sessions: s, lastTurnEnd: { a: 99 } })).toEqual([]);
     expect(attentionItems({ ...base, sessions: s, lastTurnEnd: { a: 101 } })).toHaveLength(1);
+  });
+  test("a message from another machine waits under the session it is for, once", () => {
+    const sessions = [sess({ id: "a" }), sess({ id: "busy", state: "waiting-approval", pendingApprovals: 1 })];
+    const handoffs = [ho({ id: "1", from: "x@laptop", to: "a" }), ho({ id: "2", from: "x@laptop", to: "busy" })];
+    const items = attentionItems({ ...base, sessions, handoffs });
+    expect(items.map((i) => [i.sessionId, i.kind])).toEqual([["busy", "approval"], ["a", "handoff"]]);
+    expect(heldBesides(handoffs, items).map((h) => h.id)).toEqual(["2"]);
   });
   test("decided handoffs and closed sessions do not count", () => {
     expect(attentionItems({ ...base, sessions: [sess({ id: "a" }), sess({ id: "c", state: "closed", pendingApprovals: 1 })], handoffs: [ho({ from: "a", status: "approved" })] })).toEqual([]);
@@ -78,7 +90,7 @@ describe("TONE_CLASS", () => {
 });
 
 describe("stateTone", () => {
-  test("the state alone gives the badge the colours of the rail", () => {
+  test("the state alone gives the badge the colours of the left column", () => {
     expect(stateTone("working")).toBe("working");
     expect(stateTone("starting")).toBe("working");
     expect(stateTone("waiting-approval")).toBe("waiting");
@@ -87,12 +99,20 @@ describe("stateTone", () => {
   });
 });
 
+describe("workspaceCounts", () => {
+  test("what waits on the person apart from the turns that merely ended, and the sessions one can see", () => {
+    const sessions = [sess({ id: "a" }), sess({ id: "b" }), sess({ id: "rev", reviewOf: "b" }), sess({ id: "gone", state: "closed" })];
+    expect(workspaceCounts(sessions, [{ kind: "approval" }, { kind: "handoff" }, { kind: "done" }])).toEqual({ waiting: 2, done: 1, sessions: 2 });
+    expect(workspaceCounts([], [])).toEqual({ waiting: 0, done: 0, sessions: 0 });
+  });
+});
+
 describe("railSessions", () => {
-  test("one pastille per open session, reviewers left out, in the list's order", () => {
+  test("one line per open session, reviewers left out, in the list's order", () => {
     const sessions = [sess({ id: "b" }), sess({ id: "rev", reviewOf: "b" }), sess({ id: "gone", state: "closed" }), sess({ id: "a", state: "working" })];
     expect(railSessions(sessions).map((s) => s.id)).toEqual(["b", "a"]);
   });
-  test("the open session is kept even when it is closed, so the rail always shows where one is", () => {
+  test("the open session is kept even when it is closed, so the column always shows where one is", () => {
     const sessions = [sess({ id: "b" }), sess({ id: "gone", state: "closed" })];
     expect(railSessions(sessions, "gone").map((s) => s.id)).toEqual(["b", "gone"]);
   });
@@ -109,6 +129,16 @@ describe("paletteSections", () => {
     expect(shape("  echap ")).toEqual([["others", ["new"]]]);
     expect(shape("qe")).toEqual([["attention", ["ap"]]]);
     expect(shape("nothing")).toEqual([]);
+  });
+  test("sub-sessions come right under their parent within a section, indented", () => {
+    const list = [
+      { ...sessions[0]!, id: "p", state: "idle" },
+      { ...sessions[0]!, id: "o", state: "idle" },
+      { ...sessions[0]!, id: "c", state: "idle", parentId: "p" },
+    ] as typeof sessions;
+    const [others] = paletteSections(list, [], "");
+    expect(others!.sessions.map((x) => x.id)).toEqual(["p", "c", "o"]);
+    expect(others!.depths).toEqual([0, 1, 0]);
   });
 });
 
@@ -131,5 +161,13 @@ describe("quickAnswers", () => {
     expect(quickAnswers(ask)).toEqual({ allow: "y", reject: "n" });
     expect(quickAnswers({ ...ask, options: [ask.options[0]!] })).toEqual({});
     expect(quickAnswers(undefined)).toEqual({});
+  });
+});
+
+describe("what is said of a session on a line of a menu", () => {
+  test("what it waits on, else its state", () => {
+    const s = { id: "a", title: "A", state: "working" } as unknown as SessionSummary;
+    expect(sessionSaid(s)).toBe("travaille");
+    expect(sessionSaid(s, { sessionId: "a", kind: "approval", title: "A", count: 1, since: 0 })).toBe(ATTENTION_LABEL.approval);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyRecipe, recipeAsksInput } from "./recipes.js";
+import { applyRecipe, recipeAsksInput, unattendedRank } from "./recipes.js";
 
 describe("recipes", () => {
   test("the input goes where the placeholder is, in the prompt and the task title", () => {
@@ -17,5 +17,13 @@ describe("recipes", () => {
   test("every occurrence is replaced, and a recipe can have no prompt at all", () => {
     expect(applyRecipe({ prompt: "{{input}} / {{input}}" }, "x").prompt).toBe("x / x");
     expect(applyRecipe({ taskTitle: "Plain task" })).toEqual({ taskTitle: "Plain task" });
+  });
+});
+
+describe("unattendedRank", () => {
+  test("bypassPermissions acts more freely than auto; every other mode asks", () => {
+    expect(unattendedRank("bypassPermissions")).toBeGreaterThan(unattendedRank("auto"));
+    expect(unattendedRank("auto")).toBeGreaterThan(0);
+    for (const m of ["default", "acceptEdits", "plan", undefined, 3]) expect(unattendedRank(m)).toBe(0);
   });
 });

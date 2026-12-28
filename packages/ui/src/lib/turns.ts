@@ -1,4 +1,4 @@
-import type { TurnFile, TurnPart } from "@maalem/protocol";
+import { foldTurnsSeen, type SessionEvent, type TurnFile, type TurnPart } from "@maalem/protocol";
 import type { TranscriptItem } from "./transcript";
 
 /*
@@ -105,6 +105,21 @@ export function unseenTurns(turns: Turn[], seen: ReadonlySet<number>, from = 0):
   return turns.filter((t) => t.reviewable && !seen.has(t.seq) && t.ts >= from);
 }
 
+/**
+ * How many turns of a session `user` has left to read, straight from its log: the count of `unseenTurns` without building the
+ * session's transcript, for the sessions that are only listed.
+ */
+export function unreadTurns(events: readonly SessionEvent[], user: string, from = 0): number {
+  const written = events.filter((e) => {
+    if (e.kind !== "turn_changes" || e.ts < from) return false;
+    const d = (e.data ?? {}) as { parts?: TurnPart[]; outside?: boolean };
+    return !d.outside && turnFiles(d.parts ?? [], false).own.length > 0;
+  });
+  if (!written.length) return 0;
+  const seen = foldTurnsSeen(events as SessionEvent[], user);
+  return written.filter((e) => !seen.has(e.seq)).length;
+}
+
 /** Where the review opens: the first turn not seen yet, else the last turn, else what the default branch lacks. */
 export function defaultTarget(turns: Turn[], seen: ReadonlySet<number>, from = 0): ReviewTarget {
   const first = unseenTurns(turns, seen, from)[0] ?? turns.filter((t) => t.reviewable).at(-1);
@@ -139,9 +154,19 @@ export function turnNav(turns: Turn[], seq: number | undefined, unread: Readonly
   return { current: turns.find((t) => t.seq === seq), index, total: numbered.length, prev, next, nextUnread };
 }
 
-/** What the session header offers for the Review: the turns left to read, else the session's totals (which open what main lacks). */
+/** What the Code tab says: the turns left to read, else the session's totals. */
 export function reviewEntry(o: { unread: number; reviewer: boolean; adds: number; dels: number }): { kind: "unread"; count: number } | { kind: "changes"; adds: number; dels: number } {
   return o.unread > 0 && !o.reviewer ? { kind: "unread", count: o.unread } : { kind: "changes", adds: o.adds, dels: o.dels };
+}
+
+/**
+ * What the Code tab opens on: the first turn to read when there are some ("unread"), unless it was left on one of them; else where it was
+ * left ("keep"); else what the default branch lacks ("changes").
+ */
+export function codeTarget(o: { unread: number[]; reviewer: boolean; left?: { scope: string; seq?: number } }): "unread" | "keep" | "changes" {
+  const reading = o.left?.scope === "turn" && o.left.seq !== undefined && o.unread.includes(o.left.seq);
+  if (o.unread.length && !o.reviewer && !reading) return "unread";
+  return o.left ? "keep" : "changes";
 }
 
 /**

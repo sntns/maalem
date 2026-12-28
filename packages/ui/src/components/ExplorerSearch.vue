@@ -10,7 +10,8 @@ import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** Search of the explorer: file names (instant, from the listing) and file contents with include/exclude globs (by the daemon, `git grep`). */
-const props = defineProps<{ mode: "session" | "repos" }>();
+// `pick`: where a repository file goes instead of the pane (the Workspace page shows it in place)
+const props = defineProps<{ mode: "session" | "repos"; pick?: (repoId: string, path: string) => void }>();
 const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
@@ -34,7 +35,7 @@ const places = computed<Place[]>(() => {
     const id = store.selectedId;
     return id ? [{ key: id, label: "", open: (p, l) => editor.openSessionFile(id, p, l), files: store.files[id] ?? [], run: (o) => store.search({ session: id }, o) }] : [];
   }
-  return store.wsRepos.map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p, l) => editor.openRepoFile(r.id, p, l), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
+  return store.wsRepos.map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p, l) => (props.pick ? props.pick(r.id, p) : editor.openRepoFile(r.id, p, l)), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
 });
 
 const active = computed(() => query.value.trim().length > 0);
@@ -109,7 +110,7 @@ defineExpose({ clear: () => (query.value = ""), active });
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="shrink-0 space-y-1 pb-1.5 pl-[26px] pr-3 max-md:pl-3 max-md:pt-1.5">
+    <div :class="cn('shrink-0 space-y-1 pb-1.5 max-md:pl-3 max-md:pt-1.5', mode === 'session' ? 'pl-4 pr-4 max-md:pr-3' : 'pl-[26px] pr-3')">
       <div class="relative">
         <input
           v-model="query"

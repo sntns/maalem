@@ -1,10 +1,11 @@
-import type { ContractVersion, HandoffInfo, HandoffStatus } from "@maalem/protocol";
+import { DECIDED_SHOWN, type ContractVersion, type HandoffInfo, type HandoffKind, type HandoffStatus } from "@maalem/protocol";
 import { Repo, toParams } from "./shared.js";
 
 /** Shared contracts, handoffs between sessions and the inbox of messages waiting for a session. */
 type HandoffRow = {
-  id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; from_remote: string | null; to_session: string | null; text: string; summary: string;
+  id: string; task_id: string | null; workspace_id: string | null; kind: HandoffKind; from_session: string; from_remote: string | null; to_session: string | null; text: string; summary: string;
   base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
+  outcome: "executed" | "failed" | null; result: string | null;
 };
 
 export interface InboxItem {
@@ -36,14 +37,33 @@ export class CoordinationRepo extends Repo {
     })();
   }
 
-  insertHandoff(h: HandoffInfo): void {
+  /** `key`: an agent request's idempotency key (one pending request per session and key: a second one is refused). */
+  insertHandoff(h: HandoffInfo, key?: string): void {
     this.db
       .query(
-        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, from_remote, to_session, text, summary, base_version, status, created_at)
-         VALUES ($id, $taskId, $workspaceId, $kind, $from, $fromRemote, $to, $text, $summary, $baseVersion, $status, $createdAt)`,
+        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, from_remote, to_session, text, summary, base_version, status, created_at, action_key)
+         VALUES ($id, $taskId, $workspaceId, $kind, $from, $fromRemote, $to, $text, $summary, $baseVersion, $status, $createdAt, $key)`,
       )
-      // `<session>@<daemon>` is a sender on another machine (see the migration)
-      .run(toParams(h.from.includes("@") ? { ...h, from: h.to!, fromRemote: h.from } : { ...h, fromRemote: undefined }));
+      // `<session>@<daemon>` is a sender on another machine: the row hangs on the receiving session (see the migration)
+      .run(toParams({ taskId: null, workspaceId: null, to: null, baseVersion: null, ...h, ...(h.from.includes("@") ? { from: h.to!, fromRemote: h.from } : { fromRemote: null }), outcome: undefined, result: undefined, key: key ?? null }));
+  }
+
+  /** The pending agent request this session made with this key. */
+  pendingActionByKey(fromSession: string, key: string): HandoffInfo | undefined {
+    const r = this.db.query("SELECT * FROM handoffs WHERE from_session = $s AND action_key = $k AND status = 'pending'").get({ $s: fromSession, $k: key }) as HandoffRow | null;
+    return r ? this.toHandoff(r) : undefined;
+  }
+
+  /** What came of an approved agent request (written once). */
+  setOutcome(id: string, outcome: "executed" | "failed", result: string): void {
+    this.db.query("UPDATE handoffs SET outcome = $o, result = $r WHERE id = $id AND outcome IS NULL").run({ $o: outcome, $r: result.slice(0, 2000), $id: id });
+  }
+
+  /** Approved agent requests that never ran (the daemon stopped first): failed, never run again. Returns their ids. */
+  abandonUnfinishedActions(reason: string): string[] {
+    const ids = (this.db.query("SELECT id FROM handoffs WHERE kind = 'action' AND status = 'approved' AND outcome IS NULL").all() as { id: string }[]).map((r) => r.id);
+    for (const id of ids) this.setOutcome(id, "failed", reason);
+    return ids;
   }
 
   getHandoff(id: string): HandoffInfo | undefined {
@@ -60,19 +80,37 @@ export class CoordinationRepo extends Repo {
       ...(r.reason ? { reason: r.reason } : {}),
       ...(r.decided_at != null ? { decidedAt: r.decided_at } : {}),
       ...(r.decided_by ? { decidedBy: r.decided_by } : {}),
+      ...(r.outcome ? { outcome: r.outcome } : {}),
+      ...(r.result ? { result: r.result } : {}),
     };
   }
 
-  /** Pending ones, plus the most recent decided ones (the UI shows a short history). */
+  /** Pending ones, plus the most recent decided ones of each workspace and kind (the UI shows a short history; contracts must not push the messages out).
+   * Pushed on every change: a decided contract older than those its task's page shows comes without its text (up to 100 000 characters). */
   listHandoffs(): HandoffInfo[] {
     const rows = this.db
       .query(
         `SELECT * FROM handoffs WHERE status = 'pending'
-         UNION ALL SELECT * FROM (SELECT * FROM handoffs WHERE status != 'pending' ORDER BY decided_at DESC LIMIT 100)
+         UNION ALL SELECT * FROM handoffs WHERE id IN (
+           SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY workspace_id, kind ORDER BY decided_at DESC) AS n FROM handoffs WHERE status != 'pending') WHERE n <= 100)
          ORDER BY created_at`,
       )
       .all() as HandoffRow[];
-    return rows.map((r) => this.toHandoff(r));
+    const newer = new Map<string | null, number>();
+    return rows
+      .reverse()
+      .map((r) => {
+        if (r.kind === "message" || r.status === "pending") return this.toHandoff(r);
+        const n = newer.get(r.task_id) ?? 0;
+        newer.set(r.task_id, n + 1);
+        return this.toHandoff(r.kind === "contract" && n >= DECIDED_SHOWN ? { ...r, text: "" } : r);
+      })
+      .reverse();
+  }
+
+  /** Only those that wait for a person (what a watching page is told). */
+  pendingHandoffs(): HandoffInfo[] {
+    return (this.db.query("SELECT * FROM handoffs WHERE status = 'pending' ORDER BY created_at").all() as HandoffRow[]).map((r) => this.toHandoff(r));
   }
 
   pendingHandoffCount(fromSession: string): number {

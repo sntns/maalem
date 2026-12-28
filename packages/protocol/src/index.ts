@@ -16,6 +16,7 @@ export * from "./history.js";
 export * from "./recipes.js";
 export * from "./usage.js";
 export * from "./queue.js";
+export * from "./attachments.js";
 export * from "./messages.js";
 export * from "./turns.js";
 export * from "./rules.js";

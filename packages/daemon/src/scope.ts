@@ -33,6 +33,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "files":
     case "file":
     case "tool_images":
+    case "attachment":
     case "artifact_content":
       return visible(look.sessionWorkspace(msg.session)) ? msg : null;
     case "delivery":
@@ -70,6 +71,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "user_token":
     case "relay_status":
     case "agent_check_result":
+    case "account_hint": // only ever a reply to the admin who asked
     case "clone_result":
     case "created":
     case "search_result":

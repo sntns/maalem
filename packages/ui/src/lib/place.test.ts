@@ -28,4 +28,10 @@ describe("place", () => {
     tab.setItem("maalem.place", "not json");
     expect(readPlace(tab, memory())).toEqual({});
   });
+
+  it("opens again on the Overview", () => {
+    const tab = memory();
+    writePlace({ view: { kind: "overview" } }, tab, memory());
+    expect(readPlace(tab, memory()).view).toEqual({ kind: "overview" });
+  });
 });

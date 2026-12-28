@@ -25,3 +25,10 @@ describe("foldPromptQueue", () => {
     expect(foldPromptQueue([q("a"), q("a"), ev("prompt_dequeued", { id: "zz" }), ev("update", {})]).map((x) => x.id)).toEqual(["a"]);
   });
 });
+
+describe("foldPromptQueue: a prompt another session's agent queued", () => {
+  test("keeps who it acts for and its hop, to be sent with them", () => {
+    expect(foldPromptQueue([q("a", { by: "agent:p1", onBehalfOf: "u1", hop: 2 })])[0]).toMatchObject({ by: "agent:p1", onBehalfOf: "u1", hop: 2 });
+    expect(foldPromptQueue([q("b", { hop: "x" })])[0]).not.toHaveProperty("hop");
+  });
+});

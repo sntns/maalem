@@ -154,3 +154,31 @@ describe("foldThread", () => {
     expect(foldThread([{ session: A, events: [ev("message_sent", { to: "sB", direct: true, text: "old" })] }])).toEqual([]);
   });
 });
+
+describe("prompts written by another session's agent (session_prompt)", () => {
+  const byAgent = (hop: number) => ev("user_prompt", { text: "do it", by: "agent:p1", onBehalfOf: "u1", hop });
+  test("they do not reset the chain as a person's prompt would: their hop carries on", () => {
+    expect(turnHop([person(), byAgent(3)])).toBe(3);
+    expect(turnHop([byAgent(3), person()])).toBe(0);
+  });
+  test("one without a hop counts as one more step, never as a person", () => {
+    expect(turnHop([fromPeers(2), ev("user_prompt", { text: "x", by: "agent:p1" })])).toBe(3);
+  });
+});
+
+describe("decideDelivery: between a session and its own sub-sessions", () => {
+  const base = { mode: "approve" as const, linked: false, sameWorkspace: true, hop: 1, sentThisTurn: 0 };
+  test("an unattended sender talks to its parent or descendants directly, whatever the setting", () => {
+    expect(decideDelivery({ ...base, family: true, senderUnattended: true })).toEqual({ deliver: true });
+    expect(decideDelivery({ ...base, mode: "linked", family: true, senderUnattended: true })).toEqual({ deliver: true });
+  });
+  test("an attended sender, a stranger, or another workspace keep the setting", () => {
+    expect(decideDelivery({ ...base, family: true, senderUnattended: false })).toEqual({ deliver: false, held: "mode" });
+    expect(decideDelivery({ ...base, family: false, senderUnattended: true })).toEqual({ deliver: false, held: "mode" });
+    expect(decideDelivery({ ...base, family: true, senderUnattended: true, sameWorkspace: false })).toEqual({ deliver: false, held: "mode" });
+  });
+  test("the loop and fan-out guards still hold", () => {
+    expect(decideDelivery({ ...base, family: true, senderUnattended: true, hop: MAX_PEER_HOPS + 1 })).toEqual({ deliver: false, held: "loop" });
+    expect(decideDelivery({ ...base, family: true, senderUnattended: true, sentThisTurn: MAX_AUTO_PER_TURN })).toEqual({ deliver: false, held: "fanout" });
+  });
+});

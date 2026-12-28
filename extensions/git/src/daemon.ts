@@ -28,7 +28,7 @@ export default defineExtension({
   description: "Commit graph of the workspace repositories (including session branches and remote branches), with messages, diffs and blame.",
   activate() {
     return {
-      settings: [{ key: "git.pollSeconds", label: "Rafraîchissement du graphe Git", description: "Intervalle, en secondes, entre deux relectures de l'historique quand l'onglet Git est visible.", category: "Git", scopes: ["application", "user"], type: "number", default: 4, min: 2, max: 120 }],
+      settings: [{ key: "git.pollSeconds", label: "Rafraîchissement du graphe Git", description: "Entre deux relectures de l'historique, tant que l'onglet est visible.", category: "Git", scopes: ["application", "user"], type: "number", default: 4, min: 2, max: 120, unit: "s" }],
       handlers: {
         // The history of all refs, newest first, `limit` commits from `skip`.
         async log(data, req) {

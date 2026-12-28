@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
 import type { HandoffInfo, PendingAsk, SessionState, SessionSummary } from "@maalem/protocol";
+import { sessionTree } from "./sessiontree";
 
 /** Why a session needs the human, most urgent first. */
 export type AttentionKind = "approval" | "error" | "handoff" | "done";
@@ -29,6 +30,9 @@ export interface AttentionInput {
   lastVisit: number;
 }
 
+/** The session a proposal waits under: the one that made it, or the one it is for when it comes from another machine (`<session>@<daemon>`). */
+export const waitsUnder = (h: Pick<HandoffInfo, "from" | "to">): string => (h.from.includes("@") ? (h.to ?? "") : h.from);
+
 /**
  * What waits on the human, one item per session (the most urgent reason wins), most urgent first.
  * Nothing here is stored: it is a view of session state, so it clears by itself as the human acts.
@@ -37,8 +41,7 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const s of i.sessions) {
     if (s.state === "closed") continue;
-    // a message from another machine has no sender here: it waits under the session it is for
-    const pendingHandoffs = i.handoffs.filter((h) => h.status === "pending" && (h.from === s.id || (h.from.includes("@") && h.to === s.id)));
+    const pendingHandoffs = i.handoffs.filter((h) => h.status === "pending" && waitsUnder(h) === s.id);
     const turnEnd = i.lastTurnEnd[s.id] ?? 0;
     const unseen = turnEnd > (i.seenAt[s.id] ?? i.lastVisit);
     if (s.pendingApprovals > 0 || s.state === "waiting-approval") items.push({ sessionId: s.id, kind: "approval", title: s.title, count: Math.max(1, s.pendingApprovals), ...(s.ask ? { ask: s.ask } : {}), since: turnEnd || s.createdAt });
@@ -48,6 +51,10 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   }
   return items.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
+
+/** The proposals and messages held for the person that `items` does not tell: their session is closed, or has a more urgent reason to be there. */
+export const heldBesides = (handoffs: HandoffInfo[], items: AttentionItem[]): HandoffInfo[] =>
+  handoffs.filter((h) => h.status === "pending" && !items.some((i) => i.kind === "handoff" && i.sessionId === waitsUnder(h)));
 
 /** One thing waiting where the page does not look: on another machine, or in another workspace. */
 export interface ElsewhereItem extends AttentionItem {
@@ -78,6 +85,9 @@ export function elsewhereItems(
   return all.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
 
+/** Something waits on the person that is not on screen: in another session (`shown` = the one on screen), or elsewhere. A turn that ended does not wait. */
+export const waitsAway = (here: AttentionItem[], elsewhere: AttentionItem[], shown?: string): boolean => [...here.filter((i) => i.sessionId !== shown), ...elsewhere].some((i) => i.kind !== "done");
+
 /** How many of each kind, most urgent first: the summary of what happened while the person was away. */
 export function attentionCounts(items: AttentionItem[]): [AttentionKind, number][] {
   return (Object.keys(ORDER) as AttentionKind[]).map((k): [AttentionKind, number] => [k, items.filter((i) => i.kind === k).length]).filter(([, n]) => n > 0);
@@ -107,7 +117,10 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
   },
 };
 
-/** The colour a session is drawn with (rail pastilles, palette): what it is doing, or what it waits on. */
+/** What a session is at, in words: what it waits on (`item`, its entry in `attentionItems`), else its state. */
+export const sessionSaid = (s: SessionSummary, item?: AttentionItem): string => (item ? ATTENTION_LABEL[item.kind] : t(`stateBadge.${s.state}`));
+
+/** The colour a session is drawn with (the left column's dots, palette): what it is doing, or what it waits on. */
 export type SessionTone = "waiting" | "error" | "working" | "done" | "idle";
 
 /** The tone of a state alone (the state badge): what the session waits on is not in it. */
@@ -135,19 +148,28 @@ export const TONE_CLASS: Record<SessionTone, { dot: string; text: string }> = {
   idle: { dot: "bg-muted-foreground/50", text: "text-muted-foreground" },
 };
 
-/** The sessions of the rail (the side panel hidden): the open ones but reviewers, in the order given; the selected one always. */
+/** How much goes on in a workspace, for the menu that switches: what waits on the person, the turns ended unseen, the open sessions. */
+export interface WorkspaceCounts { waiting: number; done: number; sessions: number }
+export function workspaceCounts(sessions: SessionSummary[], items: { kind: AttentionKind }[]): WorkspaceCounts {
+  const done = items.filter((i) => i.kind === "done").length;
+  return { waiting: items.length - done, done, sessions: railSessions(sessions).length };
+}
+
+/** The sessions of the left column: the open ones but reviewers, in the order given; the selected one always. */
 export function railSessions(sessions: SessionSummary[], selectedId = ""): SessionSummary[] {
   return sessions.filter((s) => s.id === selectedId || (s.state !== "closed" && !s.reviewOf));
 }
 
-export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[] };
+/** `depths[i]`: how far `sessions[i]` is indented (a sub-session under its parent, `lib/sessiontree.ts`). */
+export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[]; depths: number[] };
 
 /** Lower case, without accents: "Échap" matches "echap". */
 export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 /**
  * The session palette: what waits on the person first (in the inbox's order), then the sessions at work,
- * then the others in the order given. Closed sessions are left out; `query` filters titles. Empty sections are dropped.
+ * then the others in the order given. Closed sessions are left out; `query` filters titles. Empty sections are dropped. Within a
+ * section a sub-session comes right under its parent when both are in it (one waiting on the person stays in the first section).
  */
 export function paletteSections(sessions: SessionSummary[], items: AttentionItem[], query = ""): PaletteSection[] {
   const q = fold(query.trim());
@@ -156,10 +178,10 @@ export function paletteSections(sessions: SessionSummary[], items: AttentionItem
   const attention = items.map((i) => byId.get(i.sessionId)).filter((s): s is SessionSummary => !!s);
   const rest = listed.filter((s) => !attention.includes(s));
   const running = rest.filter((s) => s.state === "working" || s.state === "starting");
-  const sections: PaletteSection[] = [
-    { key: "attention", sessions: attention },
-    { key: "running", sessions: running },
-    { key: "others", sessions: rest.filter((s) => !running.includes(s)) },
-  ];
+  const section = (key: PaletteSection["key"], list: SessionSummary[]): PaletteSection => {
+    const rows = sessionTree(list);
+    return { key, sessions: rows.map((r) => r.session), depths: rows.map((r) => r.depth) };
+  };
+  const sections = [section("attention", attention), section("running", running), section("others", rest.filter((s) => !running.includes(s)))];
   return sections.filter((x) => x.sessions.length);
 }

@@ -3,8 +3,6 @@ import type { miscFr } from "./misc.fr";
 /** English messages of the "misc" area: same shape as the French file. */
 export const miscEn: typeof miscFr = {
   preview: {
-    all: "Show all panels (+{n})",
-    useful: "Only useful panels",
     agentShows: "The agent opened the {panel} panel",
     open: "Open",
     noteShown: "Agent opened the {panel} preview {url}",
@@ -70,32 +68,40 @@ export const miscEn: typeof miscFr = {
     footer: "The preview loads the server from your browser: when remote, forward the port (e.g. {code}). If the page refuses to be framed, use \"Open in a tab\"."
   },
   settingsView: {
+    outOfRange: "Between {min} and {max}.",
     title: "Settings",
     tabs: {
-      user: {
-        label: "User",
-        hint: "Your preferences, across all workspaces and all your devices."
-      },
-      workspace: {
-        label: "Workspace",
-        hint: "Specific to the open workspace: they take precedence over yours. Admins only."
-      },
-      application: {
-        label: "Application",
-        hint: "For the whole installation (the daemon): defaults for everyone. Admins only."
-      }
+      user: { label: "My preferences", hint: "Yours, in every workspace and on all your devices." },
+      application: { label: "Whole installation", hint: "What holds for everyone, unless a workspace decides otherwise." },
     },
-    search: "Search settings",
-    openWorkspace: "Open a workspace to set its settings.",
+    groups: {
+      appearance: "Appearance",
+      work: "While working",
+      newSessions: "New sessions",
+      autonomy: "What agents do on their own",
+      checks: "Checks",
+      budgets: "Budget",
+      updates: "Updates",
+      other: "Extensions",
+    },
+    search: "Search the settings",
+    ofWorkspace: "{name} workspace",
+    ofAWorkspace: "Of a workspace",
+    openWorkspace: "Open a workspace to change these settings: they are on its page.",
     adminOnly: "Only administrators change these settings. You see them as they are.",
     noneMatch: "No matching setting.",
-    noneAtLevel: "No setting at this level.",
-    modifiedHere: "Modified at this level",
-    resetTitle: "Back to the inherited value",
-    reset: "reset",
-    overridden: "Overridden by the workspace \"{name}\".",
-    yes: "Yes",
-    no: "No"
+    modifiedHere: "Set here",
+    reset: "Reset",
+    copyKey: "Copy the key",
+    overridden: "The workspace \"{name}\" decides otherwise.",
+    origin: {
+      default: "Default value.",
+      application: "Comes from the whole installation.",
+      user: "Comes from your preferences.",
+      workspace: "Comes from the workspace \"{name}\".",
+    },
+    on: "on",
+    off: "off",
   },
   settingCategories: {
     appearance: "Appearance",
@@ -106,144 +112,153 @@ export const miscEn: typeof miscFr = {
     budgets: "Budgets",
     security: "Security",
     updates: "Updates",
-    preview: "Preview"
+    preview: "Session views"
   },
   settingDefs: {
-    preview: { tabs: { label: "Preview tabs", description: "The Preview tabs shown for this workspace, comma-separated (services, web, api, ext:<extension>:<tab>). Empty: all of them. Easier to set from the workspace page." } },
-    git: { pollSeconds: { label: "Git graph refresh", description: "Interval, in seconds, between two reads of the history while the Git tab is visible." } },
-    github: { pollSeconds: { label: "GitHub refresh", description: "Interval, in seconds, between two reads of the list and of the open request while the tab is visible (mind the API's rate limits)." } },
-    gitlab: { pollSeconds: { label: "GitLab refresh", description: "Interval, in seconds, between two reads of the list and of the open request while the tab is visible (mind the API's rate limits)." } },
     ui: {
       theme: {
         label: "Theme",
-        description: "Colours of the interface: dark, light, or as the system.",
-        options: {
-          dark: "Dark",
-          light: "Light",
-          system: "System"
-        }
+        description: "Dark, light, or as the system.",
+        options: { dark: "Dark", light: "Light", system: "System" },
       },
       zoom: {
-        label: "Interface zoom",
-        description: "Scale of all text and spacing, as a percentage."
+        label: "Zoom",
+        description: "Size of the text and of the spacing.",
       },
       codeFontFamily: {
         label: "Code font",
-        description: "Monospace font for code and diffs (for example \"JetBrains Mono\"). Empty: Geist Mono. It must be installed on your machine."
+        description: "A monospace font installed on your machine.",
       },
       language: {
-        label: "Interface language",
-        description: "Language of menus and messages. Default: English. \"Automatic\" follows the browser's. Texts that are not translated yet stay in French.",
-        options: {
-          auto: "Automatic",
-          fr: "Français",
-          en: "English"
-        }
+        label: "Language",
+        description: "Menus and messages.",
+        options: { auto: "Automatic", fr: "Français", en: "English" },
       },
       notifications: {
-        label: "Desktop notifications",
-        description: "Show a notification when a session waits for your approval, fails or finishes a turn, if you are not looking at it. The browser or the app asks for permission the first time."
-      }
+        label: "Notifications",
+        description: "When a session waits for you, fails or finishes a turn.",
+        details: "Only if you are not looking at the session. The browser or the app asks for permission the first time.",
+      },
     },
     sessions: {
-      defaultMode: {
-        label: "Default permission mode",
-        description: "The mode a session starts in. It does not change a session whose mode was already chosen. Modes that act without asking concern every member: only an admin sets this.",
-        options: {
-          default: "Manual (ask)",
-          acceptEdits: "Accept edits",
-          plan: "Plan",
-          auto: "Auto",
-          bypassPermissions: "Allow everything"
-        }
-      },
       resumeOnStart: {
-        label: "Resume sessions at start",
-        description: "When the daemon restarts, brings back the agent of this workspace's sessions that were active when it stopped (at most 8, the most recent). Otherwise they stay suspended until the next message."
+        label: "Resume at start",
+        description: "Restarts the active sessions when Maalem restarts.",
+        details: "At most 8 sessions, the most recent. The others stay suspended until the next message.",
       },
       defaultAgent: {
-        label: "Default agent",
-        description: "The agent preselected when creating a session (an identifier provided by an extension, for example claude-code)."
-      }
+        label: "Agent",
+        description: "The one offered at the start.",
+      },
+      defaultMode: {
+        label: "Mode",
+        description: "What a new session may do without asking.",
+        details: "The mode a session starts in; it can be changed later in the session, and a session whose mode was already chosen keeps it. Modes that act without asking concern every member: only an admin sets this.",
+        options: { default: "Manual (ask)", acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", bypassPermissions: "Allow everything" },
+      },
+    },
+    preview: {
+      tabs: {
+        label: "Session tabs",
+        description: "The views always shown under a session's title, besides the code. The others stay in “More”.",
+      },
     },
     review: {
-      autoOpen: { label: "Open the review when the agent is done", description: "When the agent hands back with turns you have not read, the Review opens at the right of the Transcript on the first one. Never while you type, when the pane shows something else, or on a phone: only the \"turns to review\" pastille shows then." },
       tree: {
-        label: "Review tree",
-        description: "Left column of the Review view. \"Changed files\": only what the session changed, in its folders (like GitHub). \"All files\": the whole worktree, changed files in color (added in green, modified in orange, deleted in red).",
-        options: {
-          changed: "Changed files",
-          all: "All files"
-        }
-      }
+        label: "Files of the code to review",
+        description: "What the tree shows at full width.",
+        details: "\"Changed\": only what the session changed, in its folders. \"All\": the whole worktree, changes coloured (green added, amber modified, red deleted).",
+        options: { changed: "Changed", all: "All" },
+      },
+      autoOpen: {
+        label: "Open the code at the end of a turn",
+        description: "Only if you are not writing.",
+        details: "When the agent hands back turns you have not read, the code opens at the right of the conversation on the first one. Never if the pane shows something else, nor on a phone: only \"to review\" then shows on the Code tab.",
+      },
     },
     coordination: {
       delivery: {
         label: "Messages between sessions",
-        description: "An agent can list the other open sessions, from all workspaces, and write to them (\"peers\" and \"send_message\" tools). Messages are read in the \"Messages\" thread, not in the Transcripts. \"Ask me\": each message waits for your approval. \"Linked sessions\": delivered at once between two sessions you have linked (\"Links\" button); the others wait. \"Automatic\": delivered at once. Between two workspaces, the stricter of the two settings applies. In every case, beyond 10 exchanges in a row between agents without you, or 3 messages sent by one session in one turn, the next ones wait for your approval.",
-        options: {
-          approve: "Ask me",
-          linked: "Linked sessions",
-          auto: "Automatic"
-        }
+        description: "When an agent writes to another session's agent.",
+        details: "An agent can list the other open sessions, from all workspaces, and write to them (\"peers\" and \"send_message\" tools). \"Ask me\": each message waits for your approval. \"Linked sessions\": delivered at once between two sessions you have linked (\"Links\" button); the others wait. \"Automatic\": delivered at once. Between two workspaces, the stricter of the two settings applies. In every case, beyond 10 exchanges in a row between agents without you, or 3 messages sent by one session in one turn, the next ones wait for your approval.",
+        options: { approve: "Ask me", linked: "Linked sessions", auto: "Automatic" },
       },
-      remote: { label: "Messages between machines", description: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine always waits for your approval, whatever \"Messages between sessions\" says. Off: this machine neither sends nor receives them." }
+      remote: { label: "Messages between machines", description: "With the sessions of your other machines.", details: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine always waits for your approval, whatever \"Messages between sessions\" says. Off: this machine neither sends nor receives them." },
     },
     checks: {
       runOnTurnEnd: {
-        label: "Run checks at the end of each turn",
-        description: "When a session of this workspace finishes a turn, its checks (tests, lint…) are run automatically in its worktree."
+        label: "Run at the end of each turn",
+        description: "In the worktree of the session that just finished.",
       },
       requireForMerge: {
-        label: "Require green checks to merge",
-        description: "A session's local merge is refused until all the workspace's checks have passed on its current code. An admin can override by giving a reason, which is logged."
-      }
+        label: "Require to merge",
+        description: "No merge until everything is green.",
+        details: "All the workspace's checks must have passed on the session's current code, for a local merge and for a pull request alike. An admin can override a merge by giving a reason, which is logged.",
+      },
     },
     budget: {
       session: {
         cost: {
-          label: "Cost budget per session",
-          description: "Maximum cost of a session, in the currency the agent declares (0: no budget). Near the limit the session flags it; at the limit it receives no more instructions until an admin raises the budget (if the mode is \"stop\")."
-        }
+          label: "Budget per session",
+          description: "Maximum cost of one session.",
+          details: "In the currency the agent declares; 0: no budget. Near the limit the session says so; at the limit it receives no more instructions until an admin raises the budget (if the setting is \"Stop\").",
+        },
       },
       weekly: {
         cost: {
-          label: "Cost budget per week",
-          description: "Maximum cost of all the workspace's sessions over a week (from Monday 00:00 UTC), 0: no budget. Once reached, no session of the workspace receives instructions until the next week or a raise."
-        }
+          label: "Budget per week",
+          description: "Maximum cost of all the workspace's sessions.",
+          details: "The week starts on Monday at 00:00 UTC; 0: no budget. Once reached, no session of the workspace receives instructions until the next week or a raise (if the setting is \"Stop\").",
+        },
       },
       warnAt: {
-        label: "Alert threshold (%)",
-        description: "Share of the budget from which a warning is given."
+        label: "Alert threshold",
+        description: "Share of the budget from which a warning is given.",
       },
       mode: {
-        label: "When the budget is reached",
-        description: "\"Warn\" records the event without blocking anything; \"Stop\" interrupts the current turn and refuses new instructions.",
-        options: {
-          stop: "Stop",
-          warn: "Warn only"
-        }
-      }
+        label: "Budget reached",
+        description: "What happens at the limit.",
+        details: "\"Warn\" records the event without blocking anything; \"Stop\" interrupts the current turn and refuses new instructions.",
+        options: { stop: "Stop", warn: "Warn" },
+      },
     },
     agents: {
       confinement: {
-        label: "Confine agents",
-        description: "\"Files\": a session's agent can only write in the session's worktrees (and its own working folders), and cannot read your secrets (~/.ssh, ~/.aws, tokens…), Maalem's data or other sessions' worktrees. The network stays open. Applies the next time the agent starts. If the machine cannot confine (macOS: sandbox-exec; Linux: bubblewrap), the session refuses to start rather than run unprotected.",
-        options: {
-          off: "Disabled",
-          files: "Files"
-        }
-      }
+        label: "File access",
+        description: "Where agents can write, and whether they can read your secrets.",
+        details: "\"Worktrees only\": a session's agent can only write in the session's worktrees (and its own working folders), and cannot read your secrets (~/.ssh, ~/.aws, tokens…), Maalem's data or other sessions' worktrees. The rest of the disk stays readable, and the network open. Applies the next time the agent starts. If the machine cannot confine (macOS: sandbox-exec; Linux: bubblewrap), the session refuses to start rather than run unprotected. Your checks are not confined.",
+        options: { off: "Whole machine", files: "Worktrees only" },
+      },
     },
     update: {
       autoCheck: {
-        label: "Check for updates",
-        description: "The desktop app looks for a new version on GitHub at startup, then every six hours."
+        label: "Look for updates",
+        description: "On GitHub, at start and then every six hours.",
       },
       prerelease: {
-        label: "Pre-release versions",
-        description: "Also offer versions marked \"pre-release\" on GitHub."
-      }
-    }
+        label: "Preliminary versions",
+        description: "Offer the \"pre-releases\" too.",
+      },
+    },
+    git: {
+      pollSeconds: {
+        label: "Git graph refresh",
+        description: "Between two reads of the history, while the tab is visible.",
+      },
+    },
+    github: {
+      pollSeconds: {
+        label: "GitHub refresh",
+        description: "Between two reads of the requests, while the tab is visible.",
+        details: "Each read counts towards the API's rate limits: too short an interval uses them up.",
+      },
+    },
+    gitlab: {
+      pollSeconds: {
+        label: "GitLab refresh",
+        description: "Between two reads of the requests, while the tab is visible.",
+        details: "Each read counts towards the API's rate limits: too short an interval uses them up.",
+      },
+    },
   },
 };

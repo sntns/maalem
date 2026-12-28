@@ -2,6 +2,7 @@
 import { Boxes, Check, CircleAlert, FolderOpen, GitBranch, Globe, LoaderCircle } from "@lucide/vue";
 import type { AgentCheckStep } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
+import AccountForm from "./AccountForm.vue";
 import FolderPicker from "./FolderPicker.vue";
 import GettingStarted from "./GettingStarted.vue";
 import { Button } from "@/components/ui/button";
@@ -15,16 +16,20 @@ import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
-/** First launch: an agent that works, the sessions it already kept here (which make the workspace and add the repositories), or a workspace and a repository by hand, then the first steps. */
+/** First launch: one's name, an agent that works, the sessions it already kept here (which make the workspace and add the repositories), or a workspace and a repository by hand, then the first steps. */
 const store = useMaalem();
 const { t } = useI18n();
-type StepId = "agent" | "sessions" | "workspace" | "repo" | "ready";
+type StepId = "you" | "agent" | "sessions" | "workspace" | "repo" | "ready";
 // an agent that keeps no history has nothing to recover
-const ORDER = computed<StepId[]>(() => ["agent", ...(hasHistory.value ? (["sessions"] as const) : []), "workspace", "repo", "ready"]);
-const LABEL: Record<StepId, string> = { agent: "onboarding.stepAgent", sessions: "onboarding.stepSessions", workspace: "onboarding.stepWorkspace", repo: "onboarding.stepRepo", ready: "onboarding.stepReady" };
+const ORDER = computed<StepId[]>(() => ["you", "agent", ...(hasHistory.value ? (["sessions"] as const) : []), "workspace", "repo", "ready"]);
+const LABEL: Record<StepId, string> = { you: "onboarding.stepYou", agent: "onboarding.stepAgent", sessions: "onboarding.stepSessions", workspace: "onboarding.stepWorkspace", repo: "onboarding.stepRepo", ready: "onboarding.stepReady" };
 // resume where the person left off
-const step = ref<StepId>(store.wsRepos.length ? "ready" : store.workspace ? "repo" : testedAgents.value.length ? "workspace" : "agent");
+const step = ref<StepId>(store.wsRepos.length ? "ready" : store.workspace ? "repo" : testedAgents.value.length ? "workspace" : "you");
 const at = computed(() => ORDER.value.indexOf(step.value));
+
+// ---- who one is: the daemon named its first account after the machine's user; an agent's account may know better. Nothing changes unless it is saved.
+const hint = ref<{ name?: string; email?: string }>();
+if (step.value === "you") void (store.isAdmin && !store.me?.email ? store.accountHint() : Promise.resolve({})).then((h) => (hint.value = h));
 
 // ---- agent
 const chosen = ref("");
@@ -138,8 +143,15 @@ function skip() {
         </ol>
       </header>
 
-      <!-- 1. agent -->
-      <section v-if="step === 'agent'" class="flex flex-col gap-3" :aria-label="t('onboarding.chooseAgentLabel')">
+      <!-- 1. who one is -->
+      <section v-if="step === 'you'" class="flex flex-col gap-3" :aria-label="t('onboarding.stepYou')">
+        <h2 class="text-base font-medium">{{ t("onboarding.you") }}</h2>
+        <p class="text-sm text-muted-foreground">{{ t("onboarding.youIs") }}</p>
+        <AccountForm v-if="hint" :hint="hint" :submit="t('onboarding.continue')" class="max-w-sm" @saved="step = 'agent'"><Button variant="ghost" size="sm" @click="step = 'agent'">{{ t("onboarding.later") }}</Button></AccountForm>
+      </section>
+
+      <!-- 2. agent -->
+      <section v-else-if="step === 'agent'" class="flex flex-col gap-3" :aria-label="t('onboarding.chooseAgentLabel')">
         <h2 class="text-base font-medium">{{ t("onboarding.chooseAgent") }}</h2>
         <p class="text-sm text-muted-foreground">{{ t("onboarding.agentIs") }}</p>
         <p v-if="!usable.length" class="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">{{ t("onboarding.noAgent") }}</p>
@@ -181,7 +193,7 @@ function skip() {
         <button v-if="!passed && chosen" type="button" class="self-end text-xs text-muted-foreground underline" @click="afterAgent">{{ t("onboarding.continueUntested") }}</button>
       </section>
 
-      <!-- 2. the sessions the agent already has here -->
+      <!-- 3. the sessions the agent already has here -->
       <section v-else-if="step === 'sessions'" class="flex flex-col gap-3" :aria-label="t('onboarding.stepSessions')">
         <h2 class="text-base font-medium">{{ past?.loading && !total ? t("onboarding.lookingForSessions") : total ? t("onboarding.found", { sessions: t("claudeSessions.sessionsCount", { count: total }, total), projects: t("claudeSessions.projectsCount", { count: projects.length }, projects.length) }) : already ? t("onboarding.allRecovered", { count: already }, already) : t("onboarding.foundNone") }}</h2>
         <p v-if="past?.error" class="text-sm text-red-300" role="alert">{{ past.error }}</p>
@@ -206,7 +218,7 @@ function skip() {
         </footer>
       </section>
 
-      <!-- 3. workspace -->
+      <!-- 4. workspace -->
       <section v-else-if="step === 'workspace'" class="flex flex-col gap-3" :aria-label="t('onboarding.createWorkspaceLabel')">
         <h2 class="text-base font-medium">{{ t("onboarding.createWorkspace") }}</h2>
         <p class="text-sm text-muted-foreground">{{ t("onboarding.workspaceIs") }}</p>
@@ -218,7 +230,7 @@ function skip() {
         <footer class="flex justify-between"><Button variant="ghost" size="sm" @click="step = hasHistory ? 'sessions' : 'agent'">{{ t("onboarding.back") }}</Button><Button variant="ghost" size="sm" @click="skip">{{ t("onboarding.skip") }}</Button></footer>
       </section>
 
-      <!-- 4. repository -->
+      <!-- 5. repository -->
       <section v-else-if="step === 'repo'" class="flex flex-col gap-3" :aria-label="t('onboarding.addRepoLabel')">
         <h2 class="text-base font-medium">{{ t("onboarding.addRepo", { name: store.workspace?.name ?? "" }) }}</h2>
         <p class="text-sm text-muted-foreground">{{ t("onboarding.repoIs") }}</p>
@@ -248,7 +260,7 @@ function skip() {
         <footer class="flex justify-between"><Button variant="ghost" size="sm" @click="step = 'workspace'">{{ t("onboarding.back") }}</Button><Button variant="ghost" size="sm" @click="skip">{{ t("onboarding.skip") }}</Button></footer>
       </section>
 
-      <!-- 5. first steps -->
+      <!-- 6. first steps -->
       <GettingStarted v-else embedded @done="dismissWizard" />
     </div>
   </div>

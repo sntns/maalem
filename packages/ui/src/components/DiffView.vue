@@ -3,9 +3,9 @@ import { DEFAULT_AGENT } from "@maalem/protocol";
 import { Bot, ChevronDown, Eye, FileDiff, MessageSquarePlus, Send } from "@lucide/vue";
 import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import ChecksPanel from "./ChecksPanel.vue";
-import DeliveryPanel from "./DeliveryPanel.vue";
+import Counts from "./Counts.vue";
 import ReviewBar from "./ReviewBar.vue";
+import ReviewFiles from "./ReviewFiles.vue";
 import ReviewTree from "./ReviewTree.vue";
 import TurnStrip from "./TurnStrip.vue";
 import SideColumn from "./SideColumn.vue";
@@ -16,9 +16,10 @@ import WhenNear from "./WhenNear.vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type DiffFile, type DiffLine, parseDiff, STATUS_LETTER, statusColour } from "@/lib/diff";
+import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
+import { fileName, groupFiles } from "@/lib/reviewgroups";
 import ReviewComment from "./ReviewComment.vue";
 import { createDiffLoader } from "@/lib/diffloader";
 import { openTurn } from "@/lib/sessionviews";
@@ -65,13 +66,19 @@ const answer = computed(() => (narrow.value?.key === narrowKey.value ? narrow.va
 const commits = computed(() => answer.value?.commits ?? []);
 const state = computed(() => (scope.value === "all" ? whole.value : scope.value === "turn" && !seq.value ? [] : answer.value?.parts));
 // One diff per repository; with several repos, file paths are qualified `<repo>/<path>` (same as the daemon's file API).
-const files = computed(() => {
+const changed = computed(() => {
   const parts = state.value ?? [];
   return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
 });
 // beside the Transcript the pane is narrow: a list of the files instead of the tree, which comes back when the pane takes the whole width
 const editor = useEditor();
 const wide = computed(() => editor.view.maximized);
+const groups = computed(() => groupFiles([...changed.value]));
+const folderOf = computed(() => new Map(groups.value.flatMap((g) => g.files.map((f) => [f.path, g.label] as const))));
+// the diffs come in the order of the list above them; beside the tree, in the tree's
+const files = computed(() => (wide.value && !isMobile.value ? changed.value : groups.value.flatMap((g) => g.files)));
+/** A phone has no list: each folder's name stands before its first file. */
+const heads = computed(() => new Map(isMobile.value ? groups.value.map((g) => [g.files[0]!.path, g]) : []));
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
@@ -110,9 +117,6 @@ const pick = (path: string, l: DiffLine) => {
   const a = anchorOf(path, l);
   if (a) startDraft(a);
 };
-// delivering reads the repositories: only once asked for
-const delivering = ref(false);
-watch(() => store.selectedId, () => (delivering.value = false));
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
 // on a turn, its own deleted lines' comments are placed (lib/review.ts); elsewhere they are listed with their turn
@@ -128,9 +132,7 @@ const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === sto
 const reviewAgent = ref("");
 const usableAgents = computed(() => store.agents.filter((a) => a.available));
 watch(usableAgents, (l) => { if (!l.some((a) => a.id === reviewAgent.value)) reviewAgent.value = l.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? l.find((a) => a.id === DEFAULT_AGENT)?.id ?? l[0]?.id ?? ""; }, { immediate: true });
-const showChecks = ref(false);
 const showCommits = ref(false);
-const failingChecks = computed(() => store.checkResults.filter((r) => r.status !== "running" && r.status !== "passed" && !r.stale).length);
 const shownTurn = computed(() => store.turns.find((x) => x.seq === seq.value));
 const reviewing = computed(() => reviewers.value.some((s) => s.state === "working" || s.state === "starting"));
 const canReview = computed(() => !!store.selected && !store.selected.reviewOf && (store.selected.state === "idle" || store.selected.state === "suspended") && !reviewing.value);
@@ -225,14 +227,12 @@ watch(
 </script>
 
 <template>
-  <div class="flex h-full min-h-0">
+  <div class="flex h-full min-h-0 flex-col">
+  <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" @commits="showCommits = !showCommits" @review="store.startReview(reviewAgent)" />
   <SideColumn name="review">
   <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" :touched-by="byFile.byFile" :capped="byFile.capped" :turn="scope === 'turn' ? shownTurn?.n : undefined" @goto="goto" @turn="goToTurn" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
-    <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" :failing-checks="failingChecks" class="sticky top-0 z-30 bg-background" @toggle="(w) => (w === 'checks' ? (showChecks = !showChecks) : w === 'delivery' ? (delivering = !delivering) : (showCommits = !showCommits))" @review="store.startReview(reviewAgent)" />
     <TurnStrip v-if="wide && !isMobile && scope === 'turn' && store.turns.some((x) => x.n !== undefined)" :seq="seq" :file="lookedAt" :touched-by="byFile.byFile" />
-    <div v-if="showChecks && store.wsChecks.length" class="border-b px-4 py-3"><ChecksPanel /></div>
-    <DeliveryPanel v-if="delivering && store.selected && !store.selected.reviewOf" class="border-b px-4 py-3" :session="store.selected.id" :task-title="store.selected.title" />
     <ul v-if="showCommits && commits.length" class="max-h-56 overflow-auto border-b px-4 py-2 text-xs">
       <li v-for="c in commits" :key="c.mount + c.hash" class="flex items-center gap-2 py-0.5" :class="c.onMain && 'text-muted-foreground'">
         <span class="shrink-0 font-mono text-muted-foreground">{{ c.hash.slice(0, 7) }}</span>
@@ -241,9 +241,9 @@ watch(
         <span class="ml-auto shrink-0 tabular-nums text-muted-foreground">{{ new Date(c.at).toLocaleDateString(formatTag) }}</span>
       </li>
     </ul>
-    <div v-if="scope === 'turn' && shownTurn && (shownTurn.opening || shownTurn.outside)" class="border-b bg-muted/20 px-4 py-2 text-xs">
+    <div v-if="scope === 'turn' && shownTurn && (shownTurn.opening || shownTurn.outside)" class="border-b px-4 py-2 text-xs">
       <template v-if="shownTurn.outside"><span class="text-muted-foreground">{{ t("reviewBar.outsideWhat") }}</span></template>
-      <template v-else><span class="block text-[0.6875rem] text-muted-foreground">{{ t("reviewBar.opening") }}</span>« {{ shownTurn.opening }} »</template>
+      <template v-else><p class="line-clamp-2 text-muted-foreground" :title="`${t('reviewBar.opening')} : ${shownTurn.opening}`"><span class="sr-only">{{ t("reviewBar.opening") }} </span>« {{ shownTurn.opening }} »</p></template>
     </div>
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <p v-else-if="answer?.error && scope !== 'all'" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
@@ -252,20 +252,12 @@ watch(
     </div>
     <div v-else class="flex flex-col">
       <p v-if="store.selected?.reviewOf" class="px-4 py-2 text-xs text-muted-foreground">{{ t("diffView.reviewerSession") }}</p>
-      <ul v-if="!wide && !isMobile" class="mb-2 border-y py-1 font-mono text-xs" :aria-label="t('reviewTree.changed')">
-        <li v-for="f in files" :key="f.path">
-          <button type="button" class="flex w-full items-center gap-2 px-4 py-0.5 text-left hover:bg-accent/50" :title="f.path" @click="goto(f.path)">
-            <span :class="cn('w-3 shrink-0 font-semibold', statusColour(f.status))">{{ STATUS_LETTER[f.status] }}</span>
-            <span class="min-w-0 truncate">{{ f.path }}</span>
-            <span class="ml-auto shrink-0 tabular-nums"><span class="text-emerald-400">+{{ f.adds }}</span> <span class="text-red-400">−{{ f.dels }}</span></span>
-          </button>
-        </li>
-      </ul>
+      <ReviewFiles v-if="!wide && !isMobile && files.length" :key="narrowKey" :groups="groups" :current="files.some((f) => f.path === lookedAt) ? lookedAt : files[0]?.path" @goto="goto" />
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
       </div>
-      <div v-if="store.sessionComments.length" class="sticky top-11 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+      <div v-if="store.sessionComments.length" class="sticky top-2 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquarePlus class="size-4 text-amber-400" />
           <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ t("diffView.proposedByAgent", { count: store.proposedComments.length }) }} <button type="button" class="underline" @click="acceptAll">{{ t("diffView.acceptAll") }}</button></span>
@@ -289,14 +281,17 @@ watch(
           </ReviewComment>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" v-slot="{ open }" :default-open="!isMobile || files.length === 1" class="border-t">
-        <div class="sticky top-9 z-10 flex h-8 items-center bg-background/95 backdrop-blur">
-          <CollapsibleTrigger class="group/file flex h-full min-w-0 flex-1 items-center gap-2 px-4 text-left font-mono text-xs hover:bg-accent">
-            <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
-            <span class="min-w-0 truncate">{{ f.path }}</span>
-            <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>
-            <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
-          </CollapsibleTrigger>
+      <template v-for="(f, at) in files" :key="`${narrowKey}:${f.path}`">
+      <p v-if="heads.has(f.path)" class="flex gap-2 border-t px-4 pb-1 pt-3 text-xs text-muted-foreground"><span class="min-w-0 truncate">{{ heads.get(f.path)!.label || t("reviewTree.root") }}</span><span class="ml-auto shrink-0">{{ t("turnStrip.files", { count: heads.get(f.path)!.files.length }, heads.get(f.path)!.files.length) }}</span></p>
+      <Collapsible :id="`diff-${f.path}`" :default-open="!isMobile || files.length === 1" v-slot="{ open }" :class="at > 0 && 'border-t'">
+        <div class="sticky top-0 z-10 flex h-8 items-center bg-background/95 backdrop-blur">
+        <CollapsibleTrigger class="group/file flex h-full min-w-0 flex-1 items-center gap-2 px-4 text-left font-mono text-xs hover:bg-accent">
+          <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
+          <span class="min-w-0 shrink truncate font-medium" :title="f.path">{{ fileName(f.path) }}</span>
+          <span v-if="!isMobile && folderOf.get(f.path)" class="min-w-0 shrink-[4] truncate font-sans text-muted-foreground">{{ folderOf.get(f.path) }}</span>
+          <span v-if="f.status !== 'modified'" :class="cn('shrink-0 font-sans', f.status === 'added' ? 'text-emerald-400' : 'text-muted-foreground')">{{ t(`diffView.status.${f.status}`) }}</span>
+          <Counts class="ml-auto" :adds="f.adds" :dels="f.dels" />
+        </CollapsibleTrigger>
           <button v-if="open && canPreview(f)" type="button" class="mr-2 grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="previewing.has(key(f.path)) ? t('diffLines.onlyChanges') : t('artifacts.preview')" :aria-label="previewing.has(key(f.path)) ? t('diffLines.onlyChanges') : t('artifacts.preview')" @click="togglePreview(f.path)"><FileDiff v-if="previewing.has(key(f.path))" class="size-3.5" /><Eye v-else class="size-3.5" /></button>
         </div>
         <CollapsibleContent>
@@ -325,6 +320,7 @@ watch(
           </WhenNear>
         </CollapsibleContent>
       </Collapsible>
+      </template>
     </div>
   </div>
   </SideColumn>

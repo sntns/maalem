@@ -19,6 +19,14 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
   const fileContent = ref<Record<string, FileContent>>({});
   const toolImages = ref<Record<string, { mime: string; data: string }[]>>({});
   const loadToolImages = (sid: string, toolCallId: string) => send({ t: "tool_images", session: sid, toolCallId });
+  /** The attachments of the person's prompts, by `<session>\0<id>`: null while asked for, `found: false` when the daemon lost them. */
+  const attachmentData = ref<Record<string, { found: boolean; mime?: string; data?: string } | null>>({});
+  function loadAttachment(sid: string, id: string) {
+    const k = `${sid}\0${id}`;
+    if (k in attachmentData.value) return; // asked once
+    attachmentData.value[k] = null;
+    send({ t: "attachment", session: sid, id });
+  }
   /** Pages the sessions published, as fetched, by session and id. */
   const published = ref<Record<string, { type: "html" | "markdown" | "svg"; content: string }>>({});
   const openArtifact = (session: string, id: string) => send({ t: "artifact_open", session, id });
@@ -40,5 +48,5 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
     const id = rpc.id("q");
     return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: t("store.noAnswer") }, () => send({ t: "api_request", session, id, ...call }));
   }
-  return { published, openArtifact, toolImages, loadToolImages, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
+  return { published, openArtifact, toolImages, loadToolImages, attachmentData, loadAttachment, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
 }

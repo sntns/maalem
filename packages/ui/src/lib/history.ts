@@ -21,6 +21,9 @@ export interface ProjectGroup {
 }
 export const lastSegment = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
+/** A path as people write it: `~` for the home folder. */
+export const shortHome = (p: string) => p.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+
 export function filterSessions(all: ExternalSession[], f: HistoryFilter): ExternalSession[] {
   const q = f.query.trim().toLowerCase();
   return all.filter((s) => {

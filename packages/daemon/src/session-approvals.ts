@@ -34,7 +34,7 @@ export class Approvals {
   }
 
   ask(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
-    const decision = decidePermission(params, { isOwnTool: this.host.isOwnTool(params), rules: this.host.rules(), roots: this.host.roots() });
+    const decision = decidePermission(params, { isOwnTool: this.host.isOwnTool(params), rules: this.host.rules(), roots: this.host.roots(), optionMode: (id) => this.host.optionMode(id) });
     if (decision.kind === "answer") {
       this.host.emit(decision.event, { toolCall: params.toolCall, optionId: decision.optionId, ...(decision.rule ? { rule: decision.rule } : {}) });
       return Promise.resolve({ outcome: { outcome: "selected", optionId: decision.optionId } });

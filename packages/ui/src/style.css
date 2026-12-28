@@ -57,68 +57,68 @@
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
+  --foreground: #1f1f1d;
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
+  --card-foreground: #1f1f1d;
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
+  --popover-foreground: #1f1f1d;
+  --primary: #1f1f1d;
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
+  --secondary: #f1f0ec;
+  --secondary-foreground: #1f1f1d;
+  --muted: #f3f2ee;
+  --muted-foreground: #73726b;
+  --accent: #efeeea;
+  --accent-foreground: #1f1f1d;
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
+  --border: #e8e7e3;
+  --input: #dddcd6;
+  --ring: #a3a29b;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.141 0.005 285.823);
+  --sidebar: #f7f7f5;
+  --sidebar-foreground: #1f1f1d;
   --sidebar-primary: oklch(0.21 0.006 285.885);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-border: oklch(0.92 0.004 286.32);
+  --sidebar-accent: #e9e8e3;
+  --sidebar-accent-foreground: #111110;
+  --sidebar-border: #e8e7e3;
   --sidebar-ring: oklch(0.705 0.015 286.067);
 }
 
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.92 0.004 286.32);
-  --primary-foreground: oklch(0.21 0.006 285.885);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: #191917;
+  --foreground: #f5f4f0;
+  --card: #22221f;
+  --card-foreground: #f5f4f0;
+  --popover: #262623;
+  --popover-foreground: #f5f4f0;
+  --primary: #efeeea;
+  --primary-foreground: #1f1f1d;
+  --secondary: #31302c;
+  --secondary-foreground: #f5f4f0;
+  --muted: #2b2b27;
+  --muted-foreground: #a3a29b;
+  --accent: #33322e;
+  --accent-foreground: #f5f4f0;
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.552 0.016 285.938);
+  --ring: #73726b;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar: #141412;
+  --sidebar-foreground: #f5f4f0;
   --sidebar-primary: oklch(0.488 0.243 264.376);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-accent: #2b2b27;
+  --sidebar-accent-foreground: #ffffff;
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.552 0.016 285.938);
 }
@@ -163,27 +163,44 @@ html:not(.dark) {
 }
 
 /*
- * The macOS app without a title bar (lib/titlebar.ts). The top of the window is one bar, whatever is under it: the same height across, one colour
- * from the window's buttons to what follows them, one line below. The line between the activity bar and its neighbour starts under it: the
- * buttons are wider than the activity bar and would sit across it. Their place and size come from the system (`titlebar-area-*`).
+ * The top of the window, on a desktop: every page starts with a bar (`window-bar`) or an empty one (`window-empty`), beside the left
+ * column (`window-main`) or, when it is hidden, from the edge of the window (`window-start`): the button that shows the column again
+ * is then at the start of that bar. A page that has no bar of its own (an extension's) starts below.
+ *
+ * In the macOS app there is no title bar (lib/titlebar.ts): the window's three buttons sit on the page, over the top of the column, or
+ * at the start of that same bar. Their place and size come from the system (`titlebar-area-*`).
  */
+:root {
+  --window-bar: 3rem;
+  /* what is at the start of the window before a bar's own content */
+  --window-buttons: 0.625rem;
+  --window-nav-show: 2rem;
+}
 html.titlebar {
   /* the rem part is for a zoomed text (`ui.zoom`): what the bar holds grows, the buttons do not */
-  --window-bar: max(env(titlebar-area-height, 42px), 2.625rem);
-  /* how far the buttons reach over what is right of the activity bar (3rem) */
-  --window-buttons: max(0px, calc(env(titlebar-area-x, 88px) - 3rem));
+  --window-bar: max(env(titlebar-area-height, 48px), 3rem);
+  --window-buttons: env(titlebar-area-x, 88px);
 }
 html.titlebar .window-drag { display: block; position: fixed; inset: 0 0 auto; height: var(--window-bar); -webkit-app-region: drag; pointer-events: none; }
 html.titlebar :is(button, a, input, textarea, label, [role="menu"], [role="dialog"], [role="separator"], [data-no-drag]) { -webkit-app-region: no-drag; }
 html.titlebar .window-below { padding-top: var(--window-bar); }
-html.titlebar .window-start > * > .window-bar,
-html.titlebar .window-main > * > .window-bar { min-height: var(--window-bar); padding-block: 0.25rem; }
-html.titlebar .window-start > * > .window-bar { padding-left: calc(var(--window-buttons) + 0.25rem); }
-html.titlebar .window-rail { position: relative; border-right-color: transparent; padding-top: calc(var(--window-bar) + 0.375rem); }
-html.titlebar .window-rail::before { content: ""; position: absolute; inset: 0 -1px auto 0; height: var(--window-bar); border-bottom: 1px solid var(--border); }
-html.titlebar .window-rail::after { content: ""; position: absolute; inset: var(--window-bar) -1px 0 auto; width: 1px; background: var(--border); }
-/* the panel is hidden: the bar goes on in the page's colour */
-html.titlebar .window-rail-alone::before { background: var(--background); }
+.window-nav { padding-top: 0.625rem; }
+.window-nav-hide { top: 0.75rem; }
+.window-nav-title { padding-right: 2.25rem; }
+html.titlebar .window-nav { padding-top: calc(var(--window-bar) - 0.125rem); }
+html.titlebar .window-nav-hide { top: calc((var(--window-bar) - 1.75rem) / 2); }
+html.titlebar .window-nav-title { padding-right: 0; }
+:is(.window-start, .window-main) .window-bar { min-height: var(--window-bar); padding-block: 0.25rem; }
+/* the first bar of the page only: a second one beside it is already clear of the edge */
+.window-start > .window-bar,
+.window-start > * > .window-bar,
+.window-start > * > nav > .window-bar { padding-left: calc(var(--window-buttons) + var(--window-nav-show) + 0.5rem); }
+.window-start:not(:has(.window-bar, .window-empty)) { padding-top: var(--window-bar); }
+.window-nav-show { top: calc((var(--window-bar) - 1.75rem) / 2); left: var(--window-buttons); }
 /* the bar over a page that has nothing to put in it */
-html.titlebar .window-empty { display: block; flex-shrink: 0; height: var(--window-bar); border-bottom: 1px solid var(--border); }
 .window-drag, .window-empty { display: none; }
+/* a page starts lower, unless that empty bar is already over it */
+.window-empty + * > .page-top { padding-top: 2.125rem; }
+.window-start .window-empty + * > .page-top, html.titlebar .window-empty + * > .page-top { padding-top: 0; }
+@media (max-width: 767px) { .window-empty + * > .page-top { padding-top: 1rem; } }
+.window-start .window-empty, html.titlebar .window-empty { display: block; flex-shrink: 0; height: var(--window-bar); }

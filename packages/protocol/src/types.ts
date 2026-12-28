@@ -188,8 +188,11 @@ export interface MountInfo {
   branch: string;
 }
 
-export type HandoffKind = "message" | "contract";
+/** `action`: something an agent asked to do to another session (see `agent-actions.ts`), waiting for a person. */
+export type HandoffKind = "message" | "contract" | "action";
 export type HandoffStatus = "pending" | "approved" | "rejected";
+/** How many decided proposals (contracts, agent requests) a task's page shows; older contracts are listed without their text. */
+export const DECIDED_SHOWN = 8;
 
 /** Something one session wants to send across: a message to a peer, or a new version of the task contract. Nothing moves until a human approves. */
 export interface HandoffInfo {
@@ -213,6 +216,9 @@ export interface HandoffInfo {
   decidedAt?: number;
   /** User id of the human who approved or rejected it. */
   decidedBy?: string;
+  /** An approved agent request (`action`): whether it then ran, and what came of it. An approved one without it never ran (it is not run after a restart). */
+  outcome?: "executed" | "failed";
+  result?: string;
 }
 
 /** One version of a task's shared contract (API shape, types, rules both sides must respect). */
@@ -279,12 +285,17 @@ export interface SessionSummary {
   raceId?: string;
   /** Set on a reviewer session: the session whose diff it reviews. */
   reviewOf?: string;
+  /** Set on a session another session's agent started: that session. */
+  parentId?: string;
   /** Id of the agent provider running this session. */
   agent: string;
   mounts: MountInfo[];
   /** Directory the agent runs in: the worktree itself (one repo) or a folder holding one worktree per repo. */
   cwd: string;
   createdAt: number;
+  /** When its last turn was asked for and when a turn last ended: known with the list, before the page has the session's log. */
+  turnStartedAt?: number;
+  turnEndedAt?: number;
   /** Shell command that goes on with this conversation in the agent's own program, once something was said. */
   continueCommand?: string;
   pendingApprovals: number;

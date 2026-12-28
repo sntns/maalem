@@ -2,13 +2,14 @@
 import { MessageSquare } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { waitsUnder } from "@/lib/attention";
 import { openThread } from "@/lib/thread";
 import { useMaalem } from "@/stores/maalem";
 
 /** Messages this session's agent sent that wait for the person: decided in the shared thread, which this line opens. */
 const { t } = useI18n();
 const store = useMaalem();
-const mine = computed(() => store.pendingHandoffs.filter((h) => h.kind === "message" && (h.from === store.selected?.id || (h.from.includes("@") && h.to === store.selected?.id))));
+const mine = computed(() => store.pendingHandoffs.filter((h) => h.kind === "message" && waitsUnder(h) === store.selected?.id));
 </script>
 
 <template>

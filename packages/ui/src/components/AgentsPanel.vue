@@ -1,0 +1,141 @@
+<script setup lang="ts">
+import { computed, toRaw, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import Counts from "./Counts.vue";
+import PageSection from "./PageSection.vue";
+import { Button } from "@/components/ui/button";
+import { TONE_CLASS, heldBesides, quickAnswers, railSessions, sessionSaid, sessionTone, waitsUnder, type AttentionItem } from "@/lib/attention";
+import { byLog } from "@/lib/bylog";
+import { useClock } from "@/lib/clock";
+import { openMenu } from "@/lib/contextmenu";
+import { countChanges } from "@/lib/diff";
+import { isMobile } from "@/lib/mobile";
+import { sessionMenu } from "@/lib/sessionmenu";
+import { doing, lastAsked, sessionLine } from "@/lib/sessionnow";
+import { parentOf, sessionTree } from "@/lib/sessiontree";
+import { checksSaid } from "@/lib/sessionviews";
+import { cn } from "@/lib/utils";
+import { useMaalem } from "@/stores/maalem";
+
+/**
+ * The Overview's first tab: what waits on the person, answerable in place, then one line per open session with what it does and what
+ * there is to control of it (changes, turns to review, checks). A sub-session is under the one that started it.
+ */
+const store = useMaalem();
+const { t } = useI18n();
+
+// ---- to decide
+const waiting = computed(() => store.attention.filter((i) => i.kind !== "done"));
+/** Held too, though its session is closed or waits for something more urgent. */
+const besides = computed(() => heldBesides(store.pendingHandoffs, store.attention));
+const answers = (i: AttentionItem) => (i.kind === "approval" ? quickAnswers(i.ask) : {});
+const proposal = (i: AttentionItem) => (i.kind === "handoff" ? (store.pendingHandoffs.find((h) => waitsUnder(h) === i.sessionId)?.summary ?? "") : "");
+
+// ---- the agents
+// what a call says it does changes many times a minute: read from the log on a beat, not at every event
+const beat = useClock(2000);
+const calls = computed(() => {
+  void beat.value;
+  const logs = toRaw(store.events);
+  return new Map(store.wsSessions.filter((s) => s.state === "working").map((s) => [s.id, doing(toRaw(logs[s.id] ?? []), [s.cwd])]));
+});
+const askedOf = byLog(lastAsked), hasTurns = byLog((events) => events.some((e) => e.kind === "turn_changes"));
+const rows = computed(() =>
+  sessionTree(railSessions(store.wsSessions)).map(({ session: s, depth }) => {
+    const item = store.attention.find((a) => a.sessionId === s.id);
+    const events = store.events[s.id] ?? [];
+    const unread = store.unreadTurnsOf(s);
+    const now = Math.max(beat.value, Date.now());
+    const line = sessionLine(s, { ...(item ? { item } : {}), span: store.spanOf(s), unread, now });
+    const call = item?.kind !== "approval" ? (calls.value.get(s.id) ?? "") : "";
+    const parent = depth ? parentOf(s, store.wsSessions) : undefined;
+    const asked = parent ? "" : askedOf(s.id, events);
+    const changes = store.diffs[s.id] ? countChanges(store.diffs[s.id]!) : undefined;
+    return {
+      s, depth: Math.min(depth, 3), tone: sessionTone(s, item), unread,
+      under: parent ? t("overview.openedBy", { title: parent.title }) : asked ? t("overview.asked", { text: asked }) : "",
+      now: call || line, since: call ? line : "", said: sessionSaid(s, item),
+      changes, nothing: !!changes && !changes.adds && !changes.dels,
+      read: !unread && hasTurns(s.id, events),
+      checks: checksSaid(store.checkStateOf(s)),
+    };
+  }),
+);
+// the daemon sends a session's changes when they move: ask once for those it has not sent yet
+const asked = new Set<string>();
+watch(
+  () => (store.connected ? rows.value.filter((r) => !store.diffs[r.s.id]).map((r) => r.s.id) : []),
+  (ids) => { for (const id of ids) if (!asked.has(id)) { asked.add(id); store.send({ t: "diff", session: id }); } },
+  { immediate: true },
+);
+const NOW: Record<string, string> = { waiting: TONE_CLASS.waiting.text, error: TONE_CLASS.error.text, done: TONE_CLASS.done.text, working: "", idle: "text-muted-foreground" };
+const CHECK: Record<string, string> = { good: "text-emerald-400", bad: "text-red-400", quiet: "text-muted-foreground" };
+const TH = "px-4 py-2 text-left text-xs font-normal text-muted-foreground";
+const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
+</script>
+
+<template>
+  <div class="w-full max-w-[90rem] px-4 pb-10 md:px-5">
+    <PageSection class="max-md:mt-4 md:mt-5" :title="t('overview.decide')" :empty="waiting.length || besides.length ? undefined : t('overview.nothing')">
+      <div v-for="i in waiting" :key="i.sessionId" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
+        <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', i.kind === 'error' ? TONE_CLASS.error.dot : TONE_CLASS.waiting.dot)" aria-hidden="true" />
+        <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="i.ask?.title ?? proposal(i)">
+          <b class="font-semibold">{{ i.title }}</b> {{ t(`overview.waits.${i.kind}`, { count: i.count }, i.count) }}
+          <code v-if="i.ask?.title" class="ml-1 font-mono text-xs">{{ i.ask.title }}</code><span v-else-if="proposal(i)" class="ml-1 text-muted-foreground">{{ proposal(i) }}</span>
+        </p>
+        <span class="flex shrink-0 gap-2 max-md:ml-auto">
+          <Button size="sm" variant="outline" @click="store.openAttention(i.sessionId)">{{ t("overview.see") }}</Button>
+          <Button v-if="answers(i).reject" size="sm" variant="outline" @click="store.answer(i, answers(i).reject!)">{{ t("attention.reject") }}</Button>
+          <Button v-if="answers(i).allow" size="sm" @click="store.answer(i, answers(i).allow!)">{{ t("attention.allow") }}</Button>
+        </span>
+      </div>
+      <div v-for="h in besides" :key="h.id" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
+        <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', TONE_CLASS.waiting.dot)" aria-hidden="true" />
+        <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="h.summary"><b class="font-semibold">{{ store.sessions.find((s) => s.id === waitsUnder(h))?.title ?? h.from }}</b> {{ t("overview.waits.handoff", { count: 1 }, 1) }} <span class="ml-1 text-muted-foreground">{{ h.summary }}</span></p>
+        <span class="flex shrink-0 gap-2 max-md:ml-auto"><Button size="sm" variant="outline" @click="store.openHandoff(h)">{{ t("overview.see") }}</Button></span>
+      </div>
+    </PageSection>
+
+    <PageSection :title="t('overview.results')" :empty="rows.length ? undefined : t('sessionPicker.none')">
+      <template v-if="isMobile">
+        <button v-for="r in rows" :key="r.s.id" type="button" class="flex w-full items-start gap-2.5 px-4 py-2.5 text-left active:bg-accent" :style="r.depth ? { paddingLeft: `${1 + r.depth}rem` } : undefined" @click="store.select(r.s.id)">
+          <span :class="cn('mt-[7px] size-[7px] shrink-0 rounded-full', TONE_CLASS[r.tone].dot)" aria-hidden="true" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-semibold">{{ r.s.title }}</span>
+            <span :class="cn('block truncate text-[0.8125rem]', NOW[r.tone])">{{ r.now }}</span>
+            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span></span>
+          </span>
+        </button>
+      </template>
+      <table v-else-if="rows.length" class="w-full table-fixed border-separate border-spacing-0">
+        <thead>
+          <tr class="bg-muted/40">
+            <th scope="col" :class="cn(TH, 'w-[33%] rounded-tl-xl')">{{ t("overview.session") }}</th>
+            <th scope="col" :class="TH">{{ t("overview.now") }}</th>
+            <th scope="col" :class="cn(TH, 'w-[18%]')">{{ t("sessionTabs.code") }}</th>
+            <th scope="col" :class="cn(TH, 'w-[11%]')">{{ t("overview.toRead") }}</th>
+            <th scope="col" :class="cn(TH, 'w-[13%] rounded-tr-xl')">{{ t("sessionTabs.checksTitle") }}</th>
+          </tr>
+        </thead>
+        <tbody class="[&_td]:border-t [&_td]:border-border/80">
+          <tr v-for="r in rows" :key="r.s.id" class="group cursor-pointer hover:bg-accent/50" @click="store.select(r.s.id)" @contextmenu="openMenu($event, sessionMenu(r.s, { where: 'list' }))">
+            <td :class="TD">
+              <div class="flex items-start gap-2.5" :style="r.depth ? { paddingLeft: `${r.depth * 1.375}rem` } : undefined">
+                <span :class="cn('mt-[6px] size-[7px] shrink-0 rounded-full', TONE_CLASS[r.tone].dot)" aria-hidden="true" />
+                <div class="min-w-0">
+                  <!-- the whole line opens the session; its name is what the keyboard reaches -->
+                  <button type="button" class="block max-w-full truncate text-left font-semibold outline-none focus-visible:underline" :title="`${r.s.title} · ${r.said}`" @click.stop="store.select(r.s.id)">{{ r.s.title }}</button>
+                  <span v-if="r.under" class="block truncate text-xs text-muted-foreground" :title="r.under">{{ r.under }}</span>
+                </div>
+              </div>
+            </td>
+            <td :class="TD"><span :class="cn('block truncate', NOW[r.tone])" :title="r.now">{{ r.now }}</span><span v-if="r.since" class="block truncate text-xs text-muted-foreground">{{ r.since }}</span></td>
+            <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-else class="text-muted-foreground">{{ r.nothing ? t("overview.noChange") : "–" }}</span></td>
+            <td :class="TD"><b v-if="r.unread" class="font-semibold text-sky-400">{{ t("overview.turns", { count: r.unread }, r.unread) }}</b><span v-else class="text-muted-foreground">{{ r.read ? t("overview.allRead") : "–" }}</span></td>
+            <td :class="TD"><span v-if="r.checks" :class="cn('inline-block first-letter:uppercase', CHECK[r.checks.tone])">{{ r.checks.text }}</span><span v-else class="text-muted-foreground">–</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </PageSection>
+  </div>
+</template>

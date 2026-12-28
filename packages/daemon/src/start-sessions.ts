@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyRecipe, canUseMode, forbidden, invalid, notFound, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
+import { applyRecipe, canUseMode, forbidden, invalid, notFound, recipeAsksInput, type AttachmentRef, type AttachmentUpload, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
 import type { AgentProvider } from "@maalem/ext-api";
 import { can } from "./auth.js";
 import { DEFAULT_AGENT } from "./builtin.js";
@@ -22,9 +22,13 @@ export interface StartPlan {
   prompt?: string | undefined;
   racers: Racer[];
   isRace: boolean;
+  /** Session options to set before the first prompt, the model aside (it is each racer's): the request's, else the recipe's mode. */
+  options: Record<string, string | boolean>;
   /** The outside session to go on with; `carry`: with the uncommitted work of the checkout it used. */
   adopt?: string | undefined;
   carry?: boolean | undefined;
+  /** Pictures and files sent with the first prompt: stored for each session that starts, then sent with it. */
+  attachments?: AttachmentUpload[] | undefined;
   /** Nobody is there to start it (a trigger): the mode is set, and the prompt is not sent if it cannot be. */
   mode?: string | undefined;
 }
@@ -76,8 +80,13 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps, titl
   const applied = recipe ? applyRecipe(recipe, m.input, titleInput ?? m.input) : {};
   const prompt = m.prompt?.trim() ? m.prompt : applied.prompt;
   if (m.racers && !prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
-  const racers: Racer[] = m.racers ? m.racers.map((r) => ({ ...r })) : [{ agent: m.agent ?? recipe?.agent ?? DEFAULT_AGENT, model: recipe?.model as string | undefined }];
-  if (m.racers && recipe?.model) for (const r of racers) r.model ??= recipe.model;
+  // options picked before the first prompt win over the recipe's; the model belongs to each racer
+  const { model: askedModel, ...asked } = m.options ?? {};
+  if (asked.mode !== undefined && !canUseMode(String(asked.mode), can.manageRepos(me))) throw forbidden("only an admin can start a session in a mode that acts without asking");
+  const options: Record<string, string | boolean> = { ...(recipe?.mode ? { mode: recipe.mode } : {}), ...asked };
+  const model = typeof askedModel === "string" && askedModel ? askedModel : (recipe?.model as string | undefined);
+  const racers: Racer[] = m.racers ? m.racers.map((r) => ({ ...r })) : [{ agent: m.agent ?? recipe?.agent ?? DEFAULT_AGENT, model }];
+  if (m.racers && model) for (const r of racers) r.model ??= model;
   for (const r of racers) {
     const provider = d.provider(r.agent);
     if (!provider) throw new Error(`unknown agent "${r.agent}" (is its extension enabled?)`);
@@ -90,16 +99,18 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps, titl
     if (m.racers) throw new Error("a race cannot adopt a session");
     if (!d.provider(racers[0]!.agent)?.history) throw new Error(`the agent "${racers[0]!.agent}" cannot adopt sessions`);
   }
-  return { repos, workspace, task, recipe, recipeTaskTitle: task ? undefined : applied.taskTitle, prompt, racers, isRace: Boolean(m.racers), adopt: m.adopt, carry: m.carry };
+  return { repos, workspace, task, recipe, recipeTaskTitle: task ? undefined : applied.taskTitle, prompt, racers, isRace: Boolean(m.racers), options, adopt: m.adopt, carry: m.carry, ...(m.attachments?.length ? { attachments: m.attachments } : {}) };
 }
 
 /** What a started session must offer for the follow-up (model, mode, first prompt). */
 export interface StartedSession {
   id: string;
   state: string;
-  setConfigOption(configId: string, value: string): Promise<void>;
+  /** `grant`: a person chose it (see `Session.setConfigOption`). */
+  setConfigOption(configId: string, value: string | boolean, grant?: { by: string; via: "create" }): Promise<void>;
   note(kind: "error", data: { message: string }): void;
-  prompt(text: string, onAccepted: undefined, by: string): Promise<void>;
+  prompt(text: string, onAccepted: undefined, by: string, origin: undefined, attachments?: AttachmentRef[], via?: { onBehalfOf: string; hop: number }): Promise<void>;
+  saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]>;
   close(removeTree: boolean): Promise<void>;
 }
 
@@ -142,25 +153,31 @@ export async function startSessions<S extends StartedSession>(plan: StartPlan, d
   return { started, workspaceId, ...(taskId ? { taskId } : {}), ...(madeTask ? { madeTask } : {}) };
 }
 
-/** The recipe's model and mode, then the first prompt, on every session that came up idle. Errors of the first two are noted in the log, the prompt's are returned. */
-export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan, by: string, fail: (e: unknown) => void): void {
+/**
+ * The model, the other options (the mode last), then the first prompt (as `by`), on every session that came up idle. Errors of the
+ * options are noted in the log, the prompt's are returned. `grantBy`: the person who chose the mode, which makes it their grant; an
+ * agent starting a session passes none, so its mode is nobody's grant.
+ */
+export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan, by: string, fail: (e: unknown) => void, grantBy?: string, via?: { onBehalfOf: string; hop: number }): void {
   const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
   started.forEach((sess, i) => {
     if (sess.state !== "idle") return;
     const model = plan.racers[i]?.model;
-    const mode = plan.mode ?? plan.recipe?.mode;
+    const { mode: chosen, ...others } = plan.options;
+    const mode = plan.mode ?? chosen;
+    const set = (id: string, value: string | boolean, what: string, grant?: { by: string; via: "create" }) =>
+      sess.setConfigOption(id, value, grant).then(() => true, (e) => {
+        sess.note("error", { message: `could not select the ${what} "${String(value)}": ${msg(e)}` });
+        return false;
+      });
     const go = async () => {
-      if (model) await sess.setConfigOption("model", model).catch((e) => sess.note("error", { message: `could not select the model "${model}": ${msg(e)}` }));
-      if (mode) {
-        try {
-          await sess.setConfigOption("mode", mode);
-        } catch (e) {
-          sess.note("error", { message: `could not select the mode "${mode}": ${msg(e)}` });
-          // a session nobody started must not run in whatever mode it happens to be in
-          if (plan.mode) return;
-        }
-      }
-      if (plan.prompt) await sess.prompt(plan.prompt, undefined, by);
+      if (model) await set("model", model, "model");
+      for (const [id, value] of Object.entries(others)) await set(id, value, `option ${id}`);
+      // the person who starts it chooses the mode (theirs or their recipe's, checked by `planStart`): a grant in their name
+      const ok = mode === undefined || (await set("mode", mode, "mode", grantBy ? { by: grantBy, via: "create" } : undefined));
+      // a session nobody started must not run in whatever mode it happens to be in
+      if (plan.mode !== undefined && !ok) return;
+      if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, undefined, await sess.saveAttachments(plan.attachments), via);
     };
     go().catch(fail);
   });

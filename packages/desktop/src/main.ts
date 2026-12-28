@@ -11,16 +11,17 @@
  *   MAALEM_DEBUG_PORT=9333         Chromium remote debugging on 127.0.0.1 (DevTools front-ends, scripts)
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 import { texts } from "./texts.js";
+import { besideWindow, DEFAULT_SIZE, placeWindow, readWindows, searchOf, windowShowing, writeWindows, type SavedWindow } from "./windows.js";
 import { DEFAULT_SERVICE, pairedService, readShellConfig, staysInApp, viewFor, writeShellConfig, type View } from "./shell.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
@@ -38,8 +39,12 @@ let daemon: ChildProcess | undefined;
 let stopping = false; // we asked the daemon to stop: its exit is expected
 let quitting = false;
 let wantedAgain = false; // opened again while it quits
-let win: BrowserWindow | undefined;
-/** The page the window was opened on, and this machine's daemon (undefined when the app runs none). */
+/** The app's own windows, the last used last. */
+let pages: BrowserWindow[] = [];
+/** The page that says why there is no daemon; it takes the place of all of them. */
+let failing: BrowserWindow | undefined;
+const front = () => failing ?? pages.at(-1);
+/** The page every window is on, and this machine's daemon (undefined when the app runs none). */
 let appBase: string | undefined;
 let localUrl: string | undefined;
 const remoteUrl = process.env.MAALEM_URL?.replace(/\/+$/, "");
@@ -90,12 +95,13 @@ class StartError extends Error {
   }
 }
 
-/** Takes the place of the app's window when there is no daemon to show. */
+/** Takes the place of the app's windows when there is no daemon to show. */
 function showFailure(failure: Failure) {
+  saveWindows(); // "Try again" brings them back
   const before = BrowserWindow.getAllWindows();
   const w = new BrowserWindow({ width: 520, height: 270, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false } });
-  win = w; // the updates' own boxes belong to it
-  w.on("closed", () => { if (win === w) win = undefined; });
+  failing = w; // the updates' own boxes belong to it
+  w.on("closed", () => { if (failing === w) failing = undefined; });
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   w.webContents.on("will-navigate", (e, url) => {
     e.preventDefault();
@@ -126,7 +132,7 @@ async function localBase(wanted = Number(process.env.PORT ?? 4317)): Promise<str
   daemon.once("exit", (c) => {
     daemon = undefined;
     code = c;
-    if (!stopping && !quitting && win) showFailure({ kind: "stopped", code: c });
+    if (!stopping && !quitting && front()) showFailure({ kind: "stopped", code: c });
   });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
@@ -144,17 +150,18 @@ async function stopLocalDaemon(): Promise<void> {
   if ((await stopDaemon(daemon)) === "killed") console.error("maalem: the daemon did not stop cleanly; its sessions may not come back by themselves");
 }
 
-/** After a stop that led nowhere (an update that failed to install): the open window finds its daemon again on the same port. */
+/** After a stop that led nowhere (an update that failed to install): the open windows find their daemon again on the same port. */
 async function restartLocalDaemon(): Promise<void> {
   if (daemon || !stopping || !localUrl || quitting) return;
   const base = await localBase(Number(new URL(localUrl).port));
   await signInLocally(base);
   if (base === localUrl) return;
-  const shown = appBase === localUrl;
+  const onIt = appBase === localUrl;
+  const open = pages.map((w) => ({ w, search: searchOf(urlOf(w), origin()) ?? "" }));
   localUrl = base;
-  if (!shown) return;
+  if (!onIt) return;
   appBase = base;
-  void win?.loadURL(base);
+  for (const { w, search } of open) load(w, search);
 }
 
 /** The page to open the window on: the service's when that is what is asked for and it answers, else this machine's. */
@@ -167,14 +174,22 @@ async function pageFor(view: View): Promise<string> {
   throw new Error(`${service} does not answer: check the connection, or run a daemon on this machine (menu).`);
 }
 
-/** The person picks the other page in the menu. */
+/** The person picks the other page in the menu. The window in front goes there; the others were on workspaces of the first one. */
 async function show(view: View) {
   shellConfig = { ...shellConfig, view };
   writeShellConfig(dataDir, shellConfig);
   try {
-    appBase = await pageFor(view);
-    if (win) void win.loadURL(appBase);
-    else await createWindow(appBase);
+    const base = await pageFor(view);
+    if (base !== appBase || failing) {
+      saveWindows();
+      appBase = base;
+      const reason = failing, w = pages.at(-1);
+      failing = undefined;
+      for (const other of pages.slice(0, -1)) other.close();
+      if (w) load(w, "");
+      else await openWindow("");
+      reason?.destroy();
+    }
   } catch (e) {
     console.error("maalem:", e);
   }
@@ -200,43 +215,154 @@ async function signInLocally(base: string) {
   await session.defaultSession.cookies.set({ url: base, name: `maalem_token_${new URL(base).port}`, value: readFileSync(file, "utf8").trim(), httpOnly: true, sameSite: "strict", expirationDate: Date.now() / 1000 + 30 * 86400 });
 }
 
-async function createWindow(base: string) {
-  // with the window's cookies: the service gives the interface only to who is signed in
-  const html = await session.defaultSession.fetch(base, { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), () => "");
-  const look: Electron.BrowserWindowConstructorOptions = {
-    width: 1400,
-    height: 900,
-    title: "Maalem",
-    backgroundColor: "#0a0a0a",
-    ...windowLook(process.platform, html),
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
-  };
-  // the app's own pages: this machine's daemon (a restarted one may have moved to another port) and the service
-  const own_ = () => [appBase ?? base, localUrl, remoteUrl ? undefined : serviceUrl()].filter((u): u is string => !!u).map((u) => new URL(u).origin);
-  win = new BrowserWindow(look);
-  // Links leave the app (system browser); the window never navigates away, except to sign in.
-  // Same rules for every window of the app: its own pages may open a window (one per workspace), anything else goes to the system browser.
-  const harden = (wc: Electron.WebContents) => {
-    wc.setWindowOpenHandler(({ url }) => {
-      if (own_().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look };
-      if (/^https?:/.test(url)) void shell.openExternal(url);
-      return { action: "deny" };
-    });
-    wc.on("will-navigate", (e, url) => {
-      if (!staysInApp(wc.getURL(), url, own_())) {
-        e.preventDefault();
-        if (/^https?:/.test(url) && !actionOf(url)) void shell.openExternal(url); // an order of `showFailure`'s page is not a page to open
-      }
-    });
-  };
-  harden(win.webContents);
-  app.on("web-contents-created", (_e, wc) => wc !== win?.webContents && wc.getType() === "window" && harden(wc));
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  const own = win;
-  win.on("closed", () => { if (win === own) win = undefined; });
+/** Asked once per page: the interface it serves decides how the windows look. */
+let look: { base: string; options: Electron.BrowserWindowConstructorOptions } | undefined;
+async function lookOf(base: string): Promise<Electron.BrowserWindowConstructorOptions> {
+  if (look?.base !== base) {
+    // with the windows' cookies: the service gives the interface only to who is signed in
+    const html = await session.defaultSession.fetch(base, { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), () => "");
+    look = {
+      base,
+      options: { ...DEFAULT_SIZE, title: "Maalem", backgroundColor: "#0a0a0a", ...windowLook(process.platform, html), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } },
+    };
+  }
+  return look.options;
+}
+
+const origin = () => (appBase ? new URL(appBase).origin : ""); // a restarted daemon may have moved to another port
+/** What each window was last seen showing: its page's address is empty until it has loaded. */
+const shown = new WeakMap<BrowserWindow, string>();
+const urlOf = (w: BrowserWindow) => {
+  const url = w.webContents.getURL();
+  return searchOf(url, origin()) === undefined ? (shown.get(w) ?? "") : url;
+};
+function load(w: BrowserWindow, search: string) {
+  shown.set(w, `${appBase}/${search}`);
+  void w.loadURL(`${appBase}/${search}`);
+}
+/** The app's own pages: the one the windows are on, this machine's daemon and the service. */
+const ownOrigins = () => [appBase, localUrl, remoteUrl ? undefined : serviceUrl()].filter((u): u is string => !!u).map((u) => new URL(u).origin);
+/** Main display first. */
+const areas = () => {
+  const main = screen.getPrimaryDisplay();
+  return [main, ...screen.getAllDisplays().filter((d) => d.id !== main.id)].map((d) => d.workArea);
+};
+
+const windowsFile = () => path.join(app.getPath("userData"), "windows.json");
+/** What the windows are on: the same address, or the same data for this machine's daemon (its port can change). */
+const windowsOf = () => (appBase && appBase !== localUrl ? appBase : `local:${dataDir}`);
+let saving: ReturnType<typeof setTimeout> | undefined;
+/** Written down for the next start. Not when the last one has closed: that is how the app is quit, and it comes back then. */
+function saveWindows() {
+  clearTimeout(saving);
+  const list = pages.filter((w) => !w.isDestroyed());
+  if (!list.length) return;
+  try {
+    writeFileSync(windowsFile(), writeWindows(windowsOf(), list.map((w) => ({ search: searchOf(urlOf(w), origin()) ?? "", bounds: w.getNormalBounds(), maximized: w.isMaximized(), fullScreen: w.isFullScreen() }))));
+  } catch (e) {
+    console.warn("maalem: the windows could not be remembered:", e);
+  }
+}
+/** A moment later: a window is moved by many small steps, and an app that quits closes its windows one after the other. */
+function saveSoon() {
+  clearTimeout(saving);
+  saving = setTimeout(saveWindows, 1000);
+}
+
+/** Opens a window of the app on what `search` says, where it was (`saved`) or beside the one in front. */
+async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
+  const base = appBase;
+  if (!base || failing) return console.warn(`maalem: no window opened for "${search}": ${failing ? "the daemon went away" : "no daemon yet"}`);
+  const options = await lookOf(base);
+  if (failing) return console.warn(`maalem: no window opened for "${search}": the daemon went away meanwhile`);
+  const url = `${base}/${search}`;
+  // asked twice before the first one was there
+  const there = windowShowing(pages.map((w) => ({ window: w, url: urlOf(w) })), url, origin());
+  if (there) return bringForward(there);
+  const beside = front();
+  const bounds = saved ? placeWindow(saved.bounds, areas()) : beside ? besideWindow(beside.getNormalBounds(), areas()) : {};
+  const w = new BrowserWindow({ ...options, ...bounds, ...(saved?.fullScreen ? { fullscreen: true } : {}) });
+  // macOS's Stage Manager moves a new window away from its strip, even one that was put there: said again, it is obeyed
+  if (saved && !saved.fullScreen) w.setBounds(bounds);
+  if (saved?.maximized && !saved.fullScreen) w.maximize();
+  pages.push(w);
+  w.on("focus", () => {
+    pages = [...pages.filter((x) => x !== w), w];
+    saveSoon();
+  });
+  w.on("closed", () => {
+    pages = pages.filter((x) => x !== w);
+    saveSoon();
+  });
+  for (const e of ["move", "resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"] as const) w.on(e as "move", saveSoon);
+  // the workspace of a window is in its page's address, which the page changes by itself
+  w.webContents.on("did-navigate-in-page", (_e, at, isMainFrame) => {
+    if (!isMainFrame) return;
+    if (searchOf(at, origin()) !== undefined) shown.set(w, at);
+    saveSoon();
+  });
   // Windows logs off or shuts down without `will-quit`: ask at least, the system decides how long the daemon has
-  win.on("session-end", () => void stopLocalDaemon());
-  void win.loadURL(base);
+  w.on("session-end", () => void (stopping || stopLocalDaemon()));
+  load(w, search);
+}
+
+/** For the callers that do not wait: a window that could not open is said, not lost. */
+const openAsked = (search: string) => void openWindow(search).catch((e: unknown) => console.error(`maalem: the window for "${search}" could not open:`, e));
+
+function bringForward(w: BrowserWindow | undefined) {
+  if (w?.isMinimized()) w.restore();
+  w?.show();
+  w?.focus();
+}
+
+/**
+ * Links leave the app (system browser); a window never leaves the app's pages, except to sign in. Same rules for every window of the app: its own
+ * pages may open one (one per workspace: the one already on it comes forward instead), anything else goes to the system browser.
+ */
+function harden(wc: Electron.WebContents) {
+  wc.setWindowOpenHandler(({ url }) => {
+    const search = searchOf(url, origin());
+    if (search !== undefined) {
+      openAsked(search);
+      return { action: "deny" };
+    }
+    if (URL.canParse(url) && ownOrigins().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look?.options };
+    if (/^https?:/.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  wc.on("will-navigate", (e, url) => {
+    if (!staysInApp(wc.getURL(), url, ownOrigins())) {
+      e.preventDefault();
+      if (/^https?:/.test(url) && !actionOf(url)) void shell.openExternal(url); // an order of `showFailure`'s page is not a page to open
+    }
+  });
+}
+
+/** The windows of the last run, or one. The last used comes last, on top. */
+async function openWindows() {
+  let saved: SavedWindow[] = [];
+  try {
+    saved = readWindows(readFileSync(windowsFile(), "utf8"), windowsOf());
+  } catch {
+    // the first start
+  }
+  for (const w of saved) await openWindow(w.search, w);
+  if (!pages.length) await openWindow("");
+}
+
+/**
+ * A new window is for another workspace than the one on screen: the page in front asks which one, and nothing opens before that. With
+ * no window left, or a page from before this existed, one simply opens.
+ */
+function askNewWindow() {
+  if (failing) return bringForward(failing);
+  const w = pages.at(-1);
+  if (!w) return openAsked("");
+  bringForward(w);
+  w.webContents.executeJavaScript(`!window.dispatchEvent(new Event("maalem-new-window", { cancelable: true }))`).then(
+    (taken: boolean) => taken || openAsked(""),
+    (e: unknown) => console.error("maalem: the page could not ask for a new window:", e),
+  );
 }
 
 function menu() {
@@ -253,7 +379,7 @@ function menu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
-      { role: "fileMenu" },
+      { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: askNewWindow }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
       { role: "editMenu" },
       { label: t.view, submenu: [...where, { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
@@ -265,6 +391,9 @@ function menu() {
 app.whenReady().then(async () => {
   // "ready" still comes after that quit on Linux: a daemon started here would outlive this process, and nothing would ever stop it
   if (!firstInstance) return;
+  // before any window, whichever way it comes: the menu opens one too after a start that failed
+  app.on("web-contents-created", (_e, wc) => wc.getType() === "window" && harden(wc));
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   menu();
   try {
     if (!remoteUrl && shellConfig.daemon) {
@@ -272,14 +401,14 @@ app.whenReady().then(async () => {
       await signInLocally(localUrl);
     }
     appBase = await pageFor(viewFor(shellConfig, !!pairedService(dataDir)));
-    await createWindow(appBase);
+    await openWindows();
     menu();
   } catch (e) {
     console.error("maalem: startup failed:", e);
     showFailure(e instanceof StartError ? e.failure : { kind: "start", reason: e instanceof Error ? e.message : String(e) });
   }
   // also without a daemon: a new version may be what is missing
-  updates = setupUpdates({ base: () => localUrl ?? remoteUrl, window: () => win, stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
+  updates = setupUpdates({ base: () => localUrl ?? remoteUrl, window: front, progress: (part) => pages.forEach((w) => w.setProgressBar(part)), stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
 });
 /** Starts the app over once this process has ended. */
 function relaunch() {
@@ -294,12 +423,13 @@ function relaunch() {
 
 app.on("second-instance", () => {
   wantedAgain = quitting;
-  if (win?.isMinimized()) win.restore();
-  win?.focus();
+  bringForward(front());
 });
 // macOS: the Dock, Finder and `open` come here instead, whether or not the app is quitting
 app.on("activate", () => (wantedAgain = quitting));
 app.on("window-all-closed", () => app.quit());
+// before the windows close one after the other
+app.on("before-quit", saveWindows);
 // Quitting waits for our daemon: it has to suspend its sessions, and the next start must not find it still answering.
 app.on("will-quit", (e) => {
   quitting = true;

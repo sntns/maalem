@@ -94,10 +94,13 @@ export class Team {
     return { user: this.store.users.getUser(id)!, token };
   }
 
+  /** Anyone may change their own name and email; only an admin someone else's, or a role, and nobody their own role. */
   update(actor: UserInfo, id: string, patch: { name?: string; email?: string | null; role?: Role }): void {
-    if (!can.manageTeam(actor)) throw new Error("only an admin can manage the team");
+    const own = actor.id === id;
+    if (!can.manageTeam(actor) && (!own || patch.role !== undefined)) throw new Error("only an admin can manage the team");
     const u = this.active(id);
-    if (patch.name && patch.name.toLowerCase() !== u.name.toLowerCase()) this.assertNameFree(patch.name);
+    if (own && patch.role !== undefined && patch.role !== u.role) throw new Error("you cannot change your own role");
+    if (patch.name && patch.name.toLowerCase() !== u.name.toLowerCase()) this.assertNameFree(patch.name, own);
     if (patch.role === "member" && isAdminRole(u.role) && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
     this.store.users.updateUser(id, patch);
   }
@@ -124,8 +127,11 @@ export class Team {
     if (!u || u.revoked) throw new Error("unknown user");
     return u;
   }
-  private assertNameFree(name: string) {
-    if (this.store.users.listUsers().some((u) => !u.revoked && u.name.toLowerCase() === name.toLowerCase())) throw new Error(`the name "${name}" is already taken`);
+  /** A departed person's name still signs what they did: an admin may give it again, nobody takes it for themselves (`own`). */
+  private assertNameFree(name: string, own = false) {
+    const same = this.store.users.listUsers().filter((u) => u.name.toLowerCase() === name.toLowerCase());
+    if (same.some((u) => !u.revoked)) throw new Error(`the name "${name}" is already taken`);
+    if (own && same.length) throw new Error(`the name "${name}" is a former member's: only an admin can give it to someone else`);
   }
   /** The bootstrap file must not outlive the token it holds. */
   private dropStaleTokenFile() {

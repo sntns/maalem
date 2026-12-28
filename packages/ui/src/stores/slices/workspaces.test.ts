@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ClientMessage, RepoInfo, WorkspaceInfo } from "@maalem/protocol";
-import { createWorkspaces } from "./workspaces";
+import { createWorkspaces, replacementFor } from "./workspaces";
 
 const ws = (id: string, name: string, repoIds: string[] = []) => ({ id, name, repoIds }) as unknown as WorkspaceInfo;
 
@@ -29,5 +29,11 @@ describe("workspaces slice", () => {
     w.repos.value = [{ id: "r1" }, { id: "r2" }] as unknown as RepoInfo[];
     w.setWorkspaces([ws("a", "A", ["r2", "zz", "r1"])]);
     expect(w.wsRepos.value.map((r) => r.id)).toEqual(["r2", "r1"]);
+  });
+  test("a window whose workspace was deleted takes one that has no window, else the first", () => {
+    const list = [ws("a", "A"), ws("b", "B"), ws("c", "C")];
+    expect(replacementFor(list, (id) => id === "a")?.id).toBe("b");
+    expect(replacementFor(list, () => true)?.id).toBe("a");
+    expect(replacementFor([], () => false)).toBeUndefined();
   });
 });

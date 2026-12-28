@@ -14,6 +14,13 @@ export interface ToolMetaFields {
   _meta?: unknown;
 }
 
+/** The agent put a summary in place of what it remembered of the conversation, to make room. */
+export interface Compaction {
+  /** Tokens of context before and after, when the agent says them. */
+  before?: number;
+  after?: number;
+}
+
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
 /**
@@ -26,4 +33,13 @@ export function toolMetaOf(u: ToolMetaFields | null | undefined): ToolMeta {
   const name = str(u.toolName) ?? str(legacy?.toolName);
   const parentId = str(u.parentToolCallId) ?? str(legacy?.parentToolUseId);
   return { ...(name ? { name } : {}), ...(parentId ? { parentId } : {}) };
+}
+
+/** What an `update` event says of a compaction, `undefined` when it is about something else (the agent reports it as a tool call named `compact`). */
+export function compactionOf(u: (ToolMetaFields & { sessionUpdate?: string; rawOutput?: unknown }) | null | undefined): Compaction | undefined {
+  if (!u || !/^tool_call(_update)?$/.test(u.sessionUpdate ?? "") || toolMetaOf(u).name !== "compact") return undefined;
+  const out = u.rawOutput as { preTokens?: unknown; postTokens?: unknown } | null | undefined;
+  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const before = count(out?.preTokens), after = count(out?.postTokens);
+  return { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) };
 }

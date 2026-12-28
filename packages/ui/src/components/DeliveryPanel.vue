@@ -2,7 +2,7 @@
 import { OVERRIDE_REASON_MIN, type DeliveryItem } from "@maalem/protocol";
 import { describeGate, prBody } from "@/lib/protocolText";
 import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
-import { computed, onMounted, reactive, watch } from "vue";
+import { computed, onActivated, onDeactivated, onMounted, reactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** A task's sessions in landing order, or (`session`) one session on its own review page. `taskTitle` seeds the messages. */
+/** A task's sessions in landing order, or (`session`) one session, in its Pull request tab: a card per repository. `taskTitle` seeds the messages. */
 const props = defineProps<{ taskId?: string; session?: string; taskTitle: string }>();
 const { t } = useI18n();
 const store = useMaalem();
@@ -24,9 +24,17 @@ const f = (i: DeliveryItem) =>
 
 const refresh = () => (props.session ? store.inspectSessionDelivery(props.session) : store.inspectDelivery(props.taskId!));
 onMounted(refresh);
-watch(() => [props.taskId, props.session], refresh);
+// kept alive in the pane: nothing is asked while it is hidden (git runs for each answer), what happened meanwhile is read when it comes back
+let hidden = false;
+onDeactivated(() => (hidden = true));
+onActivated(() => {
+  if (hidden) refresh();
+  hidden = false;
+});
+const refreshShown = () => { if (!hidden) refresh(); };
+watch(() => [props.taskId, props.session], refreshShown);
 // the diff of a running session moves under our feet: re-read when a session changes state
-watch(() => store.sessions.map((s) => `${s.id}:${s.state}`).join(), () => refresh());
+watch(() => store.sessions.map((s) => `${s.id}:${s.state}`).join(), refreshShown);
 
 function move(sid: string, by: number) {
   const ids = [...sessionIds.value];
@@ -75,14 +83,15 @@ const toggle = (i: DeliveryItem, what: string) => {
 
 <template>
   <section class="flex flex-col gap-3">
-    <div class="flex items-center gap-2">
+    <div :class="cn('flex gap-2', session ? 'items-start' : 'items-center')">
       <h3 v-if="!session" class="text-sm font-medium">{{ t("delivery.title") }}</h3>
-      <Button size="icon" variant="ghost" class="ml-auto size-7" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
+      <p v-else class="min-w-0 flex-1 text-[0.8125rem] text-muted-foreground">{{ t("delivery.sessionHelp") }}</p>
+      <Button size="icon" variant="ghost" :class="cn('ml-auto size-7', session && '-mr-2 -mt-1 text-muted-foreground')" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
     <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
     <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
 
-    <div v-for="sid in sessionIds" :key="sid" class="rounded-lg border">
+    <div v-for="sid in sessionIds" :key="sid" :class="session ? 'flex flex-col gap-3' : 'rounded-lg border'">
       <div v-if="!session" class="flex items-center gap-2 border-b px-3 py-2 text-sm">
         <span class="font-mono text-xs text-muted-foreground">#{{ (items.find((i) => i.session === sid)?.rank ?? 0) + 1 }}</span>
         <span class="min-w-0 truncate font-medium">{{ title(sid) }}</span>
@@ -92,14 +101,14 @@ const toggle = (i: DeliveryItem, what: string) => {
         </div>
       </div>
 
-      <div v-for="i in items.filter((x) => x.session === sid)" :key="key(i)" class="flex flex-col gap-2 border-b p-3 last:border-b-0">
+      <div v-for="i in items.filter((x) => x.session === sid)" :key="key(i)" :class="cn('flex flex-col gap-2', session ? 'rounded-xl border bg-card p-4' : 'border-b p-3 last:border-b-0')">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <span class="font-medium">{{ i.mount }}</span>
           <code class="rounded bg-muted px-1 text-xs">{{ i.branch }}</code>
           <span class="text-xs text-muted-foreground">→ {{ i.target || "?" }}</span>
           <Badge :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[0.625rem]">{{ t(STATE[i.state]) }}</Badge>
           <Badge v-if="i.mergeable === 'conflict'" variant="destructive" class="text-[0.625rem]">{{ t("delivery.conflict", { target: i.target }) }}</Badge>
-          <span class="ml-auto text-xs text-muted-foreground">
+          <span :class="cn('text-xs text-muted-foreground', session ? 'basis-full' : 'ml-auto')">
             {{ i.dirty ? t("delivery.dirtyFiles", { count: i.changedFiles }, i.changedFiles) : t("delivery.clean") }} · {{ t("delivery.commits", { count: i.ahead }, i.ahead) }}
           </span>
         </div>

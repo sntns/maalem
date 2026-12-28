@@ -4,7 +4,7 @@ import { turnsSeenFrom } from "../review-service.js";
 import type { Handlers } from "./types.js";
 
 /** People, settings, and the hand-over to extensions. */
-export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate" | "user_revoke" | "setting_set" | "ext"> = {
+export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate" | "user_revoke" | "account_hint" | "setting_set" | "ext"> = {
   user_create(m, { app, me, reply }) {
     const { user, token } = app.team.create(me, m);
     app.pushUsers();
@@ -25,6 +25,14 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
     app.team.revoke(me, m.id);
     app.dropUser(m.id);
     app.pushUsers();
+  },
+  async account_hint(m, { app, me, reply }) {
+    if (!can.manageTeam(me)) throw forbidden("only an admin can read the account of the machine's agents");
+    for (const p of app.extHost.providers()) {
+      const found = await p.account?.().catch(() => undefined); // only a suggestion: an unreadable one is none
+      if (found?.name || found?.email) return reply({ t: "account_hint", id: m.id, ...(found.name ? { name: found.name } : {}), ...(found.email ? { email: found.email } : {}) });
+    }
+    reply({ t: "account_hint", id: m.id });
   },
   setting_set(m, { app, me }) {
     const def = app.settingSchema().find((d) => d.key === m.key);

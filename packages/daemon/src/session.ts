@@ -6,7 +6,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -23,6 +23,7 @@ import { carryPending, refuseTooLarge } from "./carry.js";
 import { commitOf, createWorktree, removeWorktree } from "./git.js";
 import { dropTrees } from "./snapshots.js";
 import { startPoints } from "./start-point.js";
+import { attachmentBlocks, attachmentsDir, removeAttachments, saveAttachments } from "./attachments.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
@@ -35,6 +36,33 @@ export interface Adoption {
   id: string;
   /** Copy what the checkout it used has not committed. */
   carry?: boolean | undefined;
+  /** Whoever adopts it may use the modes that stop asking: the session then goes on in such a mode if it last ran in one. */
+  unattended?: boolean | undefined;
+}
+
+/** A prompt another session's agent wrote (`by` = `agent:<id>`): the person it acts for, and its step in a chain between agents. */
+export interface AgentVia {
+  onBehalfOf: string;
+  hop: number;
+}
+const viaFields = (via: AgentVia | undefined) => (via ? { onBehalfOf: via.onBehalfOf, hop: via.hop } : {});
+
+/** What a new session is, besides its repositories. */
+export interface CreateOptions {
+  taskId?: string | undefined;
+  /** User id of whoever starts it (for a sub-session: the person its parent acts for). */
+  createdBy?: string | undefined;
+  workspaceId?: string | undefined;
+  /** Id of the agent provider (default: Claude Code). */
+  agentId?: string | undefined;
+  raceId?: string | undefined;
+  /** A reviewer session: the session it reviews. */
+  reviewOf?: string | undefined;
+  adopt?: Adoption | undefined;
+  /** A sub-session: the session whose agent starts it (recorded on the row and as a `spawned` event). */
+  parentId?: string | undefined;
+  /** The idempotency key the parent's agent gave for it. */
+  spawnKey?: string | undefined;
 }
 
 /** What a session needs from the daemon around it. The app builds one and hands it to every session; tests hand in a fake. */
@@ -55,6 +83,8 @@ export interface SessionServices {
   rulesFor?(workspaceId: string | undefined): ApprovalRule[];
   /** The permission mode the settings ask new sessions to start in (undefined: manual). */
   defaultMode?(workspaceId: string | undefined): string | undefined;
+  /** Who granted that default: `setting:<scope>` of the layer that sets it (undefined: none, or not known). */
+  defaultModeBy?(workspaceId: string | undefined): string | undefined;
   /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
   /** `toolName`: the agent's name for the tool, as its provider reads it. */
   isOwnTool?(params: acp.RequestPermissionRequest, toolName?: string): boolean;
@@ -93,6 +123,8 @@ export class Session {
   raceId?: string;
   /** A reviewer session: the id of the session whose diff it reads. */
   reviewOf?: string;
+  /** A sub-session: the session whose agent started it. */
+  readonly parentId?: string;
   /** The outside session it goes on with (the agent's own id for it, which stays the same when the agent loses the context and begins another). */
   adoptedId?: string;
 
@@ -116,6 +148,9 @@ export class Session {
   private options: AgentOptions;
   private changes: TurnChanges;
 
+  private turnStartedAt?: number;
+  private turnEndedAt?: number;
+
   /** The daemon is about to bring this session back (it does so one by one): a stop before its turn must not make it forget. */
   resumeDue = false;
 
@@ -134,10 +169,13 @@ export class Session {
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
     this.queued = foldPromptQueue(init.events);
+    this.turnStartedAt = init.events.findLast((e) => e.kind === "user_prompt")?.ts;
+    this.turnEndedAt = init.events.findLast((e) => e.kind === "turn_end")?.ts;
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
     this.reviewOf = row.review_of ?? undefined;
+    if (row.parent_id) this.parentId = row.parent_id;
     const repoPath = new Map(store.workspaces.listRepos().map((r) => [r.id, r.path]));
     this.mounts = store.sessions.listMounts(row.id).map((m) => ({
       name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
@@ -161,11 +199,15 @@ export class Session {
         if (!this.deleted) this.store.sessions.updateSession(this.id, { config: JSON.stringify(chosen) });
       },
       defaultMode: () => this.services.defaultMode?.(this.workspaceId),
+      defaultModeBy: () => this.services.defaultModeBy?.(this.workspaceId),
+      grant: (mode, by) => this.grantMode(mode, by, "default"),
     }, row.config);
     this.changes = new TurnChanges({ id: this.id, mounts: this.mounts, emit, deleted: () => this.deleted });
     const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
     this.adoptedId = adopted?.externalId;
     this.readFrom(adopted?.reviewFrom);
+    // an adoption whose agent session never opened (a failed start, then a restart): it still goes on with what the original ran with
+    if (adopted?.ranWith && !this.events.some((e) => e.kind === "session_resumed" || e.kind === "session_created")) this.options.adopt(adopted.ranWith, adopted.unattended === true);
   }
 
   /**
@@ -174,7 +216,8 @@ export class Session {
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    * What fails before the agent is started leaves nothing behind: no worktree, no branch, no transcript prepared for the agent.
    */
-  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = DEFAULT_AGENT, raceId?: string, reviewOf?: string, adopt?: Adoption): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, services: SessionServices, o: CreateOptions = {}): Promise<Session> {
+    const { taskId, createdBy, workspaceId, agentId = DEFAULT_AGENT, raceId, reviewOf, adopt, parentId } = o;
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -189,6 +232,8 @@ export class Session {
       if (adopt.carry) throw e;
       console.warn(`[${id}] the past conversation could not be read: ${errMsg(e)}`);
     }));
+    // the model and mode it last ran with: without them it goes on with the agent's defaults, as before
+    const ranWith = adopt && (await history!.lastOptions?.(adopt.id, kept).catch((e) => void console.warn(`[${id}] what the session ran with could not be read: ${errMsg(e)}`)));
     if (adopt?.carry && !past) throw new Error(`the agent "${agentId}" does not tell where its session worked: its uncommitted work cannot be taken along`);
     const starts = adopt ? await startPoints(repos, past || undefined, !!adopt.carry) : undefined;
     const from = adopt?.carry ? [...starts!.values()].flatMap((p) => p.checkout ?? []) : [];
@@ -250,6 +295,7 @@ export class Session {
       agent: agentId,
       race_id: raceId ?? null,
       review_of: reviewOf ?? null,
+      parent_id: parentId ?? null,
     };
     try {
       store.sessions.createSession(row, made.map((m) => ({ name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base })));
@@ -258,9 +304,15 @@ export class Session {
       throw err;
     }
     const s = new Session(store, services, { row, events: [] });
+    if (parentId) s.emit("spawned", { parent: parentId, by: `agent:${parentId}`, onBehalfOf: createdBy ?? "", ...(o.spawnKey ? { key: o.spawnKey } : {}) });
     if (adopt) {
       s.adoptedId = adopt.id;
-      s.emit("adopted", { agent: agentId, externalId: adopt.id, ...(createdBy ? { by: createdBy } : {}), ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}), ...(adopt.carry ? { carried } : {}) });
+      // what an extension read from a record the agent wrote: only plain, short names
+      const name = (v: unknown) => (typeof v === "string" && v && v.length <= 200 ? v : undefined);
+      const [model, mode] = [name(ranWith && ranWith.model), name(ranWith && ranWith.mode)];
+      const said = model || mode ? { ...(model ? { model } : {}), ...(mode ? { mode } : {}) } : undefined;
+      s.emit("adopted", { agent: agentId, externalId: adopt.id, ...(createdBy ? { by: createdBy } : {}), ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}), ...(adopt.carry ? { carried } : {}), ...(said ? { ranWith: said, unattended: !!adopt.unattended } : {}) });
+      if (said) s.options.adopt(said, !!adopt.unattended);
       s.readFrom(reviewFrom);
       if (past?.events.length) s.emit("imported", { entries: past.events, earlier: past.earlier });
       if (past?.title) s.setTitle(past.title, "agent");
@@ -340,6 +392,8 @@ export class Session {
     const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
     this.events.push(e);
     this.queued = applyQueueEvent(this.queued, e);
+    if (kind === "user_prompt") this.turnStartedAt = e.ts;
+    else if (kind === "turn_end") this.turnEndedAt = e.ts;
     if (!this.deleted) {
       try {
         if (row && Object.keys(row).length) this.store.transaction(() => { this.store.sessions.updateSession(this.id, row); this.store.events.insertEvent(this.id, e); });
@@ -384,10 +438,13 @@ export class Session {
       ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
       ...(this.raceId ? { raceId: this.raceId } : {}),
       ...(this.reviewOf ? { reviewOf: this.reviewOf } : {}),
+      ...(this.parentId ? { parentId: this.parentId } : {}),
       agent: this.agentId,
       mounts: this.mountInfos(),
       cwd: this.cwd,
       createdAt: this.createdAt,
+      ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
+      ...(this.turnEndedAt !== undefined ? { turnEndedAt: this.turnEndedAt } : {}),
       ...(this.continueCommand() ? { continueCommand: this.continueCommand()! } : {}),
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,
@@ -563,7 +620,7 @@ export class Session {
           throw new Error("agent cannot resume sessions");
         }
         await this.options.applyMode(modes);
-        await this.options.restore(configOptions);
+        await this.options.restore(configOptions, true);
         // first in line: it goes out as soon as the agent is idle (at once after a daemon restart)
         if (lost && !this.queued.some((q) => q.text === BACKGROUND_LOST_NOTICE)) this.emit("prompt_queued", { id: randomUUID(), text: BACKGROUND_LOST_NOTICE, front: true });
         return;
@@ -593,8 +650,54 @@ export class Session {
     return this.approvals.modeOf(id, optionId);
   }
 
+  /** A person's answer that switches the agent's mode is a grant of that mode (see `unattended`). */
   resolvePermission(id: string, optionId: string | null, by?: string): boolean {
-    return this.approvals.resolve(id, optionId, by);
+    let mode: string | undefined;
+    try {
+      mode = by && optionId ? this.approvals.modeOf(id, optionId) : undefined;
+    } catch {
+      mode = undefined; // not one of the choices shown: never a grant
+    }
+    const answered = this.approvals.resolve(id, optionId, by);
+    if (answered && mode && by) this.grantMode(mode, by, "permission");
+    return answered;
+  }
+
+  /** The permission mode the session is in now, as far as Maalem knows (chosen by a person, or switched to by the agent). */
+  get permissionMode(): string | undefined {
+    return this.options.mode;
+  }
+
+  /** How many permission requests wait for a person, and the oldest one. */
+  get pendingApprovals(): number {
+    return this.approvals.size;
+  }
+  get waitingAsk(): PendingAsk | undefined {
+    return this.approvals.first;
+  }
+
+  /**
+   * Does this session's agent act without asking, by a person's will? Only when a person granted it a mode that stops asking
+   * (`mode_granted`: a person, or the admins' default-mode setting; never the agent itself or an adoption), it still runs in such a mode
+   * and no freer one (the agent may lower it, never raise it: auto granted does not cover bypassPermissions), and whoever started it was
+   * an active admin when it was granted and is one now (read at each call: a demoted or revoked owner stops it at once).
+   */
+  unattended(): boolean {
+    if (!this.ownerIsAdmin()) return false;
+    const granted = foldGrantedMode(this.events);
+    if (!granted?.ownerAdmin) return false; // granted while the owner was not an admin: void, even once they are
+    const now = unattendedRank(this.options.mode);
+    return now > 0 && now <= unattendedRank(granted.mode); // auto granted never covers bypassPermissions
+  }
+
+  private ownerIsAdmin(): boolean {
+    const owner = this.createdBy ? this.store.users.getUser(this.createdBy) : undefined;
+    return !!owner && !owner.revoked && isAdminRole(owner.role);
+  }
+
+  /** Records a person's grant of a mode, with whether the owner is an admin at this moment. */
+  private grantMode(mode: string, by: string, via: EventData<"mode_granted">["via"]): void {
+    this.emit("mode_granted", { mode, by, via, ownerAdmin: this.ownerIsAdmin() });
   }
 
   // ---------- lifecycle ----------
@@ -660,6 +763,7 @@ export class Session {
       if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty
       this.deleted = true;
       await Promise.all(this.mounts.map((m) => dropTrees(m.repoRoot, this.id)));
+      await removeAttachments(this.attachmentsDir).catch((e) => console.warn(`[${this.id}] attachments not removed: ${errMsg(e)}`));
       this.store.sessions.deleteSession(this.id);
       dropArtifacts(this.services.dataDir, this.id);
     }
@@ -694,11 +798,40 @@ export class Session {
     this.emit("renamed", { from, to: title, by }, { title });
   }
 
+  /** Where the bytes of this session's attachments are kept (outside its worktrees). */
+  get attachmentsDir(): string {
+    return attachmentsDir(this.store.dataDir, this.id);
+  }
+
+  /** What the agent accepts in a prompt: from the running agent, else from the last time it started (the log says it). */
+  promptCaps(): PromptCaps | undefined {
+    if (this.agentCaps) return this.agentCaps.promptCapabilities ?? {};
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i]!;
+      if (e.kind === "initialized") return (e.data as { agentCapabilities?: { promptCapabilities?: PromptCaps } } | null)?.agentCapabilities?.promptCapabilities ?? {};
+    }
+    return undefined;
+  }
+
+  /**
+   * Stores what a person attaches to a prompt and returns what the log keeps of it. Refused when the agent did not say it accepts that
+   * kind; an agent that never said yet is woken first to know.
+   */
+  async saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]> {
+    if (!uploads?.length) return [];
+    let caps = this.promptCaps();
+    if (!caps) {
+      await this.resume();
+      caps = this.promptCaps();
+    }
+    return saveAttachments(this.attachmentsDir, uploads, caps, { gone: () => this.deleted });
+  }
+
   /**
    * `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). `origin`: the prompt carries
-   * messages of other sessions (the coordinator's inbox), recorded on the `user_prompt`.
+   * messages of other sessions (the coordinator's inbox), recorded on the `user_prompt`; `via`: another session's agent wrote it.
    */
-  async prompt(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin): Promise<void> {
+  async prompt(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin, attachments: AttachmentRef[] = [], via?: AgentVia): Promise<void> {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
     if (turnRunning(this.state, this.turnClaimed)) throw new Error("a turn is already running");
@@ -706,7 +839,7 @@ export class Session {
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
     try {
-      await this.startTurn(text, onAccepted, by, origin);
+      await this.startTurn(text, onAccepted, by, origin, attachments, via);
     } catch (err) {
       this.turnClaimed = false; // the turn never started
       throw err;
@@ -725,12 +858,13 @@ export class Session {
   private cancelAsked = false;
 
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
-  private async startTurn(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin): Promise<void> {
+  private async startTurn(text: string, onAccepted: (() => void) | undefined, by: string | undefined, origin: PeerOrigin | undefined, attachments: AttachmentRef[], via?: AgentVia): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
+    const files = await attachmentBlocks(this.attachmentsDir, attachments); // read before anything is recorded: a missing one stops here
     await this.options.applyPending(); // left over by a turn that failed
     if (!this.title) {
-      this.setTitle(text.slice(0, 80), "prompt");
+      this.setTitle((text.trim() || attachments.map((a) => a.name).join(", ")).slice(0, 80), "prompt");
     }
     const link = this.link;
     const sessionId = this.acpSessionId;
@@ -745,11 +879,13 @@ export class Session {
       this.preparing = false;
     }
     if (this.link !== link) throw new Error("the agent stopped before the message was sent");
-    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(origin ? { origin } : {}) });
+    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(origin ? { origin } : {}), ...(attachments.length ? { attachments } : {}), ...viaFields(via) });
     onAccepted?.();
+    // the words first, then what goes with them; a message of attachments alone has no empty text block
+    const prompt: acp.ContentBlock[] = [...(text || !files.length ? [{ type: "text" as const, text }] : []), ...files];
     this.turnRequest = this.cancelAsked
       ? Promise.resolve({ stopReason: "cancelled" }) // stopped before the agent had it
-      : (async () => link.prompt({ sessionId, prompt: [{ type: "text", text }] }))();
+      : (async () => link.prompt({ sessionId, prompt }))();
     this.turnRequest.catch(() => {}); // handled in finishTurn
   }
 
@@ -773,16 +909,36 @@ export class Session {
 
   /**
    * What the human types: sent now if the agent is free and nothing is waiting, otherwise queued (and sent, in order,
-   * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
+   * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued. `onAccepted`: called once it is on
+   * its way (turn about to start) or queued, so a caller can tell an early refusal from what the turn does.
    */
-  async submit(text: string, by?: string): Promise<void> {
+  async submit(text: string, by?: string, attachments: AttachmentRef[] = [], via?: AgentVia, onAccepted?: () => void): Promise<void> {
     const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
-    if (plan === "send") return this.prompt(text, undefined, by);
+    if (plan === "send") return this.prompt(text, onAccepted, by, undefined, attachments, via);
     if (plan === "closed") throw new Error("session is closed");
     if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
-    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}) });
+    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}), ...viaFields(via) });
+    onAccepted?.();
     if (plan === "queue-and-resume") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
     else this.drainQueue(); // the agent may be idle with older prompts waiting
+  }
+
+  /** Attachments being stored: what a person sends goes on in the order it came, whether it carries some or not. */
+  private intake: Promise<unknown> = Promise.resolve();
+
+  /** What a person sends from the composer: its attachments stored (and checked against the agent), then `submit`. */
+  send(text: string, by: string | undefined, uploads: readonly AttachmentUpload[] | undefined): Promise<void> {
+    const saved = this.intake.then(() => {
+      // what `submit` would refuse is refused before anything is stored: a refused message leaves no file behind
+      if (uploads?.length) {
+        const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
+        if (this.deleted || this.state === "closed" || plan === "closed") throw new Error("session is closed");
+        if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
+      }
+      return this.saveAttachments(uploads);
+    });
+    this.intake = saved.catch(() => {});
+    return saved.then((refs) => this.submit(text, by, refs));
   }
 
   /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
@@ -790,10 +946,11 @@ export class Session {
     const next = this.queued[0];
     if (!next || !canDrain({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, overBudget: !!this.services.budgetBlock?.(this) })) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
-    this.prompt(next.text, undefined, next.by).catch((err) => {
+    const via = next.onBehalfOf && next.hop !== undefined ? { onBehalfOf: next.onBehalfOf, hop: next.hop } : undefined;
+    this.prompt(next.text, undefined, next.by, undefined, next.attachments, via).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
       this.emit("error", { message: `queued prompt not sent: ${errMsg(err)}` });
-      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}) });
+      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}), ...(next.attachments ? { attachments: next.attachments } : {}), ...viaFields(via) });
     });
     return true;
   }
@@ -885,8 +1042,16 @@ export class Session {
     this.emit("check_override", { mount, reason, by, detail: describeGate(gate) });
   }
 
-  /** Model, effort, permission mode… : whatever the agent lists in its config options. */
-  async setConfigOption(configId: string, value: string | boolean): Promise<void> {
+  /**
+   * Model, effort, permission mode… : whatever the agent lists in its config options. `grant`: a person chose this (a mode then becomes
+   * a `mode_granted` entry once it is taken, or kept for the end of the turn).
+   */
+  async setConfigOption(configId: string, value: string | boolean, grant?: { by: string; via: "create" | "config" }): Promise<void> {
+    await this.changeOption(configId, value);
+    if (grant && configId === "mode" && typeof value === "string" && value) this.grantMode(value, grant.by, grant.via);
+  }
+
+  private async changeOption(configId: string, value: string | boolean): Promise<void> {
     if (!canChangeOptions(this.state)) {
       this.options.remember(configId, value); // saved at once: a restart during the turn keeps it
       this.options.pending.delete(configId);
@@ -942,6 +1107,7 @@ export function repairRow(row: SessionRow, events: SessionEvent[], store: Pick<S
   if (f.title && f.title !== row.title) patch.title = f.title;
   if (f.mode && f.mode !== row.mode) patch.mode = f.mode;
   if (f.acpSessionId && f.acpSessionId !== row.acp_session_id) patch.acp_session_id = f.acpSessionId;
+  if (f.parent && f.parent !== row.parent_id) patch.parent_id = f.parent;
   // a session closed in the log stays closed even if its row never heard
   if (f.state === "closed" && row.state !== "closed") patch.state = "closed";
   if (!Object.keys(patch).length) return row;

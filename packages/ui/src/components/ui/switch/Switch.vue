@@ -1,0 +1,25 @@
+<script setup lang="ts">
+import type { SwitchRootEmits, SwitchRootProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from 'cn'
+import { SwitchRoot, SwitchThumb, useForwardPropsEmits } from 'reka-ui'
+
+const props = defineProps<SwitchRootProps & { class?: HTMLAttributes['class'] }>()
+const emits = defineEmits<SwitchRootEmits>()
+
+const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class'), emits)
+</script>
+
+<template>
+  <SwitchRoot
+    data-slot="switch"
+    v-bind="forwarded"
+    :class="cn('focus-visible:border-ring focus-visible:ring-ring/50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-foreground/20 inline-flex h-[1.3125rem] w-9 shrink-0 items-center rounded-full border border-transparent transition-colors outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50', props.class)"
+  >
+    <SwitchThumb
+      data-slot="switch-thumb"
+      class="bg-background pointer-events-none block size-4 rounded-full transition-transform data-[state=checked]:translate-x-[1.0625rem] data-[state=unchecked]:translate-x-px"
+    />
+  </SwitchRoot>
+</template>

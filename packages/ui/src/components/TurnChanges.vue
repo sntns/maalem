@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Check, ChevronRight, FileDiff } from "@lucide/vue";
+import { Check, ChevronRight } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import Counts from "./Counts.vue";
 import { openTurn, reviewedTurn } from "@/lib/sessionviews";
 import type { TranscriptItem } from "@/lib/transcript";
 import { turnFiles } from "@/lib/turns";
-import { TONE_CLASS } from "@/lib/attention";
 import { useMaalem } from "@/stores/maalem";
 
 /** What a turn changed, whatever wrote the files; its diff opens in the Review view. */
@@ -26,33 +26,30 @@ const dels = computed(() => f.value.dels);
 // the turn's number and whether this person read it (lib/turns.ts, read state from the log)
 const turn = computed(() => store.turns.find((x) => x.seq === props.item.seq));
 const unread = computed(() => store.unseenTurns.some((x) => x.seq === props.item.seq));
+const toRead = computed(() => !!turn.value?.reviewable && unread.value);
 const view = () => openTurn(props.item.seq);
 // the turn the Review shows: its card is outlined
 const inReview = computed(() => reviewedTurn() === props.item.seq);
 </script>
 
 <template>
-  <div :data-turn="item.seq" class="rounded-lg border text-xs" :class="[turn?.reviewable && unread ? 'border-sky-400/40 bg-sky-400/5' : item.outside ? 'bg-card/20 text-muted-foreground' : 'bg-card/40', inReview && 'ring-1 ring-foreground/30']">
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5">
-      <button type="button" class="flex min-w-0 items-center gap-1.5 text-left hover:text-foreground" :aria-expanded="open" :title="t('turnChanges.show')" @click="open = !open">
-        <ChevronRight class="size-3.5 shrink-0 text-muted-foreground transition-transform" :class="open && 'rotate-90'" />
-        <FileDiff class="size-3.5 shrink-0 text-muted-foreground" />
-        <span v-if="turn?.n" class="font-medium">{{ t("turnChanges.turnNo", { n: turn.n }) }} ·</span>
-        <span>{{ t("turnChanges.files", { count: counted.length + more }) }}</span>
-        <span class="font-mono text-emerald-400">+{{ adds }}</span>
-        <span class="font-mono text-red-400">−{{ dels }}</span>
+  <div :data-turn="item.seq" class="@container rounded-xl border text-[0.8125rem]" :class="[item.outside && 'text-muted-foreground', inReview && 'border-foreground/40']">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+      <button type="button" class="group/files flex min-w-0 items-center gap-2 text-left" :aria-expanded="open" :title="t('turnChanges.show')" @click="open = !open">
+        <span v-if="turn?.n" class="font-semibold">{{ t("turnChanges.turnNo", { n: turn.n }) }}</span>
+        <span class="text-muted-foreground group-hover/files:text-foreground">{{ t("turnChanges.files", { count: counted.length + more }) }}</span>
+        <Counts :adds="adds" :dels="dels" />
+        <ChevronRight class="hidden size-3.5 shrink-0 @md:block text-muted-foreground/60 transition-transform group-hover/files:text-foreground" :class="open && 'rotate-90'" />
       </button>
       <span v-if="inReview" class="sr-only">{{ t("turnChanges.inReview") }}</span>
-      <span v-if="item.outside" class="text-muted-foreground">· {{ t("turnChanges.outside") }}</span>
-      <span v-if="turn?.reviewable && unread" class="flex items-center gap-1" :class="TONE_CLASS.working.text"><span class="size-1.5 rounded-full" :class="TONE_CLASS.working.dot" />{{ t("turnChanges.unread") }}</span>
-      <span v-else-if="turn?.reviewable" class="flex items-center gap-1 text-muted-foreground"><Check class="size-3" />{{ t("turnChanges.read") }}</span>
-      <span v-if="incoming && own.length" class="text-muted-foreground">· {{ t("turnChanges.incoming", { count: incoming }) }}</span>
-      <button type="button" class="ml-auto rounded border px-1.5 py-0.5 hover:bg-accent" @click="view">{{ t("turnChanges.view") }}</button>
+      <span v-if="item.outside" class="text-muted-foreground">{{ t("turnChanges.outside") }}</span>
+      <span v-if="incoming && own.length" class="text-muted-foreground">{{ t("turnChanges.incoming", { count: incoming }) }}</span>
+      <button type="button" class="ml-auto flex shrink-0 items-center gap-1 hover:underline" :class="toRead ? 'font-medium text-sky-400' : 'text-muted-foreground hover:text-foreground'" @click="view"><Check v-if="turn?.reviewable && !unread" class="size-3.5" />{{ t(toRead ? "turnChanges.review" : turn?.reviewable ? "turnChanges.read" : "turnChanges.view") }}</button>
     </div>
-    <ul v-if="open" class="max-h-64 overflow-auto border-t px-2.5 py-1.5 font-mono">
+    <ul v-if="open" class="max-h-64 overflow-auto border-t px-3.5 py-1.5 font-mono text-xs">
       <li v-for="f in [...own, ...all.filter((x) => x.incoming)]" :key="f.path" class="flex items-center gap-2" :class="f.incoming && 'opacity-60'">
         <span class="min-w-0 truncate" :class="f.status === 'A' ? 'text-emerald-300' : f.status === 'D' ? 'text-red-300 line-through' : ''">{{ f.path }}</span>
-        <span class="ml-auto shrink-0 tabular-nums text-muted-foreground">+{{ f.adds }} −{{ f.dels }}</span>
+        <Counts class="ml-auto" :adds="f.adds" :dels="f.dels" />
       </li>
       <li v-if="more" class="font-sans text-muted-foreground">{{ t("turnChanges.more", { count: more }) }}</li>
     </ul>

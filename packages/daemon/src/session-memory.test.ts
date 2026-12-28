@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
@@ -25,6 +25,8 @@ const waitFor = async (what: string, ok: () => boolean, ms = 4000) => {
   }
 };
 const kinds = (s: Session) => s.events.map((e) => e.kind);
+/** The smallest bytes that pass for a PNG (its signature). */
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]).toString("base64");
 
 interface Turn {
   params: acp.PromptRequest;
@@ -41,15 +43,16 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; initFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[]; promptCapabilities?: acp.PromptCapabilities } = {}) {}
 
   private running = false;
 
   link: AgentLink = {
     initialize: async (p) => {
       this.calls.push("initialize");
+      if (this.o.initFails) throw new Error("the agent did not start");
       this.initParams = p;
-      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "0" }, authMethods: this.o.authMethods ?? [] } as acp.InitializeResponse;
+      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false }, ...(this.o.promptCapabilities ? { promptCapabilities: this.o.promptCapabilities } : {}) }, agentInfo: { name: "fake", version: "0" }, authMethods: this.o.authMethods ?? [] } as acp.InitializeResponse;
     },
     newSession: async () => {
       this.calls.push("new");
@@ -58,7 +61,7 @@ class FakeAgent {
     resumeSession: async (p) => {
       this.calls.push(`resume:${p.sessionId}`);
       if (this.o.resumeFails) throw new Error("transcript purged");
-      return (this.o.options ? { configOptions: this.o.options } : {}) as acp.ResumeSessionResponse;
+      return { ...(this.o.options ? { configOptions: this.o.options } : {}), ...(this.o.modes ? { modes: this.o.modes } : {}) } as acp.ResumeSessionResponse;
     },
     loadSession: async (p) => {
       this.calls.push(`load:${p.sessionId}`);
@@ -134,7 +137,7 @@ async function go(s: Session, text: string, agent = 0): Promise<void> {
   await waitFor("the agent to get the prompt", () => s.state === "working" && (agents[agent]?.turns.length ?? 0) > 0);
 }
 async function start(): Promise<Session> {
-  const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", undefined, "fake");
+  const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: "tester", agentId: "fake" });
   open.push(s);
   return s;
 }
@@ -160,6 +163,8 @@ describe("Session against an in-memory agent", () => {
     const end = s.events.find((e) => e.kind === "turn_end")!;
     expect(end.data).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 3 } });
     expect(s.title).toBe("add a test");
+    // the list says when, so that a page need not wait for the log
+    expect(s.summary()).toMatchObject({ turnStartedAt: s.events.find((e) => e.kind === "user_prompt")!.ts, turnEndedAt: end.ts });
   });
 
   test("a turn the agent rejects fails the session and says why", async () => {
@@ -295,7 +300,7 @@ describe("Session against an in-memory agent", () => {
     const history = { list: async () => [], digest: async () => "", open: async () => { throw new Error("not readable"); }, prepare: async (id: string, _cwd: string, kept?: string) => { asked.push(`prepare ${id} ${kept}`); return id; }, discard: async (id: string, cwd: string) => void asked.push(`discard ${id} ${existsSync(cwd)}`) };
     services.agentFor = (id) => ({ ...base(id)!, history });
     services.keptDir = (agent, id) => `/kept/${agent}/${id}`;
-    const go = (carry: boolean) => Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", "no-such-workspace", "fake", undefined, undefined, { id: "ext-1", carry });
+    const go = (carry: boolean) => Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: "tester", workspaceId: "no-such-workspace", agentId: "fake", adopt: { id: "ext-1", carry } });
     await expect(go(false)).rejects.toThrow();
     expect(asked).toEqual(["prepare ext-1 /kept/fake/ext-1", "discard ext-1 true"]);
     // without the conversation, nobody knows whose uncommitted work it is: nothing is guessed
@@ -373,6 +378,90 @@ describe("Session against an in-memory agent", () => {
     expect(agents[0]!.turns[1]!.params.prompt).toEqual([{ type: "text", text: "second" }]);
     expect(s.queued.map((q) => q.text)).toEqual(["third"]);
     agents[0]!.turns[1]!.end();
+  });
+
+  test("attachments go to the agent as content blocks; the log names them and the bytes are kept apart, until the session is removed", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true, embeddedContext: true } }));
+    const s = await start();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64");
+    const refs = await s.saveAttachments([
+      { name: "shot.png", mime: "image/png", data: png },
+      { name: "notes.md", mime: "text/markdown", data: Buffer.from("# hi").toString("base64") },
+      { name: "spec.pdf", mime: "application/pdf", data: Buffer.from("%PDF-1.4").toString("base64") },
+    ]);
+    expect(refs.map((r) => r.kind)).toEqual(["image", "text", "pdf"]);
+    const turn = s.prompt("look", undefined, "u1", undefined, refs);
+    turn.catch(() => {});
+    await waitFor("the agent to get the prompt", () => (agents[0]?.turns.length ?? 0) > 0);
+    expect(agents[0]!.turns[0]!.params.prompt).toEqual([
+      { type: "text", text: "look" },
+      { type: "image", mimeType: "image/png", data: png },
+      { type: "resource", resource: { uri: "attachment:notes.md", mimeType: "text/markdown", text: "# hi" } },
+      { type: "resource", resource: { uri: "attachment:spec.pdf", mimeType: "application/pdf", blob: Buffer.from("%PDF-1.4").toString("base64") } },
+    ]);
+    const said = s.events.find((e) => e.kind === "user_prompt")!;
+    expect(said.data).toEqual({ text: "look", by: "u1", attachments: refs });
+    expect(JSON.stringify(s.events)).not.toContain(png); // never the bytes in the log
+    const file = path.join(dataDir, "attachments", s.id, refs[0]!.id);
+    expect(readFileSync(file).toString("base64")).toBe(png);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    await s.close(true);
+    expect(existsSync(path.dirname(file))).toBe(false);
+  });
+
+  test("a message of attachments alone has no empty text block, and takes its title from them", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
+    const s = await start();
+    const refs = await s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }]);
+    const turn = s.prompt("", undefined, undefined, undefined, refs);
+    turn.catch(() => {});
+    await waitFor("the agent to get the prompt", () => (agents[0]?.turns.length ?? 0) > 0);
+    expect(agents[0]!.turns[0]!.params.prompt).toEqual([{ type: "image", mimeType: "image/png", data: PNG }]);
+    expect(s.title).toBe("shot.png");
+    agents[0]!.turns[0]!.end();
+  });
+
+  test("what the agent did not declare, and binary files, are refused before anything is stored", async () => {
+    setup(() => new FakeAgent()); // no promptCapabilities: text only
+    const s = await start();
+    await expect(s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("does not accept pictures");
+    await expect(s.saveAttachments([{ name: "a.txt", mime: "text/plain", data: "AAAA" }])).rejects.toThrow("does not accept files");
+    expect(existsSync(path.join(dataDir, "attachments", s.id))).toBe(false);
+    setup(() => new FakeAgent({ promptCapabilities: { image: true, embeddedContext: true } }));
+    const t = await start();
+    await expect(t.saveAttachments([{ name: "a.zip", mime: "application/zip", data: Buffer.from([0x50, 0x4b, 0, 0xff]).toString("base64") }])).rejects.toThrow("only pictures");
+  });
+
+  test("a prompt queued with attachments keeps them and sends them when its turn comes, after earlier messages", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
+    const s = await start();
+    await go(s, "first");
+    await s.send("see this", "u1", [{ name: "shot.png", mime: "image/png", data: PNG }]);
+    await s.send("and then", "u1", undefined);
+    expect(s.queued.map((q) => [q.text, q.attachments?.map((a) => a.name)])).toEqual([["see this", ["shot.png"]], ["and then", undefined]]);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    expect(s.drainQueue()).toBe(true);
+    await waitFor("second turn", () => agents[0]!.turns.length === 2);
+    expect(agents[0]!.turns[1]!.params.prompt).toEqual([{ type: "text", text: "see this" }, { type: "image", mimeType: "image/png", data: PNG }]);
+    agents[0]!.turns[1]!.end();
+  });
+
+  test("a message refused (queue full, session removed) stores nothing, and a removed session's folder does not come back", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
+    const s = await start();
+    const dir = path.join(dataDir, "attachments", s.id);
+    await go(s, "first");
+    for (let i = 0; i < 20; i++) await s.submit(`q${i}`);
+    await expect(s.send("one more", "u1", [{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("too many queued prompts");
+    expect(existsSync(dir)).toBe(false);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    await s.close(true);
+    await expect(s.send("after", "u1", [{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("session is closed");
+    await expect(s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("removed");
+    expect(existsSync(dir)).toBe(false);
   });
 
   test("cancelling tells the agent and cancels the approvals it was waiting on", async () => {
@@ -455,6 +544,74 @@ describe("Session against an in-memory agent", () => {
     expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:effort", "config:mode"]);
   });
 
+  describe("an adopted session goes on with the model and mode it last ran with", () => {
+    // as Claude's adapter reports a resumed session that ran on Opus 5.6 in auto mode: the alias `opus` runs it
+    const options = [
+      { id: "model", type: "select", currentValue: "opus", options: [{ value: "default", name: "Default" }, { value: "opus", name: "Opus 5.6" }, { value: "claude-opus-5-5", name: "Opus 5.5" }] },
+      { id: "mode", type: "select", currentValue: "auto" },
+    ];
+    const modes = { currentModeId: "auto", availableModes: [{ id: "default", name: "d" }, { id: "auto", name: "a" }] };
+    const adopt = async (unattended: boolean, ranWith: { model?: string; mode?: string } = { model: "claude-opus-5-6", mode: "auto" }, make = () => new FakeAgent({ resume: true, options, modes })) => {
+      setup(make);
+      const plain = services.agentFor;
+      services.agentFor = (id) => ({ ...plain(id)!, history: { list: async () => [], digest: async () => "", prepare: async () => "acp-copy", lastOptions: async () => ranWith } });
+      const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: "tester", agentId: "fake", adopt: { id: "ext-1", unattended } });
+      open.push(s);
+      return { s, saved: JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config ?? "{}") as Record<string, unknown> };
+    };
+
+    test("an admin's: the model the agent resumed it on is kept as the session's choice, and its unattended mode too", async () => {
+      const { s, saved } = await adopt(true);
+      // the agent took both up from its record: the model is not set again, the mode only to tell the page (as for every resume)
+      expect(agents[0]!.calls).toEqual(["initialize", "resume:acp-copy", "config:mode"]);
+      expect(saved).toEqual({ model: "opus", mode: "auto" });
+      expect(s.events.find((e) => e.kind === "adopted")!.data).toMatchObject({ externalId: "ext-1", ranWith: { model: "claude-opus-5-6", mode: "auto" } });
+      expect(s.events.filter((e) => e.kind === "mode").at(-1)!.data).toEqual({ mode: "auto" });
+      // the mode it last ran in outside Maalem was nobody's grant here, even with a default-mode setting in place
+      expect(s.events.some((e) => e.kind === "mode_granted")).toBe(false);
+      expect(s.unattended()).toBe(false);
+    });
+    test("for whoever may not use an unattended mode, it starts in the default one", async () => {
+      const { saved } = await adopt(false);
+      expect(agents[0]!.calls).toContain("mode:default");
+      expect(saved).toEqual({ model: "opus", mode: "default" });
+    });
+    test("a choice made afterwards (a recipe's, a person's) beats the adopted one, also after a restart", async () => {
+      const { s } = await adopt(true);
+      await s.setConfigOption("model", "claude-opus-5-5"); // what kickOff does with a recipe's model
+      await s.setConfigOption("mode", "default");
+      await s.suspend();
+      const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+      open.push(back);
+      await back.resume();
+      expect(JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config!)).toEqual({ model: "claude-opus-5-5", mode: "default" });
+      // the agent reports the session on `opus` again (from its record): Maalem puts the choice back
+      expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:mode"]);
+      expect(agents[1]!.calls).toContain("mode:default");
+    });
+    test("a start that failed keeps what the original ran with for the next one, across a restart", async () => {
+      let n = 0;
+      const { s, saved } = await adopt(true, undefined, () => new FakeAgent({ resume: true, options, modes, initFails: n++ === 0 }));
+      expect(s.state).toBe("failed");
+      expect(saved).toEqual({});
+      const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+      open.push(back);
+      await back.resume();
+      expect(agents[1]!.calls).toContain("resume:acp-copy");
+      expect(JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config!)).toEqual({ model: "opus", mode: "auto" });
+    });
+    test("names too long to be a model or a mode, whatever the extension read, are not taken", async () => {
+      const { s, saved } = await adopt(true, { model: "m".repeat(201), mode: "a".repeat(201) });
+      expect((s.events.find((e) => e.kind === "adopted")!.data as { ranWith?: unknown }).ranWith).toBeUndefined();
+      expect(saved).toEqual({ mode: "default" });
+    });
+    test("a record that names no model or mode leaves the agent's and Maalem's defaults", async () => {
+      const { saved } = await adopt(true, {});
+      expect(agents[0]!.calls).toContain("mode:default");
+      expect(saved).toEqual({ mode: "default" });
+    });
+  });
+
   test("a new session starts in the mode the settings ask for, and keeps it when the setting changes", async () => {
     setup(() => new FakeAgent({ resume: true, modes: { currentModeId: "auto", availableModes: [{ id: "default", name: "d" }, { id: "plan", name: "p" }, { id: "auto", name: "a" }] } }));
     let asked = "plan";
@@ -503,5 +660,181 @@ describe("Session against an in-memory agent", () => {
     const s = await start();
     expect(s.state).toBe("failed");
     expect(s.events.find((e) => e.kind === "error")!.data).toMatchObject({ message: expect.stringContaining("not available") });
+  });
+});
+
+describe("unattended: a mode that stops asking, granted by a person, for an admin's session", () => {
+  const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "d" }, { id: "acceptEdits", name: "e" }, { id: "auto", name: "a" }, { id: "bypassPermissions", name: "b" }] };
+  const optionMode = (id: string) => (id === "exit-bypass" ? "bypassPermissions" : id === "exit-edits" ? "acceptEdits" : undefined);
+  const user = (id: string, role: "admin" | "member") => {
+    if (store.users.getUser(id)) store.users.updateUser(id, { role });
+    else store.users.insertUser({ id, name: id, role, token: `token-${id}` });
+  };
+  async function startAs(owner: string, o: { parentId?: string; spawnKey?: string } = {}, defaults?: { mode: string; by?: string }): Promise<Session> {
+    setup(() => new FakeAgent({ modes, resume: true }));
+    if (defaults) Object.assign(services, { defaultMode: () => defaults.mode, defaultModeBy: () => defaults.by });
+    const agentFor = services.agentFor;
+    services.agentFor = (id) => ({ ...agentFor(id)!, permissionOptionMode: optionMode });
+    const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: owner, agentId: "fake", ...o });
+    open.push(s);
+    return s;
+  }
+  const agentMode = (_s: Session, mode: string) => agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "current_mode_update", currentModeId: mode } } as acp.SessionNotification);
+
+  test("a person's choice grants it; the agent may lower the mode it runs in, never raise what was granted", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    expect(s.unattended()).toBe(false); // the default mode
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "boss", via: "config", ownerAdmin: true }]);
+    expect(s.unattended()).toBe(true);
+    agentMode(s, "default"); // the agent lowers it
+    await waitFor("the mode", () => s.permissionMode === "default");
+    expect(s.unattended()).toBe(false);
+    agentMode(s, "bypassPermissions"); // and back up, within what was granted
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(true);
+    await s.setConfigOption("mode", "default", { by: "boss", via: "config" }); // a person lowers the grant
+    agentMode(s, "bypassPermissions"); // the agent cannot raise it again
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(false);
+  });
+
+  test("an agent that switches itself to such a mode was granted nothing; nor is a choice made without a person", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    agentMode(s, "bypassPermissions");
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(false);
+    await s.setConfigOption("mode", "bypassPermissions"); // no grant given (a restore, a recipe applied without a person)
+    expect(s.unattended()).toBe(false);
+    expect(s.events.some((e) => e.kind === "mode_granted")).toBe(false);
+  });
+
+  test("the owner's role is read at each call: a demoted or revoked owner, or a member's session, is never unattended", async () => {
+    user("boss", "admin");
+    user("mia", "member");
+    const s = await startAs("boss");
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(s.unattended()).toBe(true);
+    store.users.updateUser("boss", { role: "member" });
+    expect(s.unattended()).toBe(false);
+    store.users.updateUser("boss", { role: "admin" });
+    expect(s.unattended()).toBe(true);
+    const m = await startAs("mia");
+    await m.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" }); // an admin chose it for a member's session
+    expect(m.unattended()).toBe(false);
+    const nobody = await startAs("ghost"); // an account that does not exist
+    await nobody.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(nobody.unattended()).toBe(false);
+  });
+
+  test("a person's answer that switches the mode is a grant; one that does not, or a rule's, is not", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    await go(s, "plan it");
+    const ask = (id: string) => void agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: id, title: "Leave plan mode" }, options: [{ optionId: "exit-bypass", kind: "allow_always", name: "Bypass" }, { optionId: "exit-edits", kind: "allow_once", name: "Edits" }, { optionId: "plain", kind: "allow_once", name: "Yes" }] } as acp.RequestPermissionRequest);
+    ask("t1");
+    await waitFor("the question", () => s.state === "waiting-approval");
+    s.resolvePermission(s.waitingAsk!.id, "plain", "boss");
+    expect(s.events.some((e) => e.kind === "mode_granted")).toBe(false);
+    ask("t2");
+    await waitFor("the question", () => s.state === "waiting-approval");
+    s.resolvePermission(s.waitingAsk!.id, "exit-bypass", "boss");
+    expect(s.events.filter((e) => e.kind === "mode_granted").at(-1)!.data).toEqual({ mode: "bypassPermissions", by: "boss", via: "permission", ownerAdmin: true });
+    agentMode(s, "bypassPermissions"); // the agent reports the switch the answer made
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(true);
+  });
+
+  test("auto granted does not cover bypassPermissions: the agent cannot raise one into the other, live or after a restart", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    await s.setConfigOption("mode", "auto", { by: "boss", via: "config" });
+    expect(s.unattended()).toBe(true);
+    agentMode(s, "bypassPermissions");
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(false);
+    await s.suspend();
+    open.splice(open.indexOf(s), 1);
+    const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+    expect(back.permissionMode).toBe("bypassPermissions");
+    expect(back.unattended()).toBe(false);
+    const down = await startAs("boss");
+    await down.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    agentMode(down, "auto"); // lower is within the grant
+    await waitFor("the mode", () => down.permissionMode === "auto");
+    expect(down.unattended()).toBe(true);
+  });
+
+  test("a grant made while the owner was not an admin stays void after they become one", async () => {
+    user("mia", "member");
+    const s = await startAs("mia");
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(s.events.find((e) => e.kind === "mode_granted")!.data).toMatchObject({ ownerAdmin: false });
+    store.users.updateUser("mia", { role: "admin" });
+    try {
+      expect(s.unattended()).toBe(false);
+      await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" }); // granted again, now that she is one
+      expect(s.unattended()).toBe(true);
+    } finally {
+      store.users.updateUser("mia", { role: "member" });
+    }
+  });
+
+  test("the admins' default-mode setting is a grant in the name of its layer, once; the owner must still be an admin", async () => {
+    user("boss", "admin");
+    user("mia", "member");
+    const s = await startAs("boss", {}, { mode: "bypassPermissions", by: "setting:workspace" });
+    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default", ownerAdmin: true }]);
+    expect(s.unattended()).toBe(true);
+    await s.suspend();
+    await s.resume(); // the mode is now the session's own choice: no second grant
+    expect(s.events.filter((e) => e.kind === "mode_granted")).toHaveLength(1);
+    expect(s.unattended()).toBe(true);
+    const m = await startAs("mia", {}, { mode: "bypassPermissions", by: "setting:application" });
+    expect(m.events.filter((e) => e.kind === "mode_granted")).toHaveLength(1);
+    expect(m.unattended()).toBe(false);
+    // a default nobody can be named for (the MAALEM_MODE way, or an unknown layer) grants nothing
+    const anon = await startAs("boss", {}, { mode: "bypassPermissions" });
+    expect(anon.permissionMode).toBe("bypassPermissions");
+    expect(anon.unattended()).toBe(false);
+  });
+
+  test("the grant is in the log: a restored session keeps it; a sub-session names its parent on the row and in the log", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    const child = await startAs("boss", { parentId: s.id, spawnKey: "k1" });
+    expect(child.parentId).toBe(s.id);
+    expect(child.summary().parentId).toBe(s.id);
+    expect(child.events.find((e) => e.kind === "spawned")!.data).toEqual({ parent: s.id, by: `agent:${s.id}`, onBehalfOf: "boss", key: "k1" });
+    for (const x of [s, child]) {
+      await x.suspend();
+      open.splice(open.indexOf(x), 1); // the copies restored below own their logs from now on
+    }
+    const rows = store.sessions.listSessions();
+    expect(rows.find((r) => r.id === child.id)!.parent_id).toBe(s.id);
+    const back = Session.restore(rows.find((r) => r.id === s.id)!, store, services);
+    expect(back.unattended()).toBe(true);
+    expect(Session.restore(rows.find((r) => r.id === child.id)!, store, services).parentId).toBe(s.id);
+  });
+});
+
+describe("a prompt another session's agent sends", () => {
+  test("is recorded in the agent's name, for the person, with its hop, whether sent at once or after the queue", async () => {
+    setup();
+    const s = await start();
+    const via = { onBehalfOf: "tester", hop: 2 };
+    void s.submit("first", "agent:p1", [], via).catch(() => {}); // resolves when the turn ends
+    await waitFor("the turn", () => s.state === "working" && agents[0]!.turns.length === 1);
+    await s.submit("second", "agent:p1", [], { ...via, hop: 3 }); // busy: queued
+    expect(s.events.findLast((e) => e.kind === "prompt_queued")!.data).toMatchObject({ text: "second", by: "agent:p1", onBehalfOf: "tester", hop: 3 });
+    agents[0]!.turns[0]!.end();
+    await waitFor("the end of the turn", () => s.state === "idle");
+    expect(s.drainQueue()).toBe(true); // what the app does when the session is idle
+    await waitFor("the queued prompt", () => s.events.filter((e) => e.kind === "user_prompt").length === 2);
+    const sent = s.events.filter((e) => e.kind === "user_prompt").map((e) => e.data);
+    expect(sent).toEqual([{ text: "first", by: "agent:p1", onBehalfOf: "tester", hop: 2 }, { text: "second", by: "agent:p1", onBehalfOf: "tester", hop: 3 }]);
   });
 });

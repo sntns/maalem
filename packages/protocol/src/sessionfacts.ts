@@ -9,6 +9,8 @@ export interface SessionFacts {
   acpSessionId?: string;
   /** The state of the latest `state` event. */
   state?: string;
+  /** The session whose agent started this one (`spawned`). */
+  parent?: string;
 }
 
 /**
@@ -28,6 +30,23 @@ export function foldSessionFacts(events: SessionEvent[]): SessionFacts {
     if (created && typeof created.data.acpSessionId === "string" && created.data.acpSessionId) f.acpSessionId = created.data.acpSessionId;
     const state = eventAs(e, "state");
     if (state && typeof state.data.state === "string") f.state = state.data.state;
+    const spawned = eventAs(e, "spawned");
+    if (spawned && typeof spawned.data.parent === "string" && spawned.data.parent) f.parent = spawned.data.parent;
   }
   return f;
+}
+
+/**
+ * The permission mode a person last gave the session, and who (`mode_granted`, including the admins' default-mode setting it started in).
+ * Undefined when nobody ever granted one: an adopted session's last mode or a mode the agent switched to by itself are not grants, and an
+ * entry in an agent's name (`by` = `agent:<id>`) is skipped whoever wrote it. `ownerAdmin` false when the entry does not say. Latest grant wins, so a
+ * person choosing a stricter mode lowers it.
+ */
+export function foldGrantedMode(events: SessionEvent[]): { mode: string; by: string; ownerAdmin: boolean } | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const g = eventAs(events[i]!, "mode_granted");
+    if (g && typeof g.data.mode === "string" && g.data.mode && typeof g.data.by === "string" && g.data.by && !g.data.by.startsWith("agent:"))
+      return { mode: g.data.mode, by: g.data.by, ownerAdmin: g.data.ownerAdmin === true };
+  }
+  return undefined;
 }

@@ -85,7 +85,7 @@ describe("team", () => {
     team.bootstrap("admin");
     const admin = store.users.listUsers()[0]!;
     expect(() => team.revoke(admin, admin.id)).toThrow("at least one admin");
-    expect(() => team.update(admin, admin.id, { role: "member" })).toThrow("at least one admin");
+    expect(() => team.update(admin, admin.id, { role: "member" })).toThrow("your own role");
     const { user: second } = team.create(admin, { name: "two", role: "admin" });
     team.update(admin, second.id, { role: "member" }); // fine: another admin remains
     expect(store.users.getUser(second.id)!.role).toBe("member");
@@ -105,6 +105,19 @@ describe("team", () => {
     expect(store.users.getUser(user.id)).toMatchObject({ name: "Carol", revoked: true });
     team.create(admin, { name: "carol", role: "member" }); // name free again
     expect(() => team.rotate(admin, user.id)).toThrow("unknown user");
+  });
+  test("nobody takes a departed colleague's name for themselves: it still signs what they did", () => {
+    const { store, team } = fresh();
+    team.bootstrap("admin");
+    const admin = store.users.listUsers()[0]!;
+    const { user: carol } = team.create(admin, { name: "Carol", role: "member" });
+    const { user: dan } = team.create(admin, { name: "Dan", role: "member" });
+    team.revoke(admin, carol.id);
+    expect(() => team.update(dan, dan.id, { name: "carol" })).toThrow("former member");
+    expect(() => team.update(admin, admin.id, { name: "Carol" })).toThrow("former member");
+    team.update(admin, dan.id, { name: "Carol" }); // an admin decides it for someone else
+    team.update(dan, dan.id, { name: "carol" }); // only the case of one's own name
+    expect(store.users.getUser(dan.id)!.name).toBe("carol");
   });
   test("owner.token disappears once its token stops working", () => {
     const { dir, store, team } = fresh();

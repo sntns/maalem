@@ -1,12 +1,18 @@
 import { i18n, formatTag, t } from "@/i18n";
+import { readCarried, type Carried } from "@/lib/carried";
 import { describeRule } from "@/lib/protocolText";
-import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
+import { compactionOf, toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
-  /** `peers`: the prompt carried messages of other sessions (the thread has their text); drawn as one line each. */
-  | { kind: "user"; key: string; text: string; by?: string; peers?: { id: string; title: string; session: string }[] }
+  /** `carried`: no person wrote this prompt, it brought these messages of other sessions or notices of Maalem; drawn apart, never as the person's bubble. */
+  | { kind: "user"; key: string; text: string; by?: string; carried?: Carried[]; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
   /** A message this session sent to another (`held`: it waits for a person). `title` is empty when the log does not say it. */
   | { kind: "message"; key: string; id: string; title: string; session: string; held?: boolean }
+  /**
+   * What an agent did to another session through Maalem's tools (`agent_action`, `session_spawned`), or, on a sub-session, who started
+   * it (`spawned`). `session`: the other session; `role`: waiting for a person, done, failed, a sub-session started, started by.
+   */
+  | { kind: "agentAction"; key: string; role: "held" | "done" | "failed" | "refused" | "spawned" | "spawnedBy"; id?: string; action?: AgentAction; session?: string; approvedBy?: string; onBehalfOf?: string; message?: string }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -49,8 +55,18 @@ export type TranscriptItem =
   /** The files a turn changed, or what changed outside one (`outside`); `seq` is the log entry's, to ask for its diff; `ts` is when the picture was taken. */
   | { kind: "changes"; key: string; seq: number; ts: number; parts: TurnPart[]; outside: boolean }
   | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
+  /** The agent summed up the conversation to make room in its context (`before`, `after`: tokens): it remembers less, the log keeps everything. */
+  | { kind: "compaction"; key: string; id: string; state: "running" | "done" | "failed"; before?: number; after?: number }
+  /** Actions of the older conversation whose detail this page has not asked for yet (`whole`). */
+  | { kind: "skipped"; key: string; count: number }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
+
+/** The attachments a stored prompt names, read defensively (older logs have none, a hand-edited one may be anything). */
+export function attachmentsOf(v: unknown): AttachmentRef[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((a): a is AttachmentRef => !!a && typeof a === "object" && typeof a.id === "string" && typeof a.name === "string" && typeof a.mime === "string" && typeof a.kind === "string");
+}
 
 interface ToolContent {
   type?: string;
@@ -72,6 +88,7 @@ interface Update {
   entries?: { content: string; status: string }[];
   name?: string;
   rawInput?: unknown;
+  rawOutput?: unknown;
   locations?: { path?: string }[];
   toolName?: string;
   parentToolCallId?: string | null;
@@ -116,14 +133,23 @@ function mergeTool(t: ToolItem, u: Update): void {
 
 /** Fold the append-only event log into what a human wants to read. */
 const pasts = new WeakMap<object, { lang: string; items: TranscriptItem[] }>();
-export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
+/**
+ * `foreign`: a conversation kept by an agent outside Maalem, where nothing says who typed a prompt: every one stays the person's.
+ * `whole`: the seq from which the log has everything; before it, what the agent did is only counted.
+ */
+export function buildTranscript(events: SessionEvent[], { foreign = false, whole = 0 }: { foreign?: boolean; whole?: number } = {}): TranscriptItem[] {
   const out: TranscriptItem[] = [];
   const tools = new Map<string, Extract<TranscriptItem, { kind: "tool" }>>();
   const perms = new Map<string, Extract<TranscriptItem, { kind: "permission" }>>();
+  const compactions = new Map<string, Extract<TranscriptItem, { kind: "compaction" }>>();
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
-  /** Who sent each message received, to name it on the prompt that carried it. */
-  const senders = new Map<string, string>();
+  /** The message `streaming` is made of: two that follow each other are two answers. */
+  let streamingId: string | undefined;
+  /** Where each request that waited for a person is in `out`: its outcome replaces that row. */
+  const heldAt = new Map<string, number>();
+  /** Each message received, to name it and quote it on the prompt that carried it. */
+  const received = new Map<string, { title: string; text: string }>();
   /** The person's last message that came through the agent, to add its other blocks to it. */
   let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
 
@@ -135,22 +161,74 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
     out.push(item);
   };
 
+  /** A turn cut short says nothing more of the compaction it was at. */
+  const settle = () => { for (const c of compactions.values()) if (c.state === "running") c.state = "failed"; };
+
   for (const ev of events) {
     const key = String(ev.seq);
+    if (ev.kind === "turn_end" || ev.kind === "interrupted" || ev.kind === "agent_exit") settle();
     const d = ev.data as Record<string, unknown>;
     switch (ev.kind) {
       case "user_prompt": {
         streaming = null;
+        const attachments = attachmentsOf(d.attachments);
         const origin = d.origin as { kind?: string; messages?: unknown } | undefined;
-        const peers = !d.by && origin?.kind === "peer" && Array.isArray(origin.messages)
-          ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string").map((m) => ({ id: m.id, title: senders.get(m.id) ?? "", session: String(m.from ?? "") }))
-          : undefined;
-        // with no message named (an older log), the prompt stays a bubble: its text is all there is
-        out.push({ kind: "user", key, text: String(d.text), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(peers?.length ? { peers } : {}) });
+        const text = String(d.text ?? "");
+        const by = typeof d.by === "string" && d.by ? d.by : undefined;
+        const named = !by && origin?.kind === "peer" && Array.isArray(origin.messages) ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string") : [];
+        // the text itself is only read when the log says that no person sent it (a person's prompt always has its author)
+        const written = by || foreign ? undefined : readCarried(text);
+        const carried: Carried[] | undefined = by?.startsWith("agent:")
+          ? [{ kind: "message", title: "", session: by.slice(6), text }]
+          : named.length
+            ? named.map((m, i) => {
+                const own = written?.length === named.length ? written[i] : undefined;
+                return { kind: "message", id: m.id, session: String(m.from ?? ""), title: received.get(m.id)?.title || (own?.kind === "message" ? own.title : ""), text: received.get(m.id)?.text || own?.text || (named.length === 1 ? text : "") };
+              })
+            : written;
+        // "session resumed" just before says the same thing
+        if (carried?.some((c) => c.kind === "notice" && c.about === "restarted")) for (let i = out.length - 1; i >= 0 && restarts.has(out[i]!); i--) if (restarts.get(out[i]!) === "resumed") out.splice(i, 1);
+        // with nothing recognised (an unknown form, a message not named), the prompt stays a bubble: its text is all there is
+        out.push({ kind: "user", key, text, ...(by ? { by } : {}), ...(carried ? { carried } : {}), ...(attachments.length ? { attachments } : {}) });
         break;
       }
       case "message_received":
-        if (typeof d.id === "string" && typeof d.fromTitle === "string" && d.fromTitle) senders.set(d.id, d.fromTitle);
+        if (typeof d.id === "string") received.set(d.id, { title: typeof d.fromTitle === "string" ? d.fromTitle : "", text: typeof d.text === "string" ? d.text : "" });
+        break;
+      case "agent_action": {
+        const action = typeof d.action === "string" ? (d.action as AgentAction) : undefined;
+        const session = typeof d.target === "string" ? d.target : undefined;
+        const role: "held" | "failed" | "done" = d.held ? "held" : d.failed ? "failed" : "done";
+        const id = typeof d.id === "string" ? d.id : undefined;
+        const item = { kind: "agentAction" as const, key, role, ...(id ? { id } : {}), ...(action ? { action } : {}), ...(session ? { session } : {}), ...(typeof d.approvedBy === "string" ? { approvedBy: d.approvedBy } : {}), ...(role === "failed" && typeof d.message === "string" ? { message: d.message } : {}) };
+        const at = id && role !== "held" ? heldAt.get(id) : undefined;
+        if (at !== undefined) {
+          // the outcome of a request that waited: shown where it was asked (its key and what it was kept), approved, failed
+          const was = out[at] as Extract<TranscriptItem, { kind: "agentAction" }>;
+          out[at] = { ...item, key: was.key, ...(was.action && !action ? { action: was.action } : {}), ...(was.session && !session ? { session: was.session } : {}) };
+          heldAt.delete(id!);
+          break;
+        }
+        // a creation the agent made alone is the `session_spawned` row: once is enough
+        if (role === "done" && action === "create") break;
+        if (role === "held" && id) heldAt.set(id, out.length);
+        out.push(item);
+        break;
+      }
+      case "handoff_decided": {
+        // a person refused a request that waited: its row says so
+        const at = d.kind === "action" && d.decision === "reject" && typeof d.handoffId === "string" ? heldAt.get(d.handoffId) : undefined;
+        if (at !== undefined) {
+          out[at] = { ...(out[at] as Extract<TranscriptItem, { kind: "agentAction" }>), role: "refused" };
+          heldAt.delete(d.handoffId as string);
+        }
+        break;
+      }
+      case "session_spawned":
+        if (typeof d.id === "string") out.push({ kind: "agentAction", key, role: "spawned", action: "create", session: d.id });
+        break;
+      case "spawned":
+        if (typeof d.parent === "string") out.push({ kind: "agentAction", key, role: "spawnedBy", session: d.parent, ...(typeof d.onBehalfOf === "string" && d.onBehalfOf ? { onBehalfOf: d.onBehalfOf } : {}) });
         break;
       case "message_sent":
         if (typeof d.id === "string") out.push({ kind: "message", key, id: d.id, title: typeof d.toTitle === "string" ? d.toTitle : "", session: String(d.to ?? ""), ...(d.held ? { held: true } : {}) });
@@ -183,7 +261,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         }
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";
-          const reuse = streaming && streaming.kind === kind ? streaming : null;
+          const reuse = streaming && streaming.kind === kind && (!u.messageId || !streamingId || u.messageId === streamingId) ? streaming : null;
+          streamingId = u.messageId;
           const cur: Streaming = reuse ?? (kind === "agent" ? { kind: "agent", key, text: "", ts: ev.ts } : { kind: "thought", key, text: "" });
           if (!reuse) {
             streaming = cur;
@@ -191,6 +270,20 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
           }
           if (cur.kind === "agent") cur.ts = ev.ts;
           cur.text += (Array.isArray(u.content) ? undefined : u.content?.text) ?? "";
+        } else if (u.toolCallId && compactionOf(u)) {
+          let c = compactions.get(u.toolCallId);
+          if (!c) {
+            streaming = null;
+            compactions.set(u.toolCallId, (c = { kind: "compaction", key, id: u.toolCallId, state: "running" }));
+            out.push(c);
+          }
+          Object.assign(c, compactionOf(u), u.status === "completed" ? { state: "done" } : u.status === "failed" ? { state: "failed" } : {});
+        } else if (u.sessionUpdate === "tool_call" && u.toolCallId && ev.seq < whole) {
+          if (toolMetaOf(u).parentId) break; // a subagent's: its own call is counted
+          streaming = null;
+          const last = out.at(-1);
+          if (last?.kind === "skipped") last.count++;
+          else out.push({ kind: "skipped", key, count: 1 });
         } else if (u.sessionUpdate === "tool_call" && u.toolCallId) {
           streaming = null;
           const t: ToolItem = { kind: "tool", key, id: u.toolCallId, title: "", toolKind: "other", status: "pending", diffs: [], children: [], startedAt: ev.ts };
@@ -291,13 +384,13 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         restart("resumed", { kind: "note", key, text: t("transcriptLib.resumed") });
         break;
       case "imported": {
-        const before = d as { entries?: SessionEvent[]; earlier?: number };
+        const before = d as { entries?: SessionEvent[]; earlier?: number; reduced?: boolean };
         // its numbering is its own: keep its keys apart from this log's
         const own = <T extends TranscriptItem>(i: T): T => ({ ...i, key: `i${i.key}`, ...(i.kind === "tool" ? { children: i.children.map(own) } : {}) });
         if (before.earlier) out.push({ kind: "note", key: `${key}-cut`, text: t("transcriptLib.importedCut") });
         // a whole past conversation that never changes: not read again at every word the agent writes
         const lang = i18n.global.locale.value;
-        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? []).map(own);
+        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? [], { foreign: true, ...(before.reduced ? { whole: Infinity } : {}) }).map(own);
         pasts.set(d, { lang, items: read });
         out.push(...read, { kind: "note", key, text: t("transcriptLib.importedEnd") });
         break;

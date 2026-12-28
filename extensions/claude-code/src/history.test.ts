@@ -112,3 +112,48 @@ describe("claude history", () => {
     expect(d).toContain("Agent: On it");
   });
 });
+
+describe("what a session last ran with", () => {
+  const prompt = (text: string, extra = {}) => user(text, { cwd: "/work/opts", origin: { kind: "human" }, ...extra });
+  const answer = (model: string, extra = {}) => ({ type: "assistant", cwd: "/work/opts", message: { role: "assistant", model, content: [{ type: "text", text: "ok" }] }, ...extra });
+
+  test("the model of the last real answer of the main thread and the mode of the last prompt", async () => {
+    write("/work/opts", "m1", [
+      prompt("first", { permissionMode: "default" }),
+      answer("claude-opus-5-5"),
+      prompt("second", { permissionMode: "auto" }),
+      answer("claude-opus-5-6"),
+      answer("claude-haiku-4-5", { isSidechain: true }), // a subagent's
+      answer("<synthetic>"), // an answer the CLI made up (an interruption)
+      { type: "cost-state", totalCostUSD: 1 },
+    ]);
+    expect(await h.lastOptions("m1")).toEqual({ model: "claude-opus-5-6", mode: "auto" });
+  });
+  test("a plan mode left since is no mode; a human prompt without a mode means modes are not recorded", async () => {
+    write("/work/opts", "m2", [prompt("plan it", { permissionMode: "plan" }), answer("claude-sonnet-5-6"), { type: "attachment", attachment: { type: "plan_mode_exit" } }]);
+    expect(await h.lastOptions("m2")).toEqual({ model: "claude-sonnet-5-6" });
+    write("/work/opts", "m3", [prompt("old", { permissionMode: "acceptEdits" }), answer("claude-opus-5-6"), prompt("newer, from a version that wrote no mode")]);
+    expect(await h.lastOptions("m3")).toEqual({ model: "claude-opus-5-6" });
+  });
+  test("a mode changed on a line of its own after the last prompt wins, also where prompts record no mode", async () => {
+    const changed = (mode: string) => ({ type: "permission-mode", permissionMode: mode, sessionId: "m5" });
+    write("/work/opts", "m5", [prompt("go", { permissionMode: "default" }), answer("claude-opus-5-6"), changed("auto")]);
+    expect(await h.lastOptions("m5")).toEqual({ model: "claude-opus-5-6", mode: "auto" });
+    write("/work/opts", "m6", [changed("acceptEdits"), prompt("no mode on prompts here"), answer("claude-opus-5-6"), prompt("again")]);
+    expect(await h.lastOptions("m6")).toEqual({ model: "claude-opus-5-6", mode: "acceptEdits" });
+    write("/work/opts", "m7", [changed("auto"), prompt("later", { permissionMode: "plan" }), answer("claude-opus-5-6")]);
+    expect(await h.lastOptions("m7")).toEqual({ model: "claude-opus-5-6", mode: "plan" }); // the latest in file order
+  });
+  test("values too long to be a model or a mode are not taken", async () => {
+    const long = "y".repeat(201);
+    write("/work/opts", "m8", [prompt("go", { permissionMode: long }), answer(long)]);
+    expect(await h.lastOptions("m8")).toEqual({});
+  });
+  test("lines longer than one read, and a transcript with nothing to tell", async () => {
+    const big = "x".repeat(200 * 1024);
+    write("/work/opts", "m4", [prompt(big, { permissionMode: "acceptEdits" }), answer("claude-opus-5-6", { message: { role: "assistant", model: "claude-opus-5-6", content: [{ type: "text", text: big }] } })]);
+    expect(await h.lastOptions("m4")).toEqual({ model: "claude-opus-5-6", mode: "acceptEdits" });
+    expect(await h.lastOptions("aaa")).toEqual({}); // no model, no mode written
+    await expect(h.lastOptions("../x")).rejects.toThrow("invalid");
+  });
+});

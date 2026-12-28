@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { agentId, type AgentSummary, ExtensionSummary, SettingDef, UserInfo } from "@maalem/protocol";
-import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest } from "@maalem/ext-api";
+import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest, PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 
 /**
@@ -112,6 +112,9 @@ export class ExtensionHost {
       for (const s of contrib.settings ?? []) {
         if (!s.key.startsWith(`${ext.id}.`)) throw new Error(`setting "${s.key}" must start with "${ext.id}."`);
       }
+      const prs = contrib.pullRequests;
+      if (prs && (typeof prs.numberOf !== "function" || typeof prs.status !== "function" || typeof prs.merge !== "function" || !Array.isArray(prs.mergeMethods)))
+        throw new Error("pullRequests must offer numberOf, status, merge and mergeMethods");
       for (const a of contrib.agents ?? []) {
         if (!agentId.safeParse(a.id).success) throw new Error(`invalid agent id "${a.id}"`);
         if (this.provider(a.id)) throw new Error(`agent "${a.id}" is already provided by another extension`);
@@ -150,6 +153,21 @@ export class ExtensionHost {
     return out;
   }
 
+  /** The forge whose pull request this URL is, and its number (undefined: no loaded forge knows it). */
+  pullRequest(url: string): { extension: string; number: number; access: PullRequestAccess } | undefined {
+    for (const l of this.loaded.values()) {
+      const access = l.contrib.pullRequests;
+      let number: number | undefined;
+      try {
+        number = access?.numberOf(url);
+      } catch (e) {
+        this.log(`pull request matcher of ${l.info.id} failed: ${e instanceof Error ? e.message : String(e)}`); // the next forge is still asked
+      }
+      if (access && typeof number === "number" && Number.isInteger(number) && number > 0) return { extension: l.info.id, number, access };
+    }
+    return undefined;
+  }
+
   /** Run a client message for an extension; the answer goes through `req.reply`. Unknown targets are errors. */
   async handle(extId: string, type: string, data: unknown, req: ExtRequest): Promise<void> {
     const h = this.loaded.get(extId)?.contrib.handlers?.[type];
@@ -160,8 +178,16 @@ export class ExtensionHost {
   /** Which of the extensions' Preview tabs have something to show for a session working in these folders. */
   async previewRelevance(dirs: string[]): Promise<Map<string, boolean>> {
     const all = [...this.loaded.values()].flatMap((l) => Object.entries(l.contrib.previews ?? {}).map(([tab, relevant]) => ({ key: `ext:${l.info.id}:${tab}`, relevant })));
-    // a detector that fails hides nothing
-    return new Map(await Promise.all(all.map(async ({ key, relevant }) => [key, await Promise.resolve().then(() => relevant(dirs)).catch(() => true)] as const)));
+    // a detector that fails tells nothing: its tab waits in the menu (the person can still open it), and the failure is logged
+    const ask = async (key: string, relevant: (dirs: string[]) => boolean | Promise<boolean>) => {
+      try {
+        return (await relevant(dirs)) === true;
+      } catch (e) {
+        this.log(`preview detector ${key} failed: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      }
+    };
+    return new Map(await Promise.all(all.map(async ({ key, relevant }) => [key, await ask(key, relevant)] as const)));
   }
 
   /** The labelled open issues of a repository, from whichever extension knows its forge. */

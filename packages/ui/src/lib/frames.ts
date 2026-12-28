@@ -12,6 +12,8 @@ export interface Page {
   setShown(on: boolean): void;
   /** "Back": close what is on top. */
   closeBack(): void;
+  /** The app's "New window", which only reaches the host's page (absent: an older interface). */
+  newWindow?(): void;
 }
 
 export interface Host {
@@ -81,7 +83,7 @@ export function createHost(d: { own: () => string | undefined; page: Page; open:
       if (daemon === shown) depth.value = n;
     },
   };
-  return { host, depth, closeBack: () => shown && frames.get(shown)?.page?.closeBack() };
+  return { host, depth, closeBack: () => shown && frames.get(shown)?.page?.closeBack(), newWindow: () => shown && frames.get(shown)?.page?.newWindow?.() };
 }
 
 interface HostWindow extends Window {
@@ -106,12 +108,14 @@ export const shown = ref(true);
 /** The host's side, once it has made a frame. */
 export let hosting: ReturnType<typeof createHost> | undefined;
 export const backHooks = { closeTop: () => {} };
+/** Asks which workspace to open in another window (set by `App.vue`). */
+export const windowHooks = { ask: () => {} };
 let own: Pick<Page, "go"> | undefined;
 
 /** Called once by the store: how to go somewhere in this page. */
 export function joinFrames(go: Page["go"]): void {
   own = { go };
-  framed?.host.join(framed.daemon, { go, setShown: (on) => (shown.value = on), closeBack: () => backHooks.closeTop() });
+  framed?.host.join(framed.daemon, { go, setShown: (on) => (shown.value = on), closeBack: () => backHooks.closeTop(), newWindow: () => windowHooks.ask() });
 }
 
 /** Show another daemon without leaving the page. */

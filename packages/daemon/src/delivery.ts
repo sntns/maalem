@@ -57,6 +57,28 @@ export async function inspectMount(m: GitMount): Promise<Inspection> {
   return { dirty: changedFiles > 0, changedFiles, ahead: Number(ahead) || 0, target, mergeable, remotes: remotes ? remotes.split("\n") : [], mergeBlocked };
 }
 
+/**
+ * What removing this worktree would lose: every file not committed (each untracked file counted), and commits of its branch or of its
+ * HEAD (a detached one too) that no other local branch and no remote-tracking branch of a configured remote holds (pushed or merged
+ * work is saved; a stray ref under refs/remotes proves nothing). Throws when the worktree cannot be read.
+ */
+export async function unsavedWork(m: GitMount): Promise<{ unpushed: number; uncommitted: number }> {
+  const [status, remotes] = await Promise.all([git(m.dir, ["status", "--porcelain=v1", "-uall"]), git(m.dir, ["remote"])]);
+  const trusted = remotes.split("\n").map((r) => r.trim()).filter(Boolean).map((r) => `--remotes=${r}/*`);
+  const unpushed = await git(m.dir, ["rev-list", "--count", "--ignore-missing", "HEAD", `refs/heads/${m.branch}`, "--not", `--exclude=${m.branch}`, "--branches", ...trusted]);
+  return { unpushed: Number(unpushed.trim()) || 0, uncommitted: status.trim() ? status.trim().split("\n").length : 0 };
+}
+
+/**
+ * What a local merge of this worktree would take: the commit its branch points at, and the files that branch changes since it left
+ * the source repository's checkout (what `merge` would bring in; uncommitted work is not merged, so not counted).
+ */
+export async function branchFacts(m: GitMount): Promise<{ head: string; files: string[] }> {
+  const head = (await git(m.repoRoot, ["rev-parse", "--verify", `refs/heads/${m.branch}^{commit}`])).trim();
+  const files = await git(m.repoRoot, ["diff", "--name-only", "--no-renames", "-z", `HEAD...${head}`]);
+  return { head, files: files.split("\0").filter(Boolean) };
+}
+
 /** Commit everything in the worktree (what the agent left, ignoring what .gitignore ignores). */
 /** Who a commit is attributed to (the committer stays the machine's identity). */
 export interface Author {
@@ -80,15 +102,23 @@ export async function commitAll(m: GitMount, message: string, author?: Author): 
   return (await git(m.dir, ["rev-parse", "HEAD"])).trim();
 }
 
-/** Merge the session branch into the branch checked out in the source repository (no fast-forward: the session stays visible in history). */
-export async function mergeLocal(m: GitMount, message: string, author?: Author): Promise<{ target: string; commit: string }> {
+/**
+ * Merge the session branch into the branch checked out in the source repository (no fast-forward: the session stays visible in history).
+ * `commit`: the commit that was checked (an agent's merge); the branch must still point at it, and that commit is what is merged.
+ */
+export async function mergeLocal(m: GitMount, message: string, author?: Author, commit?: string): Promise<{ target: string; commit: string }> {
   const info = await inspectMount(m);
   if (info.mergeBlocked) throw new Error(`cannot merge: ${info.mergeBlocked}`);
   if (info.dirty) throw new Error("commit the session's changes first");
   if (info.ahead === 0) throw new Error("nothing to merge: the branch has no commit");
   if (info.mergeable === "conflict") throw new Error(`merging ${m.branch} into ${info.target} would conflict: rebase or fix it in the session first`);
+  if (commit !== undefined) {
+    if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error("not a commit id");
+    const now = (await git(m.repoRoot, ["rev-parse", "--verify", `refs/heads/${m.branch}^{commit}`])).trim();
+    if (now !== commit) throw new Error(`the branch moved since it was checked (${commit.slice(0, 12)} → ${now.slice(0, 12)})`);
+  }
   try {
-    await git(m.repoRoot, ["merge", "--no-ff", "-m", message, m.branch], authorEnv(author));
+    await git(m.repoRoot, ["merge", "--no-ff", "-m", message, commit ?? m.branch], authorEnv(author));
   } catch (e) {
     const files = await tryGit(m.repoRoot, ["diff", "--name-only", "--diff-filter=U"]);
     await git(m.repoRoot, ["merge", "--abort"]).catch(() => {});
@@ -154,15 +184,7 @@ export class DeliveryService {
           s.mounts.map(async (m) => {
             const info = await inspectMount(m).catch(() => undefined);
             if (!info) return undefined;
-            const d = this.host.store.sessions.getDelivery(s.id, m.name);
-            const item: DeliveryItem = {
-              session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank: ranks.get(s.id) ?? 0,
-              dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable,
-              remotes: info.remotes, state: d.state, blockedBy: [], busy: s.state === "working" || s.state === "waiting-approval",
-              ...(d.remote ? { remote: d.remote } : {}), ...(d.prUrl ? { prUrl: d.prUrl } : {}), ...(d.mergedInto ? { mergedInto: d.mergedInto } : {}),
-              ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}),
-            };
-            return item;
+            return this.facts(s, m, info, ranks.get(s.id) ?? 0);
           }),
         );
         flat.push(...(results.filter(Boolean) as DeliveryItem[]));
@@ -200,9 +222,19 @@ export class DeliveryService {
     if (it) return it;
     // not in a task: no ordering, but the same facts
     const m = s.mounts.find((x) => x.name === mountName)!;
-    const info = await inspectMount(m);
+    return this.facts(s, m, await inspectMount(m), 0);
+  }
+
+  /** What is known of one repository of a session: its worktree as inspected, and what was recorded of its delivery. */
+  private facts(s: Session, m: Session["mounts"][number], info: Inspection, rank: number): DeliveryItem {
     const d = this.host.store.sessions.getDelivery(s.id, m.name);
-    return { session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank: 0, dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable, remotes: info.remotes, state: d.state, blockedBy: [], busy: false, ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}) };
+    return {
+      session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank,
+      dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable,
+      remotes: info.remotes, state: d.state, blockedBy: [], busy: s.state === "working" || s.state === "waiting-approval",
+      ...(d.remote ? { remote: d.remote } : {}), ...(d.prUrl ? { prUrl: d.prUrl } : {}), ...(d.mergedInto ? { mergedInto: d.mergedInto } : {}),
+      ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}),
+    };
   }
 
   private done(s: Session) {
@@ -251,7 +283,8 @@ export class DeliveryService {
     return url;
   }
 
-  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w(), verify: () => void = () => {}): Promise<void> {
+  /** `commit`: merge exactly that commit of the branch (refused if the branch moved); the pages leave it out. */
+  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w(), verify: () => void = () => {}, commit?: string): Promise<void> {
     const { s, m } = this.target(session, mount);
     await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
@@ -260,7 +293,7 @@ export class DeliveryService {
       // again, now that the repository is ours: a turn may have started, or a check turned red, while this waited
       this.target(session, mount);
       verify();
-      const res = await mergeLocal(m, message, author);
+      const res = await mergeLocal(m, message, author, commit);
       atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target }));
     });
     this.done(s);

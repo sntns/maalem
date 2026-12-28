@@ -11,6 +11,11 @@ export function createMachine(d: { send: (m: ClientMessage) => void; rpc: Return
     const id = rpc.id("c");
     return rpc.expect<AgentCheckOut>(id, 150_000, { ok: false, steps: [], error: t("store.testExpired") }, () => send({ t: "agent_check", id, agent, withReply }));
   }
+  /** The name and email an agent's account on the daemon's machine suggests (admin only); empty when it says nothing. */
+  function accountHint() {
+    const id = rpc.id("a");
+    return rpc.expect<{ name?: string; email?: string }>(id, 4000, {}, () => send({ t: "account_hint", id }));
+  }
   /** Clone a remote repository on the daemon's machine and add it to a workspace. */
   function cloneRepo(url: string, workspaceId?: string) {
     // the answer repeats the url, so the url is the key
@@ -24,5 +29,5 @@ export function createMachine(d: { send: (m: ClientMessage) => void; rpc: Return
       send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o }),
     );
   }
-  return { checkAgent, cloneRepo, search };
+  return { checkAgent, accountHint, cloneRepo, search };
 }

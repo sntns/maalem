@@ -1,3 +1,4 @@
+import { toRaw } from "vue";
 export type DiffLineType = "add" | "del" | "ctx" | "hunk" | "meta";
 
 export interface DiffLine {
@@ -98,3 +99,12 @@ export function diffTotals(files: Pick<DiffFile, "adds" | "dels">[]): { adds: nu
 /** The one-letter status of a changed file, and its colour, as the review tree and the file list draw them. */
 export const STATUS_LETTER: Record<DiffFile["status"], string> = { added: "A", deleted: "D", renamed: "R", modified: "M" };
 export const statusColour = (st: DiffFile["status"] | undefined) => (st === "added" ? "text-emerald-300" : st === "deleted" ? "text-red-300 line-through" : st ? "text-amber-300" : "");
+
+const counted = new WeakMap<object, { adds: number; dels: number }>();
+/** The lines a session's diff adds and removes. The parts are replaced as a whole when they change, never edited: counted once. */
+export function countChanges(parts: { diff: string }[]): { adds: number; dels: number } {
+  const key = toRaw(parts);
+  const known = counted.get(key) ?? diffTotals(key.flatMap((p) => parseDiff(p.diff)));
+  counted.set(key, known);
+  return known;
+}

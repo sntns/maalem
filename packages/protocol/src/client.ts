@@ -4,6 +4,7 @@ import { z } from "zod";
 import { agentId, externalId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
 import { LINK_KINDS } from "./history.js";
 import { TOOL_KINDS } from "./rules.js";
+import { ATTACHMENT_ID, attachmentUploads } from "./attachments.js";
 
 const sessionId = z.string().min(1);
 const webId = z.string().regex(/^[\w-]{1,80}$/);
@@ -55,6 +56,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     repoIds: z.array(z.string()).max(20).optional(),
     taskId: z.string().optional(),
     prompt: z.string().optional(),
+    /** Pictures and files sent with the first prompt (to each racer); see `attachments.ts` for what is accepted. */
+    attachments: attachmentUploads.optional(),
     /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
     agent: agentId.optional(),
     /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
@@ -70,6 +73,14 @@ export const ClientMessage = z.discriminatedUnion("t", [
     carry: z.boolean().optional(),
     input: z.string().max(5000).optional(),
     racers: z.array(z.object({ agent: agentId, model: z.string().max(200).optional() })).min(2).max(4).optional(),
+    /**
+     * Session options chosen before the first prompt (config option id → value: `model`, `effort`, `mode`, the agent's switches), set before
+     * the prompt goes. They win over the recipe's; `model` goes to every racer that names none. An unattended mode needs an admin.
+     */
+    options: z
+      .record(z.string().min(1).max(100), z.union([z.string().max(200), z.boolean()]))
+      .refine((o) => Object.keys(o).length <= 20, "at most 20 options")
+      .optional(),
   }),
   /** Start a reviewer session: another agent reads this session's diff and proposes review comments (status `proposed`) for a human to triage. */
   z.object({ t: z.literal("review_start"), session: sessionId, agent: agentId.optional(), model: z.string().max(200).optional() }),
@@ -86,6 +97,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("workspace_remove_repo"), id: z.string(), repoId: z.string() }),
   /** Try an agent on this machine (admin): is it installed, does it start, does it open a session, and (`withReply`) does it answer a short message. */
   z.object({ t: z.literal("agent_check"), id: z.string().min(1).max(100), agent: z.string().min(1).max(100), withReply: z.boolean().default(false) }),
+  /** The name and email of the account an agent is signed in with on this machine, to prefill a person's own on first launch (admin). */
+  z.object({ t: z.literal("account_hint"), id: z.string().min(1).max(100) }),
   /** Clone a remote repository into the daemon's data folder and register it; with `workspaceId`, add it to that workspace (admin). */
   z.object({ t: z.literal("repo_clone"), url: z.string().trim().min(1).max(500), workspaceId: z.string().optional() }),
   /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */
@@ -174,7 +187,10 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("quota_status"), session: sessionId }),
   z.object({ t: z.literal("session_rename"), session: sessionId, title: z.string().trim().min(1).max(200) }),
   z.object({ t: z.literal("session_task"), session: sessionId, taskId: z.string().nullable() }),
-  z.object({ t: z.literal("prompt"), session: sessionId, text: z.string().min(1) }),
+  /** A message to the agent. With attachments (pictures, files) the text may be empty. */
+  z
+    .object({ t: z.literal("prompt"), session: sessionId, text: z.string(), attachments: attachmentUploads.optional() })
+    .refine((m) => m.text.trim().length > 0 || !!m.attachments?.length, "a message needs text or an attachment"),
   /** optionId = null/absent means "refuse / cancel". */
   z.object({ t: z.literal("permission"), session: sessionId, id: z.string(), optionId: z.string().nullish() }),
   z.object({ t: z.literal("cancel"), session: sessionId }),
@@ -240,6 +256,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** The conversation a first load left out, before `before` (the `from` of its `events`). */
   z.object({ t: z.literal("log_earlier"), session: sessionId, before: z.number().int().positive() }),
   z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
+  /** The bytes of one attachment of a prompt of this session, asked for when it is shown (the log only names it). */
+  z.object({ t: z.literal("attachment"), session: sessionId, id: z.string().regex(ATTACHMENT_ID) }),
   /** The kept copy of a page the session published (`artifact` event). */
   z.object({ t: z.literal("artifact_open"), session: sessionId, id: z.string().min(1).max(40) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */

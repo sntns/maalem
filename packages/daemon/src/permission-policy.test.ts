@@ -36,3 +36,20 @@ describe("decidePermission", () => {
     expect(decidePermission(req("edit", "/w/a.ts", only), { isOwnTool: false, rules: [rule({})], roots })).toMatchObject({ kind: "ask", rule: { id: "r" } });
   });
 });
+
+describe("decidePermission: modes that stop asking are a person's to grant", () => {
+  // as Claude's adapter offers when it leaves plan mode: one option switches to bypassPermissions
+  const offered = [{ optionId: "bypass", name: "Yes, and bypass", kind: "allow_once" as const }, { optionId: "edits", name: "Yes, accept edits", kind: "allow_once" as const }, { optionId: "n", name: "No", kind: "reject_once" as const }];
+  const optionMode = (id: string) => (id === "bypass" ? "bypassPermissions" : id === "edits" ? "acceptEdits" : undefined);
+  test("an allow rule never picks the option that switches to an unattended mode", () => {
+    expect(decidePermission(req("edit", "/w/a.ts", offered), { isOwnTool: false, rules: [rule({})], roots, optionMode })).toMatchObject({ kind: "answer", optionId: "edits" });
+  });
+  test("when that is the only allow option, the rule asks the human instead", () => {
+    const only = [offered[0]!, offered[2]!];
+    expect(decidePermission(req("edit", "/w/a.ts", only), { isOwnTool: false, rules: [rule({})], roots, optionMode })).toMatchObject({ kind: "ask", rule: { id: "r" } });
+  });
+  test("our own tools are not answered with such an option either", () => {
+    expect(decidePermission(req("other", "/w/a", [offered[0]!, offered[2]!]), { isOwnTool: true, rules: [], roots, optionMode })).toEqual({ kind: "ask" });
+    expect(decidePermission(req("other", "/w/a", offered), { isOwnTool: true, rules: [], roots, optionMode })).toMatchObject({ kind: "answer", optionId: "edits" });
+  });
+});

@@ -17,6 +17,8 @@ export interface PreviewTab {
   label: string;
   component: Vue.Component;
   order: number;
+  /** The daemon refuses it to a member. */
+  adminOnly: boolean;
   api: UiApi;
 }
 
@@ -30,21 +32,31 @@ export interface ActivityItem {
   panel?: Vue.Component;
   view?: Vue.Component;
   badge?: () => number | undefined;
+  when?: () => boolean | undefined;
   api: UiApi;
 }
 
 const contributed = Vue.ref<PreviewTab[]>([]);
 const contributedActivity = Vue.ref<ActivityItem[]>([]);
 const loadedIds = Vue.ref<Set<string>>(new Set());
+/** The daemon's list has been gone through once: an entry that is not there then does not exist. */
+const synced = Vue.ref(false);
 const handlers = new Map<string, Set<(data: unknown) => void>>();
 const activated = new Set<string>();
 let io: { send(ext: string, type: string, data?: unknown): void; selectedSessionId(): string | null; workspaceRepos(): { id: string; name: string }[]; showView(key: string): void; setting(key: string): boolean | number | string | undefined } = { send() {}, selectedSessionId: () => null, workspaceRepos: () => [], showView() {}, setting: () => undefined };
 
-/** Preview tabs of the extensions that are loaded right now. */
+/** Views of a session contributed by the extensions that are loaded right now. */
 export const previewTabs = Vue.computed(() => contributed.value.filter((t) => loadedIds.value.has(t.ext)).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
 
-/** Activity bar items of the extensions that are loaded right now. */
-export const activityItems = Vue.computed(() => contributedActivity.value.filter((t) => loadedIds.value.has(t.ext)).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
+/** Tabs of the Overview of the extensions that are loaded right now. */
+export const activityItems = Vue.computed(() => contributedActivity.value.filter((t) => loadedIds.value.has(t.ext) && (!t.when || t.when())).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
+
+/** The entry an open page belongs to, listed or not: still there while `when` does not know yet; "gone" when it has no place here (any more). */
+export function openItem(key: string): ActivityItem | "gone" | undefined {
+  const item = contributedActivity.value.find((t) => t.key === key && loadedIds.value.has(t.ext));
+  if (!item) return synced.value ? "gone" : undefined;
+  return item.when?.() === false ? "gone" : item;
+}
 
 export function connect(opts: typeof io) {
   io = opts;
@@ -63,10 +75,10 @@ function apiFor(ext: string): UiApi {
     workspaceRepos: () => io.workspaceRepos(),
     setting: (key) => io.setting(key) as never,
     previewTab: (t) => {
-      contributed.value = [...contributed.value.filter((x) => !(x.ext === ext && x.id === t.id)), { ext, id: t.id, label: t.label, component: Vue.markRaw(t.component as Vue.Component), order: t.order ?? 100, api: apiFor(ext) }];
+      contributed.value = [...contributed.value.filter((x) => !(x.ext === ext && x.id === t.id)), { ext, id: t.id, label: t.label, component: Vue.markRaw(t.component as Vue.Component), order: t.order ?? 100, adminOnly: t.adminOnly === true, api: apiFor(ext) }];
     },
     activityItem: (t) => {
-      const item: ActivityItem = { ext, id: t.id, key: `ext:${ext}:${t.id}`, label: t.label, ...(t.icon ? { icon: t.icon } : {}), order: t.order ?? 100, ...(t.panel ? { panel: Vue.markRaw(t.panel as Vue.Component) } : {}), ...(t.view ? { view: Vue.markRaw(t.view as Vue.Component) } : {}), ...(t.badge ? { badge: t.badge } : {}), api: apiFor(ext) };
+      const item: ActivityItem = { ext, id: t.id, key: `ext:${ext}:${t.id}`, label: t.label, ...(t.icon ? { icon: t.icon } : {}), order: t.order ?? 100, ...(t.panel ? { panel: Vue.markRaw(t.panel as Vue.Component) } : {}), ...(t.view ? { view: Vue.markRaw(t.view as Vue.Component) } : {}), ...(t.badge ? { badge: t.badge } : {}), ...(t.when ? { when: t.when } : {}), api: apiFor(ext) };
       contributedActivity.value = [...contributedActivity.value.filter((x) => !(x.ext === ext && x.id === t.id)), item];
     },
     openView: (id) => {
@@ -104,4 +116,5 @@ export async function sync(list: ExtensionSummary[]) {
       toast.error(t("store.extensionFailed", { name: e.name, error: err instanceof Error ? err.message : String(err) }));
     }
   }
+  synced.value = true;
 }

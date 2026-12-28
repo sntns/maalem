@@ -1,6 +1,5 @@
 import { ref } from "vue";
-import { activePanel, showSidePanel } from "@/lib/activity";
-import { panelFits } from "@/lib/layout";
+import { activePanel } from "@/lib/activity";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useMaalem } from "@/stores/maalem";
 
@@ -14,13 +13,12 @@ export function openThread(id = "") {
   const store = useMaalem();
   threadFocus.value = id;
   threadAsk.value++;
-  activePanel.value = "messages";
   if (isMobile.value) {
+    activePanel.value = "messages";
     // a phone shows the panel as its list page, which is the session view's
     store.view = { kind: "session" };
     mobileDetail.value = false;
     return;
   }
-  if (!panelFits(store.view.kind)) store.view = { kind: "session" };
-  showSidePanel();
+  store.view = { kind: "messages" };
 }

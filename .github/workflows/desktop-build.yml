@@ -9,6 +9,9 @@ on:
       - "scripts/release-desktop.ts"
       - "scripts/desktop-*-e2e.ts"
       - "packages/daemon/**"
+      - "packages/ui/src/lib/windows.ts"
+      - "packages/ui/src/lib/newwindow.ts"
+      - "packages/ui/src/lib/frames.ts"
       - "extensions/**"
       - "bun.lock"
       - ".github/workflows/release.yml"
@@ -32,3 +35,18 @@ jobs:
         working-directory: packages/desktop/release/linux-unpacked/resources
         run: |
           test -x bun && test -f daemon/daemon.js && test -d daemon/node_modules/@agentclientprotocol/claude-agent-acp && test -f ui/index.html
+
+  # The app itself, in a display of its own: its windows, and the way it quits. (On a person's machine these open windows for a while.)
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build:ui
+      # Electron from node_modules has no setuid sandbox, and Ubuntu refuses it the other one unless told
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: xvfb-run -a bun run e2e:desktop-windows
+      - run: xvfb-run -a bun run e2e:desktop
+        if: always()

@@ -26,10 +26,12 @@ export function agentPanels(events: readonly SessionEvent[]): { shown: Set<strin
   return { shown, hidden, ...urls };
 }
 
-/** `relevant`: the panels something on this machine can tell about; `serving`: the session has a port or a container. */
-export function previewState(events: readonly SessionEvent[], serving: boolean, relevant: ReadonlyMap<string, boolean>): PreviewState {
+/** `relevant`: the panels something on this machine can tell about; `serving`: the session has a port or a container; `running`: how many of them run. */
+export function previewState(events: readonly SessionEvent[], serving: boolean, relevant: ReadonlyMap<string, boolean>, running = 0): PreviewState {
   const asked = agentPanels(events);
   const idle = [...(serving ? [] : ["services", "web", "api"]), ...[...relevant].filter(([, r]) => !r).map(([k]) => k)];
   const hidden = new Set([...idle.filter((k) => !asked.shown.has(k)), ...asked.hidden]);
-  return { hidden: [...hidden], shown: [...asked.shown], ...(asked.web ? { web: asked.web } : {}), ...(asked.api ? { api: asked.api } : {}) };
+  // a panel nothing can tell about (the terminal) is not in it: it waits in the menu
+  const useful = [...(serving ? ["services", "web", "api"] : []), ...[...relevant].filter(([, r]) => r).map(([k]) => k)].filter((k) => !asked.hidden.has(k));
+  return { hidden: [...hidden], shown: [...asked.shown], useful, running, ...(asked.web ? { web: asked.web } : {}), ...(asked.api ? { api: asked.api } : {}) };
 }

@@ -81,7 +81,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   documents (old side, new side) so multi-line constructs inside a hunk colour correctly; results are cached by a content hash.
 - **Agent messages**: Markdown via `marked` (GFM) then **DOMPurify** (agent output is untrusted; links forced to `_blank` + `noopener`).
   Fenced code blocks are highlighted with Shiki, the rest is plain until the language chunk has loaded.
-- **File explorer**: the side panel's tree of the session's worktree or of the repositories (`SidebarRepos.vue`), files opening read-only in tabs.
+- **File explorer**: the tree of the session's worktree (the Files tab of the pane) or of the repositories (the workspace's page) (`SidebarRepos.vue`), files opening read-only in tabs.
   The daemon refuses any path that resolves outside the worktree (lexical `..`, absolute paths, symlinks): checked by hand against
   `../../../../etc/hosts`, `/etc/hosts` and a symlink to `/etc/hosts`.
 - Fonts are self-hosted (`@fontsource-variable/geist*`). The shadcn init had added a Google Fonts `@import`, removed so the page makes
@@ -133,6 +133,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   `Authorization: Bearer <per-session token>`, loopback Host only, plain JSON replies) with four tools:
   `peers` (the other open sessions, in any workspace, their own first), `send_message(to, text)`, `contract_get`, `contract_propose(content, summary)`.
   `send_message` and `contract_propose` only create a **handoff** in state `pending`; they return at once ("queued, carry on").
+- **Sub-sessions talk directly (D3).** A session that acts without asking (an unattended mode a person granted, owner an admin now) and its own parent or descendants in the same workspace exchange messages at once whatever `coordination.delivery` says; the hop and per-turn guards still hold. Everything else keeps the setting.
 - **Approval**: the task page lists pending handoffs (sender -> recipient, text; contract proposals as a line diff against the current version, with a warning if the contract
   moved since the proposal was written). The human approves (optionally after editing the text) or rejects with a reason. A decision can only be taken once.
   Rejections are reported to the sender as a prompt, with the reason; an approved contract proposal tells the proposer too.
@@ -153,6 +154,16 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 
 ### Between machines
 Daemons paired with one account on the hosted service can list each other's sessions and write to them over a direct WebRTC connection (one per request; the service only forwards the two session descriptions, and only between daemons of the same owner). A message from another machine always waits for a person on the receiving one, whatever the delivery setting, and only three operations are served to another daemon (list sessions, propose a message, report a decision). Who is on the other end rests on the service, which authenticates each daemon's token: a compromised service could pose as one of your daemons, which it could already do to your pages. Checked with `bun run e2e:daemons` (two daemons and a relay on one machine, scripted agent); not yet between two real machines, nor with a real agent.
+
+## Agents driving sessions (security model)
+
+- **What an agent can do.** MCP tools (`agent-control.ts`): read its workspace's sessions (`session_list`, `session_status`, `pr_status`), and act on its own sub-sessions only (`session_create`, `session_prompt`, `session_stop`, `session_close`, `session_deliver`, `pr_merge`). Never on itself, its parent, a person's session or another workspace (`actionTarget`, `agent-actions.ts`).
+- **Who lets it act alone.** Only a person: a session is unattended when a person granted it `auto` or `bypassPermissions` (`mode_granted` with `by`, or the admin-set `sessions.defaultMode`), it still runs in it, and its owner is an admin at the moment of the call. An agent switching modes itself may lower the level, never raise the grant; a member's session is never unattended, whoever granted the mode. The permission policy never answers by rule an option that would grant such a mode.
+- **Otherwise a person decides.** The request waits as an `action` handoff. Its card is written by the daemon from validated arguments (the agent's text flattened and shortened), and what runs is what is stored, checked again as the approver, who must be allowed to do it themselves (merges: admins). It runs once; a daemon restart fails an approved request that had not run.
+- **Merges cannot be self-graded.** A pull request merges alone only with at least one passed check and none pending/failed/skipped, the forge's mergeable verdict (and `clean` when given), the full file list known with no CI configuration changed, and the workspace's checks gate green. A local merge alone needs required, green workspace checks and a branch that leaves CI configuration and the files the checks run untouched. The head is pinned and re-read just before merging; the forge merge carries the sha and the local merge merges that commit, so a push in between is refused; an approved merge whose head or verdict changed fails ("facts changed, ask again").
+- **Bounds.** Depth 2, 8 open children per session, 16 open agent-started sessions per workspace, 4 creations per turn, 24 per hour per root, slots taken synchronously; a child is never freer than its caller and holds no grant; budgets apply; deletion only of a descendant that would lose nothing (no uncommitted file, no commit missing from every other branch and configured remote) and started nothing.
+- **Audit.** Every step is an `agent_action` event on the caller (`by: agent:<id>`, `onBehalfOf`, `approvedBy`, failure message), delivery events carry `viaAgent`, and sub-sessions record `spawned`.
+- **Limits of the model.** An agent is still not confined to its worktree: an unconfined caller could write into a child's worktree directly; pinning makes such a change refuse the merge rather than land. CI-file detection is a list of known paths (`ciConfigFiles`) and check scripts are found only when the command names them (`scriptsNamedIn`). Verified with the real agent by `bun run e2e:agents` (creation alone and held, approval, archive; no forge merge).
 
 ## Delivering a task (order, commit, push, pull request, merge)
 
@@ -205,9 +216,9 @@ Daemons paired with one account on the hosted service can list each other's sess
 - Tests: `filetree.test.ts` (tree building, merging, change counts, flatten/ancestors, scoring and ranking, highlight runs) and one more check in `multirepo-e2e.ts` for the A/M report with qualified paths.
 - Not done: file-content search (grep), opening a file at a diff line from the Review tab, a "previous/next changed file" shortcut, virtualised rendering for trees of tens of thousands of files.
 
-## Preview panel (Aperçu tab)
+## Services, Web and API
 
-Three sub-tabs, all per session.
+Three views of a session, each a tab of the row under its title.
 - **Services**: the local servers the session started (listening TCP sockets whose process working directory is inside the session's worktrees, read with `lsof`, refreshed every 5 s;
   Maalem's own port is hidden, other local ports are listed apart) and **Docker containers** (through the user's own `docker` CLI). A container is attributed to the session when its compose
   project folder, or a bind mount, lies in the session's worktrees. Only those can have their logs read or be started/stopped/restarted from here (container id validated, re-checked server-side);
@@ -243,10 +254,10 @@ form are scoped to the current workspace; a session mounts all of the workspace'
 
 `packages/desktop`: a thin Electron window on a daemon, not a re-implementation. The daemon needs Bun (`bun:sqlite`), which Electron's Node cannot run, so the shell **spawns the daemon as a Bun child process**
 (or attaches to one already listening on the port, or to `MAALEM_URL` for a remote one). Same UI, same WebSocket, same auth: nothing in the UI knows it is in Electron.
-Page hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`, no preload, permission requests denied, window-open/navigation outside the daemon's origin goes to the system browser.
+Page hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`, no preload, permission requests denied, window-open/navigation outside the daemon's origin goes to the system browser (one window per workspace: `windows.ts`).
 The owner token is written as an HttpOnly SameSite=Strict cookie (never in a URL). Verified by launching it against a scratch daemon and driving it over the Chromium debugging port: signed in at once,
 `require`/`process` undefined in the page, closing the window stops the daemon it started and leaves another daemon alone.
-Packaging, signing and updates: `docs/RELEASING.md` (the app ships its own Bun). Not done: signing on Windows, native notifications, window-state memory,
+Packaging, signing and updates: `docs/RELEASING.md` (the app ships its own Bun). Not done: signing on Windows, native notifications,
 a native folder picker (the daemon may be remote, so the in-app picker stays).
 
 ## Chat: options, usage, approvals

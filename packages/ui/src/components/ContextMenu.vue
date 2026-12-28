@@ -7,6 +7,9 @@ import { cn } from "@/lib/utils";
 const el = ref<HTMLElement>();
 const pos = ref({ x: 0, y: 0 });
 const active = ref(-1);
+/** The keyboard is on the active line's own button (`aside`). */
+const onAside = ref(false);
+watch(active, () => (onAside.value = false));
 /** Past this many choices a field narrows them down, and no more than `MOST` are drawn. */
 const LONG = 15;
 const MOST = 200;
@@ -18,12 +21,16 @@ const shown = computed(() => {
   return (q ? all.filter((i) => !("separator" in i) && i.label.toLowerCase().includes(q)) : all).slice(0, MOST);
 });
 const items = () => shown.value;
+/** A menu where nothing has an icon keeps no room for them. */
+const icons = computed(() => !!menu.value?.items.some((i) => "icon" in i && i.icon));
+/** Room for the lines' own buttons from the start: the menu does not widen under the pointer. */
+const asides = computed(() => !!menu.value?.items.some((i) => "aside" in i && i.aside));
 const enabled = () => items().flatMap((it, i) => (!("separator" in it) && !it.disabled ? [i] : []));
 
 /** Under its button or where the click was, inside the window. */
 function place() {
   const r = el.value?.getBoundingClientRect();
-  if (menu.value && r) pos.value = { x: Math.max(4, Math.min(menu.value.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(menu.value.y, innerHeight - r.height - 4)) };
+  if (menu.value && r) pos.value = { x: Math.max(4, Math.min(menu.value.end ? menu.value.x - r.width : menu.value.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(menu.value.y, innerHeight - r.height - 4)) };
 }
 watch(menu, async (m) => {
   if (!m) return;
@@ -34,12 +41,13 @@ watch(menu, async (m) => {
   if (long.value) el.value?.querySelector("input")?.focus();
   place();
 });
-function run(i: number) {
+function run(i: number, aside = false) {
   const it = items()[i];
   if (!it || "separator" in it || it.disabled) return;
   closeMenu();
-  it.action();
+  (aside && it.aside ? it.aside : it).action();
 }
+const asideOf = (i: number) => { const it = items()[i]; return it && !("separator" in it) && !it.disabled ? it.aside : undefined; };
 function key(e: KeyboardEvent) {
   if (!menu.value) return;
   const ok = enabled();
@@ -47,8 +55,10 @@ function key(e: KeyboardEvent) {
   else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     const at = ok.indexOf(active.value);
     active.value = ok[(at + (e.key === "ArrowDown" ? 1 : -1) + ok.length) % ok.length] ?? -1;
-    void nextTick(() => el.value?.querySelectorAll('[role="menuitem"], [role="separator"]')[active.value]?.scrollIntoView({ block: "nearest" }));
-  } else if (e.key === "Enter" && active.value >= 0) run(active.value);
+    void nextTick(() => el.value?.querySelectorAll('[data-line]')[active.value]?.scrollIntoView({ block: "nearest" }));
+  } else if (e.key === "Enter" && active.value >= 0) run(active.value, onAside.value || e.metaKey || e.ctrlKey);
+  // in the filter, the arrows keep moving in the text
+  else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !query.value && asideOf(active.value)) onAside.value = e.key === "ArrowRight";
   else return;
   e.preventDefault();
   e.stopPropagation(); // Escape closes the menu, not what it opened from
@@ -83,24 +93,29 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <!-- a click in it is not a click outside of the popover that opened it -->
-    <div v-if="menu" ref="el" role="menu" class="fixed z-50 max-h-[60vh] min-w-40 max-w-96 overflow-y-auto rounded-lg border bg-popover p-1 text-[0.8125rem] text-popover-foreground shadow-xl" :style="{ left: `${pos.x}px`, top: `${pos.y}px`, minWidth: menu.anchor ? `${menu.anchor.offsetWidth}px` : undefined }" @contextmenu.prevent @mousedown.stop>
+    <div v-if="menu" ref="el" role="menu" :class="asides && 'w-88'" class="fixed z-50 max-h-[60vh] min-w-40 max-w-96 overflow-y-auto rounded-lg border bg-popover p-1 text-[0.8125rem] text-popover-foreground shadow-xl" :style="{ left: `${pos.x}px`, top: `${pos.y}px`, minWidth: menu.anchor ? `${menu.anchor.offsetWidth}px` : undefined }" @contextmenu.prevent @mousedown.stop>
       <input v-if="long" v-model="query" class="sticky top-0 z-10 mb-1 h-7 w-full rounded border bg-popover px-2 text-xs outline-none" :placeholder="t('contextMenu.filter')" :aria-label="t('contextMenu.filter')" @input="active = enabled()[0] ?? -1" />
       <template v-for="(it, i) in shown" :key="i">
-        <div v-if="'separator' in it" class="my-1 h-px bg-border" role="separator" />
-        <button
-          v-else
-          type="button"
-          role="menuitem"
-          :disabled="it.disabled"
-          :class="cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left max-md:min-h-10 max-md:text-sm disabled:cursor-default disabled:opacity-40', active === i ? 'bg-accent' : 'hover:bg-accent', it.danger && 'text-red-400')"
-          @mouseenter="active = i"
-          @click="run(i)"
-        >
-          <component :is="it.icon" v-if="it.icon" class="size-3.5 shrink-0 text-muted-foreground" />
-          <span v-else class="size-3.5 shrink-0" />
-          <span class="min-w-0 flex-1 truncate">{{ it.label }}</span>
-          <span v-if="it.hint" class="shrink-0 text-[0.6875rem] text-muted-foreground">{{ it.hint }}</span>
-        </button>
+        <div v-if="'separator' in it" data-line class="my-1 h-px bg-border" role="separator" />
+        <div v-else data-line :class="cn('flex items-center rounded', active === i || it.current ? 'bg-accent' : 'hover:bg-accent')" role="none" @mouseenter="active = i">
+          <button
+            type="button"
+            role="menuitem"
+            :disabled="it.disabled"
+            :aria-current="it.current ? 'true' : undefined"
+            :class="cn('flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left max-md:min-h-10 max-md:text-sm disabled:cursor-default disabled:opacity-40', it.current && 'font-semibold', it.danger && 'text-red-400')"
+            @click="run(i, $event.metaKey || $event.ctrlKey)"
+          >
+            <component :is="it.icon" v-if="it.icon" class="size-3.5 shrink-0 text-muted-foreground" />
+            <span v-else-if="icons" class="size-3.5 shrink-0" />
+            <span class="min-w-0 flex-auto truncate">{{ it.label }}</span>
+            <!-- the line's own button takes the hint's place, except for something that waits -->
+            <span v-if="it.hint && !(it.aside && active === i && !it.waits)" :class="cn('ml-3 min-w-0 shrink-[9999] truncate text-[0.6875rem]', it.waits ? 'font-semibold text-amber-300' : 'font-normal text-muted-foreground')">{{ it.hint }}</span>
+          </button>
+          <button v-if="it.aside && active === i" type="button" role="menuitem" :aria-label="`${it.label}: ${it.aside.label}`" :class="cn('mr-1 flex shrink-0 items-center gap-1 rounded border bg-popover px-1.5 py-px text-[0.6875rem] text-muted-foreground hover:text-foreground', onAside && 'text-foreground ring-1 ring-ring')" @click="run(i, true)">
+            <component :is="it.aside.icon" v-if="it.aside.icon" class="size-3" />{{ it.aside.label }}
+          </button>
+        </div>
       </template>
     </div>
   </Teleport>

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { GitCompareArrows, Plus, Search, SquareTerminal } from "@lucide/vue";
+import { GitCompareArrows, LayoutGrid, Plus, Search, SlidersHorizontal, SquareTerminal } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
+import { activate, overviewMore, overviewTabs } from "@/lib/activity";
 import { ATTENTION_LABEL, TONE_CLASS, fold, paletteSections, sessionTone, type SessionTone } from "@/lib/attention";
 import FileIcon from "@/components/FileIcon.vue";
 import { askNewSession } from "@/lib/newsession";
 import { outsideSessions } from "@/lib/history";
 import { paletteAsked, paletteKey, previousSession, rankFiles } from "@/lib/palette";
-import { openTurn } from "@/lib/sessionviews";
+import { moreViews, openTurn, openView, rowViews } from "@/lib/sessionviews";
 import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -30,7 +31,7 @@ const input = ref<HTMLInputElement>();
 const previous = ref<string>();
 watch(() => store.selectedId, (_, old) => old && (previous.value = old));
 
-interface Row { key: string; section: string; label: string; hint?: string; tone?: SessionTone; icon?: Component; file?: boolean; shortcut?: string; keep?: boolean; run: () => void }
+interface Row { key: string; section: string; label: string; depth?: number; hint?: string; tone?: SessionTone; icon?: Component; file?: boolean; shortcut?: string; keep?: boolean; run: () => void }
 
 const toSession = () => store.view.kind !== "session" && (store.view = { kind: "session" });
 const rows = computed<Row[]>(() => {
@@ -43,10 +44,10 @@ const rows = computed<Row[]>(() => {
   }
   const items = store.attention;
   const sessions = paletteSections(store.wsSessions.filter((s) => !s.reviewOf), items, query.value).flatMap((sec) =>
-    sec.sessions.map((s): Row => {
+    sec.sessions.map((s, i): Row => {
       const item = items.find((a) => a.sessionId === s.id);
       const hint = s.id === id ? t("palette.current") : item ? ATTENTION_LABEL[item.kind] : t(`stateBadge.${s.state}`);
-      return { key: s.id, section: sec.key, label: s.title, tone: sessionTone(s, item), hint, run: () => store.select(s.id) };
+      return { key: s.id, section: sec.key, label: s.title, depth: sec.depths[i] ?? 0, tone: sessionTone(s, item), hint, run: () => store.select(s.id) };
     }),
   );
   const q = fold(query.value.trim());
@@ -59,7 +60,15 @@ const rows = computed<Row[]>(() => {
         ]
       : []),
   ];
-  // closed sessions are no longer on the rail: here they can be opened again (resumed, renamed, removed from their page)
+  // the pages of the workspace, and the views of the open session: found by typing their name, not listed before
+  if (q) {
+    actions.push(
+      ...[...overviewTabs.value, ...overviewMore.value].map((x, n): Row => ({ key: `p:${x.key}`, section: "actions", label: x.key === "overview" ? t("overview.title") : x.label, hint: x.key === "overview" ? "" : t("overview.title"), icon: LayoutGrid, ...(n < Math.min(9, overviewTabs.value.length) ? { shortcut: `${modKey}${n + 1}` } : {}), run: () => activate(x.key) })),
+      { key: "p:workspace", section: "actions", label: t("activityBar.workspaceSettings"), icon: SlidersHorizontal, run: () => store.showWorkspace() },
+      ...(id ? [...rowViews.value, ...moreViews.value].filter((v) => v.panel !== "review").map((v): Row => ({ key: `v:${v.key}`, section: "actions", label: v.label, hint: t("palette.current"), icon: v.icon, run: () => (toSession(), openView(v)) })) : []),
+    );
+  }
+  // closed sessions are no longer in the left column: here they can be opened again (resumed, renamed, removed from their page)
   const closed: Row[] = store.wsSessions
     .filter((s) => s.state === "closed" && !s.reviewOf && fold(s.title).includes(q))
     .map((s) => ({ key: s.id, section: "closed", label: s.title, tone: "idle", hint: t("stateBadge.closed"), run: () => store.select(s.id) }));
@@ -194,14 +203,15 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
               :key="r.key"
               role="option"
               :aria-selected="n === cursor"
-              :class="cn('mx-1 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm', n === cursor && 'bg-accent')"
+              :class="cn('relative mx-1 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm', n === cursor && 'bg-accent')"
+              :style="r.depth ? { paddingLeft: `${0.5 + Math.min(r.depth, 4) * 1}rem` } : undefined"
               @mousemove="(e: MouseEvent) => (e.movementX || e.movementY) && (cursor = n)"
               @click="run(r)"
             >
               <span v-if="r.tone" :class="cn('size-2 shrink-0 rounded-full', TONE_CLASS[r.tone].dot)" />
               <FileIcon v-else-if="r.file" :name="r.label" />
               <component :is="r.icon" v-else-if="r.icon" class="size-4 shrink-0 text-muted-foreground" />
-              <span :class="cn('min-w-0 flex-1 truncate', r.section === 'files' && 'font-mono text-[0.8125rem]')">{{ r.label }}</span>
+              <span :class="cn('min-w-0 flex-1 truncate', r.section === 'files' && 'font-mono text-[0.8125rem]')"><span v-if="r.depth" class="sr-only">{{ t("palette.subSession") }} </span>{{ r.label }}</span>
               <span v-if="r.hint" class="shrink-0 text-xs text-muted-foreground">{{ r.hint }}</span>
               <kbd v-if="r.shortcut" class="shrink-0 rounded border px-1.5 text-[0.6875rem] text-muted-foreground">{{ r.shortcut }}</kbd>
             </li>

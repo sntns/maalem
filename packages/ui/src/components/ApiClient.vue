@@ -94,26 +94,26 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
 </script>
 
 <template>
-  <div class="flex h-full min-h-0">
-    <aside class="flex w-72 shrink-0 flex-col border-r">
-      <form class="flex flex-col gap-1.5 border-b p-2" @submit.prevent="source.trim() && store.loadApi(source.trim())">
+  <div class="@container flex h-full min-h-0">
+    <aside class="flex w-52 shrink-0 @3xl:w-72 flex-col border-r">
+      <form class="flex flex-col gap-1.5 border-b py-3 pl-4 pr-3" @submit.prevent="source.trim() && store.loadApi(source.trim())">
         <Input v-model="source" class="h-8 font-mono text-xs" :placeholder="t('apiClient.sourcePlaceholder')" />
         <Button type="submit" size="sm" variant="outline" :disabled="!source.trim()">{{ t("apiClient.loadSpec") }}</Button>
         <p class="text-[0.6875rem] text-muted-foreground">{{ t("apiClient.specHint") }}</p>
       </form>
       <template v-if="loaded">
-        <div class="border-b px-3 py-2">
+        <div class="border-b py-2 pl-4 pr-3">
           <p class="truncate text-sm font-medium">{{ loaded.spec.title }} <span class="text-xs text-muted-foreground">{{ loaded.spec.version }}</span></p>
           <Input v-model="filter" class="mt-1.5 h-7 text-xs" :placeholder="t('apiClient.filterPlaceholder')" />
         </div>
         <nav class="min-h-0 flex-1 overflow-y-auto pb-2">
           <div v-for="[tag, ops] in groups" :key="tag">
-            <p class="px-3 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ tag }}</p>
+            <p class="pl-4 pr-3 pt-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ tag }}</p>
             <button
               v-for="o in ops"
               :key="o.id"
               type="button"
-              :class="cn('flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50', op?.id === o.id && 'bg-accent hover:bg-accent', o.deprecated && 'opacity-60')"
+              :class="cn('flex w-full items-center gap-2 py-1 pl-4 pr-3 text-left text-xs hover:bg-accent/50', op?.id === o.id && 'bg-accent hover:bg-accent', o.deprecated && 'opacity-60')"
               :title="o.summary"
               @click="pick(o)"
             >
@@ -124,9 +124,9 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
         </nav>
       </template>
       <div v-else class="min-h-0 flex-1 overflow-y-auto">
-        <p class="px-3 pt-3 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ t("apiClient.history") }}</p>
-        <p v-if="!history.length" class="px-3 py-2 text-xs text-muted-foreground">{{ t("apiClient.noRequests") }}</p>
-        <button v-for="(h, i) in history" :key="i" type="button" class="flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent/50" @click="replay(h)">
+        <p class="pl-4 pr-3 pt-3 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">{{ t("apiClient.history") }}</p>
+        <p v-if="!history.length" class="py-2 pl-4 pr-3 text-xs text-muted-foreground">{{ t("apiClient.noRequests") }}</p>
+        <button v-for="(h, i) in history" :key="i" type="button" class="flex w-full items-center gap-2 py-1 pl-4 pr-3 text-left text-xs hover:bg-accent/50" @click="replay(h)">
           <span :class="cn('w-12 shrink-0 font-mono text-[0.625rem] font-semibold', METHOD_TONE[h.method] ?? '')">{{ h.method }}</span>
           <span class="truncate font-mono">{{ h.url.replace(/^https?:\/\//, "") }}</span>
           <span v-if="h.status" :class="cn('ml-auto text-[0.625rem]', tone(h.status))">{{ h.status }}</span>
@@ -135,15 +135,15 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
     </aside>
 
     <section class="flex min-w-0 flex-1 flex-col overflow-y-auto">
-      <div class="flex flex-col gap-3 border-b p-3">
+      <div class="flex flex-col gap-3 border-b px-4 py-3">
         <div v-if="loaded" class="flex items-center gap-2 text-xs">
           <span class="text-muted-foreground">{{ t("apiClient.server") }}</span>
           <Input v-model="origin" class="h-7 font-mono text-xs" placeholder="http://127.0.0.1:3000" />
           <span v-if="loaded.spec.servers[0]" class="shrink-0 text-muted-foreground">+ {{ loaded.spec.servers[0].replace(/^https?:\/\/[^/]+/, "") || "/" }}</span>
         </div>
         <form class="flex gap-2" @submit.prevent="send">
-          <SelectMenu v-model="method" class="h-9 font-mono" :options="['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => ({ value: m, label: m }))" />
-          <Input v-model="url" class="h-9 font-mono text-xs" placeholder="http://127.0.0.1:3000/hello" />
+          <SelectMenu v-model="method" class="h-8 shrink-0 font-mono" :options="['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => ({ value: m, label: m }))" />
+          <Input v-model="url" class="h-8 min-w-0 flex-1 font-mono text-xs" placeholder="http://127.0.0.1:3000/hello" />
           <Button type="submit" :disabled="busy || !url.trim()"><Loader2 v-if="busy" class="size-4 animate-spin" /><Send v-else class="size-4" /> {{ t("apiClient.send") }}</Button>
         </form>
         <p v-if="op && buildUrl('', op, values).missing.length" class="text-xs text-amber-300">{{ t("apiClient.missingPathParams", { names: buildUrl("", op, values).missing.join(", ") }) }}</p>
@@ -160,13 +160,13 @@ const size = (n: number) => (n < 1024 ? t("apiClient.bytes", { n }) : t("apiClie
             <Input v-model="h.value" class="h-7 font-mono text-xs" :placeholder="t('apiClient.headerValuePlaceholder')" />
             <Button type="button" size="icon" variant="ghost" class="size-7" @click="headers.splice(i, 1)"><Trash2 class="size-3.5" /></Button>
           </div>
-          <Button type="button" size="sm" variant="ghost" class="self-start" @click="headers.push({ name: '', value: '' })"><Plus class="size-3.5" /> {{ t("apiClient.addHeader") }}</Button>
+          <Button type="button" size="sm" variant="ghost" class="-ml-2.5 self-start" @click="headers.push({ name: '', value: '' })"><Plus class="size-3.5" /> {{ t("apiClient.addHeader") }}</Button>
         </div>
         <Textarea v-if="method !== 'GET' && method !== 'HEAD'" v-model="body" rows="6" class="font-mono text-xs" :placeholder="t('apiClient.bodyPlaceholder')" />
         <p class="text-[0.6875rem] text-muted-foreground">{{ t("apiClient.localOnly") }}</p>
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col gap-2 p-3">
+      <div class="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
         <p v-if="!out" class="text-sm text-muted-foreground">{{ t("apiClient.responseHere") }}</p>
         <p v-else-if="out.error" class="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{{ out.error }}</p>
         <template v-else-if="out.result">

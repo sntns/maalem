@@ -6,7 +6,7 @@ import Counts from "./Counts.vue";
 import RenameField from "./RenameField.vue";
 import { Button } from "@/components/ui/button";
 import { navShown } from "@/lib/activity";
-import { TONE_CLASS } from "@/lib/attention";
+import { TONE_CLASS, sessionSaid } from "@/lib/attention";
 import { openMenuUnder } from "@/lib/contextmenu";
 import { diffTotals, parseDiff } from "@/lib/diff";
 import { askNewSession, showSessions } from "@/lib/newsession";
@@ -45,7 +45,10 @@ function switchMenu(e: MouseEvent) {
   const some = listed.slice(0, SWITCH_MAX);
   if (!some.some((x) => x.id === s.value.id)) some.push(s.value);
   openMenuUnder(e, [
-    ...some.map((x) => ({ label: x.title, icon: x.id === s.value.id ? Check : undefined, action: () => store.select(x.id) })),
+    ...some.map((x) => {
+      const item = store.attention.find((a) => a.sessionId === x.id);
+      return { label: x.title, icon: x.id === s.value.id ? Check : undefined, hint: sessionSaid(x, item), waits: !!item && item.kind !== "done", action: () => store.select(x.id) };
+    }),
     listed.length > SWITCH_MAX && { label: t("sessionHeader.allSessions", { count: listed.length }), icon: List, action: showSessions },
     { separator: true },
     { label: t("sessionPicker.newSession"), icon: Plus, action: askNewSession },

@@ -40,6 +40,26 @@ export function announceWindow(key: string | undefined): void {
 }
 const targetName = (key: string) => `maalem ${key}`;
 
+/** The windows this page opened: with the one that opened it, the only ones a browser lets it bring forward. */
+const opened = new Set<Window>();
+/** One of `windows` shows that workspace now (it renames itself when it changes workspace). */
+export function reachable(key: string, windows: Iterable<Window | null>): boolean {
+  for (const w of windows) {
+    try {
+      if (w && !w.closed && w.name === targetName(key)) return true;
+    } catch {
+      // it went to another site
+    }
+  }
+  return false;
+}
+/** Brings forward the window that shows a workspace. False: it has none, or one that this page cannot bring forward (a browser's, opened apart). */
+export function showWindow(workspace: string, daemon?: string): boolean {
+  const key = windowKey(workspace, daemon);
+  if (inDesktopApp ? !otherWindows.value.has(key) : !reachable(key, [window.opener as Window | null, ...opened])) return false;
+  return openWindow(workspace, daemon);
+}
+
 export function windowUrl(origin: string, workspace: string, daemon?: string): string {
   const q = new URLSearchParams({ w: workspace, ...(daemon ? { d: daemon } : {}) });
   return `${origin}/?${q}`;
@@ -63,6 +83,7 @@ export function openWindow(workspace: string, daemon?: string): boolean {
   } catch {
     // it went to another site: take it back
   }
+  opened.add(w);
   if (blank) w.location.href = url;
   w.focus();
   return true;

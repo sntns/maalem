@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 import { describe, expect, it, test } from "vitest";
-import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionTone, stateTone, workspaceCounts } from "./attention";
+import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionSaid, sessionTone, stateTone, workspaceCounts, ATTENTION_LABEL } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -149,5 +149,13 @@ describe("quickAnswers", () => {
     expect(quickAnswers(ask)).toEqual({ allow: "y", reject: "n" });
     expect(quickAnswers({ ...ask, options: [ask.options[0]!] })).toEqual({});
     expect(quickAnswers(undefined)).toEqual({});
+  });
+});
+
+describe("what is said of a session on a line of a menu", () => {
+  test("what it waits on, else its state", () => {
+    const s = { id: "a", title: "A", state: "working" } as unknown as SessionSummary;
+    expect(sessionSaid(s)).toBe("travaille");
+    expect(sessionSaid(s, { sessionId: "a", kind: "approval", title: "A", count: 1, since: 0 })).toBe(ATTENTION_LABEL.approval);
   });
 });

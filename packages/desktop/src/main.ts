@@ -211,9 +211,9 @@ function saveSoon() {
 /** Opens a window of the app on what `search` says, where it was (`saved`) or beside the one in front. */
 async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   const base = appBase;
-  if (!base || failing) return;
+  if (!base || failing) return console.warn(`maalem: no window opened for "${search}": ${failing ? "the daemon went away" : "no daemon yet"}`);
   const options = await lookOf(base);
-  if (failing) return; // the daemon went away meanwhile
+  if (failing) return console.warn(`maalem: no window opened for "${search}": the daemon went away meanwhile`);
   const url = `${base}/${search}`;
   // asked twice before the first one was there
   const there = windowShowing(pages.map((w) => ({ window: w, url: urlOf(w) })), url, origin());
@@ -246,6 +246,9 @@ async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   void w.loadURL(url);
 }
 
+/** For the callers that do not wait: a window that could not open is said, not lost. */
+const openAsked = (search: string) => void openWindow(search).catch((e: unknown) => console.error(`maalem: the window for "${search}" could not open:`, e));
+
 function bringForward(w: BrowserWindow | undefined) {
   if (w?.isMinimized()) w.restore();
   w?.show();
@@ -260,7 +263,7 @@ function harden(wc: Electron.WebContents) {
   wc.setWindowOpenHandler(({ url }) => {
     const search = searchOf(url, origin());
     if (search !== undefined) {
-      void openWindow(search);
+      openAsked(search);
       return { action: "deny" };
     }
     if (URL.canParse(url) && new URL(url).origin === origin()) return { action: "allow", overrideBrowserWindowOptions: look?.options };
@@ -294,7 +297,7 @@ function menu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
-      { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: () => void openWindow("?pick=1") }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
+      { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: () => openAsked("?pick=1") }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
       { role: "editMenu" },
       { label: t.view, submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },

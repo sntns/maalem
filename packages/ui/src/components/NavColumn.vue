@@ -7,7 +7,7 @@ import AccountMenu from "./AccountMenu.vue";
 import AttentionList from "./AttentionList.vue";
 import WorkspaceSelect from "./WorkspaceSelect.vue";
 import { activityItems } from "@/extensions/host";
-import { ATTENTION_LABEL, TONE_CLASS, railSessions, sessionTone } from "@/lib/attention";
+import { TONE_CLASS, railSessions, sessionSaid, sessionTone } from "@/lib/attention";
 import { activate, hiddenItems, hideItem, isActive, moveItem, showItem, toggleNav, visibleItems } from "@/lib/activity";
 import { openMenu } from "@/lib/contextmenu";
 import { iconFor } from "@/lib/icons";
@@ -33,7 +33,7 @@ const sessions = computed(() =>
   sessionTree(railSessions(store.wsSessions, store.selectedId ?? "")).map(({ session: s, depth }) => {
     const item = store.attention.find((a) => a.sessionId === s.id);
     const unread = store.unreadTurnsOf(s);
-    const said = item ? ATTENTION_LABEL[item.kind] : t(`stateBadge.${s.state}`);
+    const said = sessionSaid(s, item);
     return { session: s, depth: Math.min(depth, 3), tone: sessionTone(s, item), unread, state: unread ? `${said}, ${t("sessionHeader.unread", { count: unread }, unread)}` : said, current: s.id === store.selectedId && store.view.kind === "session" };
   }),
 );

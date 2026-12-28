@@ -235,6 +235,7 @@ export const shellEn: typeof shellFr = {
     search: "Search",
     hideColumn: "Hide the column ({mod}B)",
     showColumn: "Show the column ({mod}B)",
+    waitsAway: "Something waits for you elsewhere",
   },
   team: {
     role: "Role",

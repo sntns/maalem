@@ -16,7 +16,7 @@ const FRAMED = /^\[Maalem\] Message from another session \(id ([^\s,)]+)\), (?:a
 const NOTICES: [NoticeKind, RegExp][] = [
   ["restarted", /^\[Maalem\] Your process was restarted: /],
   ["contractApproved", /^Your contract proposal was approved as version \d+\.$/],
-  ["contractChanged", /^The shared contract of task ".*" is now version \d+[\s\S]* Read it with contract_get and adapt your work if needed\.$/],
+  ["contractChanged", /^The shared contract of task ".*" is now version \d+.* Read it with contract_get and adapt your work if needed\.$/],
   ["refused", /^The human rejected your (?:contract proposal|request \(|message to ")[\s\S]* Nothing was (?:done|sent)\.$/],
   ["approved", /^The human approved your request [\w-]+[:,] /],
   ["other", /^\[Maalem\] (?!Message from )\S/],
@@ -34,7 +34,8 @@ function readOne(text: string): Carried | undefined {
   return notice && { kind: "notice", about: notice[0], text: text.replace(/^\[Maalem\] /, "") };
 }
 
-/** The parts of "(1/3) … --- (2/3) … --- (3/3) …", or the text itself; undefined when the numbers do not follow. */
+/** The parts of "(1/3) … --- (2/3) … --- (3/3) …", or the text itself; undefined when the numbers do not follow, or when a mark is there twice: one of
+ * the texts holds it (an agent can write anything in its own), and nothing tells which one is Maalem's. */
 function split(text: string): string[] | undefined {
   const total = Number(/^\(1\/(\d+)\) /.exec(text)?.[1] ?? 1);
   if (total < 2) return [text];
@@ -43,7 +44,7 @@ function split(text: string): string[] | undefined {
   for (let n = 2; n <= total; n++) {
     const mark = `\n\n---\n\n(${n}/${total}) `;
     const at = rest.indexOf(mark);
-    if (at < 0) return undefined;
+    if (at < 0 || text.indexOf(mark) !== text.lastIndexOf(mark)) return undefined;
     out.push(rest.slice(0, at));
     rest = rest.slice(at + mark.length);
   }

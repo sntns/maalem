@@ -17,7 +17,9 @@ const MAX_STATUS_FILES = 30;
 const MAX_STATUS_EXCHANGES = 20;
 
 /** One line, no quotes: a title the agent chose cannot open a new paragraph or close the one Maalem wrote. */
-const flat = (s: string) => s.replace(/[\r\n"<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+const flat = (s: string, max = 160) => s.replace(/[\r\n"<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+/** A contract's summary as Maalem quotes it, whole (`contract_propose` takes 500 characters). */
+const flatSummary = (s: string) => flat(s, 500);
 
 /** Told to the sending agent when its message waits. */
 const HELD_TEXT: Record<HeldReason, string> = {
@@ -303,7 +305,7 @@ export class Coordinator implements McpHandler {
         const taskId = needTask();
         const v = this.host.store.coordination.contractVersions(taskId).at(-1);
         if (!v) return "No contract yet for this task (version 0). You may propose one with contract_propose.";
-        return `Contract version ${v.version} (by ${v.author}${v.summary ? `, ${v.summary}` : ""}):\n\n${v.content}`;
+        return `Contract version ${v.version} (by ${v.author}${v.summary ? `, ${flatSummary(v.summary)}` : ""}):\n\n${v.content}`;
       }
       case "contract_propose": {
         const taskId = needTask();
@@ -485,13 +487,13 @@ export class Coordinator implements McpHandler {
   private announceContract(taskId: string, v: ContractVersion, author: string): void {
     for (const s of this.host.sessions()) {
       if (s.taskId !== taskId || s.state === "closed" || s.id === author) continue;
-      this.tell(s, `The shared contract of task "${this.host.taskTitle(taskId)}" is now version ${v.version}${v.summary ? ` (${v.summary})` : ""}. Read it with contract_get and adapt your work if needed.`, "contract");
+      this.tell(s, `The shared contract of task "${flat(this.host.taskTitle(taskId))}" is now version ${v.version}${v.summary ? ` (${flatSummary(v.summary)})` : ""}. Read it with contract_get and adapt your work if needed.`, "contract");
     }
   }
 
   private titleOf(id?: string): string {
     const s = id ? this.host.session(id) : undefined;
-    return s ? this.label(s) : (id ?? "?");
+    return s ? flat(this.label(s)) : (id ?? "?");
   }
 
   // ---------- delivery ----------

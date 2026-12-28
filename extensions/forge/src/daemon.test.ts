@@ -45,7 +45,7 @@ describe("forge handlers", () => {
     for (const [origin, repos] of [[async () => "https://fake.test/o/r.git\n", ["r1"]], [async () => "git@other.test:o/r.git", []], [async () => { throw new Error("no such remote"); }, []]] as [() => Promise<string>, string[]][]) {
       const { h, replies, as } = setup({}, origin);
       await h.hosted!({}, as("member"));
-      expect(replies).toEqual([["hosted", { repos }]]);
+      expect(replies).toEqual([["hosted", { repos, of: expect.any(Array) }]]);
     }
   });
 

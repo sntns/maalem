@@ -30,13 +30,15 @@ export interface ActivityItem {
   panel?: Vue.Component;
   view?: Vue.Component;
   badge?: () => number | undefined;
-  when?: () => boolean;
+  when?: () => boolean | undefined;
   api: UiApi;
 }
 
 const contributed = Vue.ref<PreviewTab[]>([]);
 const contributedActivity = Vue.ref<ActivityItem[]>([]);
 const loadedIds = Vue.ref<Set<string>>(new Set());
+/** The daemon's list has been gone through once: an entry that is not there then does not exist. */
+const synced = Vue.ref(false);
 const handlers = new Map<string, Set<(data: unknown) => void>>();
 const activated = new Set<string>();
 let io: { send(ext: string, type: string, data?: unknown): void; selectedSessionId(): string | null; workspaceRepos(): { id: string; name: string }[]; showView(key: string): void; setting(key: string): boolean | number | string | undefined } = { send() {}, selectedSessionId: () => null, workspaceRepos: () => [], showView() {}, setting: () => undefined };
@@ -46,6 +48,13 @@ export const previewTabs = Vue.computed(() => contributed.value.filter((t) => lo
 
 /** Entries of the left column of the extensions that are loaded right now. */
 export const activityItems = Vue.computed(() => contributedActivity.value.filter((t) => loadedIds.value.has(t.ext) && (!t.when || t.when())).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label)));
+
+/** The entry an open page belongs to, listed or not: still there while `when` does not know yet; "gone" when it has no place here (any more). */
+export function openItem(key: string): ActivityItem | "gone" | undefined {
+  const item = contributedActivity.value.find((t) => t.key === key && loadedIds.value.has(t.ext));
+  if (!item) return synced.value ? "gone" : undefined;
+  return item.when?.() === false ? "gone" : item;
+}
 
 export function connect(opts: typeof io) {
   io = opts;
@@ -105,4 +114,5 @@ export async function sync(list: ExtensionSummary[]) {
       toast.error(t("store.extensionFailed", { name: e.name, error: err instanceof Error ? err.message : String(err) }));
     }
   }
+  synced.value = true;
 }

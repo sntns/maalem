@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Plus } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import AgentHistory from "./AgentHistory.vue";
@@ -17,14 +17,17 @@ import UsageView from "./UsageView.vue";
 import WorkspaceGate from "./WorkspaceGate.vue";
 import WorkspaceView from "./WorkspaceView.vue";
 import { Button } from "@/components/ui/button";
-import { activityItems } from "@/extensions/host";
+import { openItem } from "@/extensions/host";
 import { gated } from "@/lib/gate";
 import { useMaalem } from "@/stores/maalem";
 
 /** Every page that is not a session, for the desktop and the phone alike. A new page is added here, once. */
 const store = useMaalem();
 const { t } = useI18n();
-const extView = computed(() => (store.view.kind === "ext" ? activityItems.value.find((i) => i.key === (store.view as { key: string }).key) : undefined));
+const extItem = computed(() => (store.view.kind === "ext" ? openItem(store.view.key) : undefined));
+const extView = computed(() => (extItem.value === "gone" ? undefined : extItem.value));
+// the page of an extension that has no place in this workspace (no repository on its forge): back to the sessions
+watch(extItem, (i) => i === "gone" && (store.view = { kind: "session" }), { immediate: true });
 const addingTask = ref(false);
 </script>
 

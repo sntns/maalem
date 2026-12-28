@@ -191,6 +191,8 @@ export interface MountInfo {
 /** `action`: something an agent asked to do to another session (see `agent-actions.ts`), waiting for a person. */
 export type HandoffKind = "message" | "contract" | "action";
 export type HandoffStatus = "pending" | "approved" | "rejected";
+/** How many decided proposals (contracts, agent requests) a task's page shows; older contracts are listed without their text. */
+export const DECIDED_SHOWN = 8;
 
 /** Something one session wants to send across: a message to a peer, or a new version of the task contract. Nothing moves until a human approves. */
 export interface HandoffInfo {

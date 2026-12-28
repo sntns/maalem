@@ -6,7 +6,7 @@ import { toast } from "vue-sonner";
 import { openMenuAt, openMenuUnder } from "@/lib/contextmenu";
 import { isMobile } from "@/lib/mobile";
 import { useRoute } from "@/lib/useroute";
-import { lookForWindows, otherWindows, windowKey } from "@/lib/windows";
+import { lookForWindows, otherWindows, showWindow, windowKey } from "@/lib/windows";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
@@ -69,14 +69,14 @@ const lines = () => [
     : here.value !== undefined && header(here.value),
   ...store.workspaces.map((w) => (w.id === store.workspace?.id
     ? { label: w.name, current: true, ...said(w.id), action: () => {} }
-    : Object.assign(line(w.id, store.currentDaemon, w.name, said(w.id)), { action: () => store.openWorkspace(w.id) }))),
+    : Object.assign(line(w.id, store.currentDaemon, w.name, said(w.id)), { action: () => showWindow(w.id, store.currentDaemon) || store.openWorkspace(w.id) }))),
   ...others.value.flatMap((d) => [
     { separator: true as const },
     header(d.online ? d.name : `${d.name} · ${t("relay.offline")}`),
     // the daemon's name again beside each: a filtered menu drops the headers
     ...d.workspaces.map((w) => {
       const x = said(w.id, d.id);
-      return Object.assign(line(w.id, d.id, w.name, { ...x, hint: x.hint ? `${x.hint} · ${d.name}` : d.name }), { disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) });
+      return Object.assign(line(w.id, d.id, w.name, { ...x, hint: x.hint ? `${x.hint} · ${d.name}` : d.name }), { disabled: !d.online, action: () => showWindow(w.id, d.id) || store.switchDaemon(d.id, w.id) });
     }),
   ]),
   { separator: true as const },

@@ -5,7 +5,7 @@ import { computed, nextTick, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import Counts from "./Counts.vue";
 import { openMenuUnder, type MenuItem } from "@/lib/contextmenu";
-import type { TabState, TabTone } from "@/lib/sessionviews";
+import { TAB_TONE, type TabState } from "@/lib/sessionviews";
 import { fitTabs } from "@/lib/tabfit";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +66,6 @@ function drop(before: string) {
   if (dragging.value && dragging.value !== before) emit("move", dragging.value, before);
   dragging.value = over.value = "";
 }
-const TONE: Record<TabTone, string> = { read: "text-sky-400", wait: "text-amber-300", bad: "text-red-400", good: "text-emerald-400", quiet: "text-muted-foreground" };
 const TAB = "flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[0.84375rem] outline-none focus-visible:underline";
 const STATE = "text-xs font-semibold tabular-nums";
 const look = (on: boolean) => cn(TAB, on ? "font-semibold text-foreground shadow-[inset_0_-2px_var(--foreground)]" : "text-foreground/75 hover:text-foreground");
@@ -94,7 +93,7 @@ const look = (on: boolean) => cn(TAB, on ? "font-semibold text-foreground shadow
         >
           <!-- the bold name keeps its room: the tabs do not move when one is chosen -->
           <span class="grid"><span class="col-start-1 row-start-1">{{ x.label }}</span><span class="invisible col-start-1 row-start-1 font-semibold" aria-hidden="true">{{ x.label }}</span></span>
-          <span v-if="x.state" :class="cn(STATE, TONE[x.state.tone])">{{ x.state.text }}</span>
+          <span v-if="x.state" :class="cn(STATE, TAB_TONE[x.state.tone])">{{ x.state.text }}</span>
           <Counts v-else-if="x.counts" class="text-xs font-medium" :adds="x.counts.adds" :dels="x.counts.dels" />
         </button>
       </template>

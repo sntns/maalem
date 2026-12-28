@@ -64,7 +64,7 @@ const confirmDelete = ref(false);
           <Button size="sm" variant="outline" :title="t('taskView.newSessionTitle')" @click="askNewSession(task.id)">{{ t("newSession.newSession") }}</Button>
         </template>
         <button v-for="s in sessions" :key="s.id" type="button" class="flex min-h-11 w-full items-center gap-3 px-4 py-1.5 text-left first:rounded-t-xl last:rounded-b-xl hover:bg-accent/50" @click="store.select(s.id)">
-          <StateBadge :state="s.state" />
+          <StateBadge :session="s" />
           <span class="min-w-0 flex-1 truncate text-[0.84375rem]">{{ s.title }}</span>
           <Badge v-for="m in s.mounts" :key="m.name" variant="outline" class="font-mono text-[0.625rem]">{{ m.name }}</Badge>
           <span v-if="s.pendingApprovals" class="text-xs text-amber-400">{{ t("taskView.approvals", { count: s.pendingApprovals }, s.pendingApprovals) }}</span>

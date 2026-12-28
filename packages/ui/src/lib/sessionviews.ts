@@ -6,6 +6,7 @@ import { countChanges } from "@/lib/diff";
 import * as L from "@/lib/editorlayout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { addedPreviewKeys, morePreviewEntries, previewSub, rowPreviewEntries } from "@/lib/preview";
+import { currentPull, pullSaid, pullStates } from "@/lib/pullrequests";
 import { codeTarget, reviewEntry } from "@/lib/turns";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
@@ -13,6 +14,7 @@ import { useMaalem } from "@/stores/maalem";
 /** What a tab says beside its name, in the colour of what it means: to read, waiting on the person, failed, good, or only a fact. */
 export type TabTone = "read" | "wait" | "bad" | "good" | "quiet";
 export interface TabState { text: string; tone: TabTone }
+export const TAB_TONE: Record<TabTone, string> = { read: "text-sky-400", wait: "text-amber-300", bad: "text-red-400", good: "text-emerald-400", quiet: "text-muted-foreground" };
 /** The views of the selected session, as one flat list: the row of tabs (`SessionTabs.vue`), a phone's chips, the palette. */
 export type SessionView = {
   key: string; panel: L.Panel; sub?: string; label: string; icon: LucideIcon; state?: TabState;
@@ -52,11 +54,12 @@ const codeView = computed<SessionView>(() => {
 export const proofViews = computed<SessionView[]>(() => {
   const store = useMaalem();
   const checks = store.selected ? checksSaid(store.checkStateOf(store.selected)) : undefined;
+  const pull = currentPull(store.selected);
   return [
     codeView.value,
     { key: "files", panel: "files", label: t("session.files"), icon: FolderTree },
     { key: "checks", panel: "checks", label: t("sessionTabs.checksTitle"), icon: CircleCheck, ...(store.wsChecks.length ? { longest: [t("sessionTabs.checksFailed", { count: 88 }), ...(["passed", "running", "stale"] as const).map((k) => t(`sessionTabs.checks.${k}`))] } : {}), ...(checks ? { state: checks } : {}) },
-    ...(store.selected?.reviewOf ? [] : [{ key: "delivery", panel: "delivery", label: t("sessionTabs.pullRequest"), icon: GitPullRequest } as const]),
+    ...(store.selected?.reviewOf ? [] : [{ key: "delivery", panel: "delivery", label: t("sessionTabs.pullRequest"), icon: GitPullRequest, ...(store.wsSessions.some((s) => s.pullRequests?.length) ? { longest: pullStates() } : {}), ...(pull ? { state: pullSaid(pull) } : {}) } satisfies SessionView]),
   ];
 });
 /** The views in the row, then those only named in "More": the workspace's choice and what the agent asked for, never what happens to run. */

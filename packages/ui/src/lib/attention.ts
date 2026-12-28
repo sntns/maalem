@@ -1,5 +1,5 @@
 import { t } from "@/i18n";
-import type { HandoffInfo, PendingAsk, SessionState, SessionSummary } from "@maalem/protocol";
+import type { BackgroundTask, HandoffInfo, PendingAsk, SessionSummary } from "@maalem/protocol";
 import { sessionTree } from "./sessiontree";
 
 /** Why a session needs the human, most urgent first. */
@@ -33,6 +33,22 @@ export interface AttentionInput {
 /** The session a proposal waits under: the one that made it, or the one it is for when it comes from another machine (`<session>@<daemon>`). */
 export const waitsUnder = (h: Pick<HandoffInfo, "from" | "to">): string => (h.from.includes("@") ? (h.to ?? "") : h.from);
 
+type Doing = Pick<SessionSummary, "state" | "ownTurn" | "background">;
+
+/** Is the agent at work? Also in a turn it took by itself, which the state does not say. */
+export const atWork = (s: Doing): boolean => s.state === "working" || s.state === "starting" || (s.state === "idle" && !!s.ownTurn);
+
+/** What an agent that handed the turn back still waits for: it goes on by itself when that is over, so it is not done. */
+export const awaited = (s: Doing): BackgroundTask[] => (s.state === "idle" && !s.ownTurn ? (s.background ?? []).filter((b) => b.returns) : []);
+
+/** "Waits: CI checks (+ 1)": empty when it waits for nothing. */
+export function awaitedSaid(s: Doing): string {
+  const [first, ...more] = awaited(s);
+  if (!first) return "";
+  const what = first.label || t(`sessionNow.background.${first.kind}`);
+  return t("sessionNow.awaits", { what: more.length ? `${what} (+ ${more.length})` : what });
+}
+
 /**
  * What waits on the human, one item per session (the most urgent reason wins), most urgent first.
  * Nothing here is stored: it is a view of session state, so it clears by itself as the human acts.
@@ -47,7 +63,7 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
     if (s.pendingApprovals > 0 || s.state === "waiting-approval") items.push({ sessionId: s.id, kind: "approval", title: s.title, count: Math.max(1, s.pendingApprovals), ...(s.ask ? { ask: s.ask } : {}), since: turnEnd || s.createdAt });
     else if (s.state === "failed") items.push({ sessionId: s.id, kind: "error", title: s.title, count: 1, since: turnEnd || s.createdAt });
     else if (pendingHandoffs.length) items.push({ sessionId: s.id, kind: "handoff", title: s.title, count: pendingHandoffs.length, since: Math.min(...pendingHandoffs.map((h) => h.createdAt)) });
-    else if (unseen && (s.state === "idle" || s.state === "suspended")) items.push({ sessionId: s.id, kind: "done", title: s.title, count: 1, since: turnEnd });
+    else if (unseen && (s.state === "idle" || s.state === "suspended") && !atWork(s) && !awaited(s).length) items.push({ sessionId: s.id, kind: "done", title: s.title, count: 1, since: turnEnd });
   }
   return items.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
@@ -118,16 +134,20 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
 };
 
 /** What a session is at, in words: what it waits on (`item`, its entry in `attentionItems`), else its state. */
-export const sessionSaid = (s: SessionSummary, item?: AttentionItem): string => (item ? ATTENTION_LABEL[item.kind] : t(`stateBadge.${s.state}`));
+export const sessionSaid = (s: SessionSummary, item?: AttentionItem): string => (item ? ATTENTION_LABEL[item.kind] : stateSaid(s));
+
+/** Its state in words, whatever waits on the person. */
+export const stateSaid = (s: Doing): string => awaitedSaid(s) || t(`stateBadge.${atWork(s) && s.state !== "starting" ? "working" : s.state}`);
 
 /** The colour a session is drawn with (the left column's dots, palette): what it is doing, or what it waits on. */
 export type SessionTone = "waiting" | "error" | "working" | "done" | "idle";
 
 /** The tone of a state alone (the state badge): what the session waits on is not in it. */
-export function stateTone(state: SessionState): SessionTone {
+export function stateTone(s: Doing): SessionTone {
+  const { state } = s;
   if (state === "waiting-approval") return "waiting";
   if (state === "failed") return "error";
-  if (state === "working" || state === "starting") return "working";
+  if (atWork(s) || awaited(s).length) return "working"; // it goes on by itself: nothing to do
   return "idle";
 }
 
@@ -135,7 +155,7 @@ export function stateTone(state: SessionState): SessionTone {
 export function sessionTone(s: SessionSummary, item?: AttentionItem): SessionTone {
   if (item?.kind === "approval" || item?.kind === "handoff" || s.state === "waiting-approval" || s.pendingApprovals > 0) return "waiting";
   if (item?.kind === "error") return "error";
-  const tone = stateTone(s.state);
+  const tone = stateTone(s);
   return tone === "idle" && item?.kind === "done" ? "done" : tone;
 }
 
@@ -177,7 +197,7 @@ export function paletteSections(sessions: SessionSummary[], items: AttentionItem
   const byId = new Map(listed.map((s) => [s.id, s]));
   const attention = items.map((i) => byId.get(i.sessionId)).filter((s): s is SessionSummary => !!s);
   const rest = listed.filter((s) => !attention.includes(s));
-  const running = rest.filter((s) => s.state === "working" || s.state === "starting");
+  const running = rest.filter((s) => stateTone(s) === "working");
   const section = (key: PaletteSection["key"], list: SessionSummary[]): PaletteSection => {
     const rows = sessionTree(list);
     return { key, sessions: rows.map((r) => r.session), depths: rows.map((r) => r.depth) };

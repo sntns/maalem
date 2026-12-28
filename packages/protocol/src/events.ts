@@ -83,6 +83,11 @@ export interface EventPayloads {
   /** `by` = `agent:<id>`: written by another session's agent (`session_prompt`), for `onBehalfOf`, `hop` steps into a chain between agents. */
   user_prompt: { text: string; by?: string; origin?: PeerOrigin; attachments?: AttachmentRef[]; onBehalfOf?: string; hop?: number };
   turn_end: { stopReason?: string; usage: unknown; quota: unknown };
+  /**
+   * The agent worked without a prompt, because something it had started came back to it (a subagent, a watch, a wake-up). A `start` with no
+   * `end` was taken over by a prompt or cut with the agent's process.
+   */
+  own_turn: { phase: "start" | "end" };
   /** What changed in the worktrees; `outside`: not during a turn started from Maalem. */
   turn_changes: { parts: TurnPart[]; outside?: boolean };
   /** A person read these turns (the seqs of their `turn_changes`), or wants to read them again (`seen: false`); `foldTurnsSeen`. */
@@ -107,6 +112,8 @@ export interface EventPayloads {
   // ---- delivery and coordination
   /** `viaAgent`: the step was asked by that session's agent (`agent:<id>`); `by` stays the person it ran as. */
   delivery: { action: string; mount?: string; by: string; message?: string; title?: string; remote?: string; forge?: string; failed?: boolean; viaAgent?: string };
+  /** The session's agent opened a pull request by itself, in a shell (one opened through Maalem is a `delivery`). */
+  pull_request: { url: string };
   race_kept: { by: string; discarded: { id: string; agent: string; title: string }[] };
   handoff_decided: { handoffId: string; kind: string; to?: string; decision: "approve" | "reject"; summary: string; by: string; reason?: string };
   /** On the sender. `id` (the handoff's when it waits), titles and `hop` since the shared thread; `held`: it waits for a person, and why. */
@@ -146,17 +153,22 @@ export type EventData<K extends EventKind> = EventPayloads[K];
 export type TypedEvent = { [K in EventKind]: { seq: number; ts: number; kind: K; data: EventData<K> } }[EventKind];
 
 /** The kinds a human action records through `Session.note`: not the agent's or the session's own bookkeeping. */
-export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "delivery" | "task_deleted" | "handoff_decided" | "session_spawned" | "agent_action" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
+export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "delivery" | "pull_request" | "task_deleted" | "handoff_decided" | "session_spawned" | "agent_action" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
 
 const KINDS: Record<EventKind, 1> = {
   adopted: 1, imported: 1, artifact: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
-  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, turn_changes: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
+  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, own_turn: 1, turn_changes: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
   permission: 1, permission_resolved: 1, auto_approved: 1, auto_denied: 1, check_started: 1, check_finished: 1, check_override: 1, review_comment: 1,
-  review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, race_kept: 1, handoff_decided: 1, session_spawned: 1, agent_action: 1, message_sent: 1, message_received: 1, preview: 1,
+  review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, pull_request: 1, race_kept: 1, handoff_decided: 1, session_spawned: 1, agent_action: 1, message_sent: 1, message_received: 1, preview: 1,
   task_deleted: 1, budget_warning: 1, budget_reached: 1,
 };
 
 export const isEventKind = (kind: string): kind is EventKind => Object.hasOwn(KINDS, kind);
+
+/** The agent starts to work: a prompt, or a turn it takes by itself. */
+export const startsTurn = (e: SessionEvent): boolean => e.kind === "user_prompt" || eventAs(e, "own_turn")?.data.phase === "start";
+/** The agent is done working: the answer to a prompt, or the end of a turn it took by itself. */
+export const endsTurn = (e: SessionEvent): boolean => e.kind === "turn_end" || eventAs(e, "own_turn")?.data.phase === "end";
 
 /**
  * The entry as its typed form when it has that kind and an object payload, otherwise undefined. The payload is NOT validated field by field:

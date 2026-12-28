@@ -273,6 +273,28 @@ export interface PendingAsk {
   options: { optionId: string; kind: string; name: string }[];
 }
 
+/** A pull request a session opened, as its forge last said it stands. */
+export interface SessionPullRequest {
+  number: number;
+  url: string;
+  state: "open" | "closed" | "merged";
+  draft?: true;
+  /** It cannot be merged as it is: its target moved under it. */
+  conflict?: true;
+  /** What its checks on the forge come to (`none`: it has none, or none counted). */
+  ci: "running" | "passed" | "failed" | "none";
+}
+
+/** Something the agent started that goes on without it: a subagent, a watch on something, a wake-up it set, a command. */
+export interface BackgroundTask {
+  id: string;
+  kind: "agent" | "monitor" | "wakeup" | "command";
+  /** What the agent said it is for, on one line. */
+  label: string;
+  /** Its end (or what it sees) brings the agent back to work: a session waiting for it is not done. */
+  returns: boolean;
+}
+
 export interface SessionSummary {
   /** User id of whoever started the session. */
   createdBy?: string;
@@ -296,6 +318,12 @@ export interface SessionSummary {
   /** When its last turn was asked for and when a turn last ended: known with the list, before the page has the session's log. */
   turnStartedAt?: number;
   turnEndedAt?: number;
+  /** While `idle`: the agent took up its work again without a prompt (what it had started came back to it). */
+  ownTurn?: true;
+  /** What the agent started that still goes on (left out: nothing, or its agent does not tell). */
+  background?: BackgroundTask[];
+  /** The pull requests it opened, once their forge answered. */
+  pullRequests?: SessionPullRequest[];
   /** Shell command that goes on with this conversation in the agent's own program, once something was said. */
   continueCommand?: string;
   pendingApprovals: number;

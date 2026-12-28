@@ -1,7 +1,7 @@
 import { defineExtension, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 import { run } from "./exec.js";
-import type { ForgeAdapter } from "./model.js";
+import type { ForgeAdapter, PrCheck } from "./model.js";
 import { parseRemote } from "./remote.js";
 
 const Repo = z.object({ repo: z.string().max(100) });
@@ -35,6 +35,7 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
   const { adapter } = opts;
   const remoteUrl = opts.remoteUrl ?? ((dir: string) => run("git", ["remote", "get-url", "origin"], { cwd: dir, timeoutMs: 10_000 }));
   // the daemon's own reads and merges (an agent following its pull request): the same adapter as the panel, no second client
+  const checksOf = (list: PrCheck[]) => list.map((c) => ({ name: c.name, status: c.skipped ? ("skipped" as const) : c.status }));
   const pullRequests: PullRequestAccess = {
     mergeMethods: adapter.capabilities.mergeMethods,
     numberOf: (url) => opts.prNumber(url),
@@ -44,10 +45,14 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
       const pr = await adapter.detail(dir, number);
       return {
         number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, base: pr.base,
-        checks: pr.checks.map((c) => ({ name: c.name, status: c.skipped ? "skipped" : c.status })), mergeable: pr.mergeable, approvals: pr.approvals,
+        checks: checksOf(pr.checks), mergeable: pr.mergeable, approvals: pr.approvals,
         ...(pr.headSha ? { headSha: pr.headSha } : {}), ...(pr.mergeState ? { mergeState: pr.mergeState } : {}),
         files: pr.files.map((f) => f.path), filesComplete: pr.filesComplete === true,
       };
+    },
+    async glance(dir, number) { // polled: a forge that is not signed in says so by failing
+      const pr = await (adapter.glance ?? adapter.detail).call(adapter, dir, number);
+      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, checks: checksOf(pr.checks), mergeable: pr.mergeable };
     },
     async merge(dir, number, method, sha) {
       if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);

@@ -1,4 +1,4 @@
-import { eventAs, type SessionEvent } from "@maalem/protocol";
+import { endsTurn, eventAs, type SessionEvent } from "@maalem/protocol";
 
 /**
  * What the daemon does because a session wrote an event. Deciding is separate from doing: `reactionsTo` is pure and says which
@@ -23,10 +23,11 @@ export function reactionsTo(ev: SessionEvent): Reaction[] {
   const out: Reaction[] = [];
   if (ev.kind.startsWith("prompt_")) out.push({ do: "refresh_sessions" }); // the queue length is part of the summary
   if (ev.kind === "permission" || ev.kind === "permission_resolved") out.push({ do: "refresh_sessions" }); // the pending question is part of the summary
-  if (ev.kind === "fs_write" || ev.kind === "turn_end") out.push({ do: "refresh_diff", delay: DIFF_DELAY });
+  const over = endsTurn(ev);
+  if (ev.kind === "fs_write" || over) out.push({ do: "refresh_diff", delay: DIFF_DELAY });
   const update = eventAs(ev, "update")?.data;
-  if (ev.kind === "turn_end" || update?.sessionUpdate === "usage_update") out.push({ do: "check_budgets" });
-  if (ev.kind === "turn_end") out.push({ do: "run_checks" });
+  if (over || update?.sessionUpdate === "usage_update") out.push({ do: "check_budgets" });
+  if (over) out.push({ do: "run_checks" });
   if (update?.sessionUpdate === "tool_call_update" && update.status === "completed") out.push({ do: "refresh_diff", delay: TOOL_DONE_DIFF_DELAY });
   return out;
 }

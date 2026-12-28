@@ -358,6 +358,8 @@ export const shellEn: typeof shellFr = {
     failed: "Failed",
     starting: "Starting",
     working: "Working",
+    awaits: "Waits for: {what}",
+    background: { agent: "an agent", monitor: "a watch", wakeup: "a wake-up it set", command: "a command" },
     toReview: "Done, to review",
     done: "Done",
     interrupted: "Interrupted",
@@ -381,6 +383,14 @@ export const shellEn: typeof shellFr = {
     running: "{count} running",
     checksFailed: "{count} failed | {count} failed",
     checks: { passed: "passed", running: "running", stale: "to run again" },
+  },
+  pulls: {
+    open: "open",
+    draft: "draft",
+    merged: "merged",
+    closed: "closed",
+    conflict: "in conflict",
+    ci: { running: "CI running", passed: "CI passed", failed: "CI failed" },
   },
   sessionHeader: {
     subSessionOf: "Sub-session of \"{title}\"",

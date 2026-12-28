@@ -356,6 +356,8 @@ export const shellFr = {
     failed: "En erreur",
     starting: "Démarre",
     working: "Au travail",
+    awaits: "Attend : {what}",
+    background: { agent: "un agent", monitor: "une surveillance", wakeup: "un réveil programmé", command: "une commande" },
     toReview: "A fini, à relire",
     done: "A fini",
     interrupted: "Interrompue",
@@ -379,6 +381,14 @@ export const shellFr = {
     running: "{count} en marche",
     checksFailed: "{count} échec | {count} échecs",
     checks: { passed: "réussies", running: "en cours", stale: "à relancer" },
+  },
+  pulls: {
+    open: "ouverte",
+    draft: "brouillon",
+    merged: "fusionnée",
+    closed: "fermée",
+    conflict: "en conflit",
+    ci: { running: "CI en cours", passed: "CI réussie", failed: "CI en échec" },
   },
   sessionHeader: {
     subSessionOf: "Sous-session de « {title} »",

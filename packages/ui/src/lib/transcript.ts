@@ -1,7 +1,7 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { readCarried, type Carried } from "@/lib/carried";
 import { describeRule } from "@/lib/protocolText";
-import { compactionOf, toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
+import { compactionOf, endsTurn, toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
   /** `carried`: no person wrote this prompt, it brought these messages of other sessions or notices of Maalem; drawn apart, never as the person's bubble. */
@@ -166,7 +166,7 @@ export function buildTranscript(events: SessionEvent[], { foreign = false, whole
 
   for (const ev of events) {
     const key = String(ev.seq);
-    if (ev.kind === "turn_end" || ev.kind === "interrupted" || ev.kind === "agent_exit") settle();
+    if (endsTurn(ev) || ev.kind === "interrupted" || ev.kind === "agent_exit") settle();
     const d = ev.data as Record<string, unknown>;
     switch (ev.kind) {
       case "user_prompt": {
@@ -353,6 +353,9 @@ export function buildTranscript(events: SessionEvent[], { foreign = false, whole
       case "turn_changes":
         if (!d.outside) streaming = null;
         out.push({ kind: "changes", key, seq: ev.seq, ts: ev.ts, parts: (d.parts ?? []) as TurnPart[], outside: !!d.outside });
+        break;
+      case "own_turn": // two turns with no prompt between them: what they say are two answers
+        streaming = null;
         break;
       case "turn_end":
         streaming = null;

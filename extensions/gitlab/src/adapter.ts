@@ -180,6 +180,10 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
         filesComplete: changes.overflow !== true,
       };
     },
+    async glance(dir, n) {
+      const m = await api(dir, "GET", mr(n));
+      return { ...toSummary(m), checks: m.head_pipeline ? [pipelineCheck(m.head_pipeline)] : [], mergeable: m.detailed_merge_status === "conflict" ? false : m.detailed_merge_status === "mergeable" ? true : null };
+    },
     async diff(dir, n) {
       return toUnifiedDiff((await api(dir, "GET", `${mr(n)}/changes`)).changes ?? []);
     },

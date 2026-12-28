@@ -62,6 +62,7 @@ describe("github adapter", () => {
       "GET repos/{owner}/{repo}/pulls/7/reviews": [{ id: 1, user: { login: "bob" }, state: "APPROVED", body: "lgtm", submitted_at: "2026-01-02T00:00:00Z" }],
       "GET repos/{owner}/{repo}/issues/7/comments": [],
       "GET repos/{owner}/{repo}/commits/abc123/check-runs": { check_runs: [{ name: "ci", status: "completed", conclusion: "success", html_url: "u" }] },
+      "GET repos/{owner}/{repo}/commits/abc123/status": { statuses: [] },
       "GET repos/{owner}/{repo}/pulls/7": pr(),
     });
     const a = githubAdapter(call);
@@ -103,11 +104,23 @@ describe("what a merge decision needs", () => {
     expect(toCheck({ name: "a", status: "completed", conclusion: "stale" })).toMatchObject({ status: "neutral", skipped: true });
     expect(toCheck({ name: "a", status: "completed", conclusion: "neutral" })).not.toHaveProperty("skipped");
   });
+  it("tells how a pull request stands in three requests, and does not take unreadable checks for none", async () => {
+    const answers: Record<string, unknown> = {
+      "GET repos/{owner}/{repo}/commits/abc123/check-runs": { check_runs: [{ name: "ci", status: "in_progress" }] },
+      "GET repos/{owner}/{repo}/commits/abc123/status": { statuses: [{ context: "deploy", state: "error" }] },
+      "GET repos/{owner}/{repo}/pulls/7": pr({ mergeable: false }),
+    };
+    const { call, calls } = fake(answers);
+    expect(await githubAdapter(call).glance!("/d", 7)).toMatchObject({ number: 7, state: "open", mergeable: false, checks: [{ name: "ci", status: "pending" }, { name: "deploy", status: "failure" }] });
+    expect(calls).toHaveLength(3);
+    delete answers["GET repos/{owner}/{repo}/commits/abc123/check-runs"];
+    await expect(githubAdapter(fake(answers).call).glance!("/d", 7)).rejects.toThrow();
+  });
   it("gives the head commit, the merge state and whether the file list is whole; merges pinned to the head it saw", async () => {
     const files = Array.from({ length: 2 }, (_, i) => ({ filename: `f${i}`, additions: 1, deletions: 0 }));
     const { call, calls } = fake({
       "GET repos/{owner}/{repo}/pulls/7/files": files, "GET repos/{owner}/{repo}/pulls/7/comments": [], "GET repos/{owner}/{repo}/pulls/7/reviews": [], "GET repos/{owner}/{repo}/issues/7/comments": [],
-      "GET repos/{owner}/{repo}/commits/abc123/check-runs": { check_runs: [] },
+      "GET repos/{owner}/{repo}/commits/abc123/check-runs": { check_runs: [] }, "GET repos/{owner}/{repo}/commits/abc123/status": { statuses: [] },
       "GET repos/{owner}/{repo}/pulls/7": pr({ mergeable_state: "blocked", changed_files: 3 }),
       "PUT ": {},
     });

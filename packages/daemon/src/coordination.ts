@@ -262,7 +262,7 @@ export class Coordinator implements McpHandler {
       case "peers": {
         const peers = this.reachable(me);
         const shown = peers.slice(0, MAX_PEERS);
-        const lines = shown.map((s) => `- id: ${s.id} | ${this.label(s)} | state: ${s.state}${this.relation(me, s)}`);
+        const lines = shown.map((s) => `- id: ${s.id} | ${this.label(s)} | state: ${s.stateSaid}${this.relation(me, s)}`);
         if (peers.length > shown.length) lines.push(`(${peers.length - shown.length} more not listed)`);
         lines.push(...(await this.remotePeers()));
         return lines.length ? lines.join("\n") : "No other open session yet.";
@@ -305,7 +305,7 @@ export class Coordinator implements McpHandler {
         const listed = this.workspaceSessions(me, all).filter((s) => args.closed === true || s.state !== "closed").sort((a, b) => a.createdAt - b.createdAt);
         const shown = listed.slice(0, MAX_PEERS);
         const line = (s: Session) =>
-          `- id: ${s.id}${s.id === me.id ? " (you)" : ""} | ${flat(this.label(s))} | state: ${s.state} | mode: ${flat(s.permissionMode ?? "unknown")} | parent: ${s.parentId ?? "none"} | depth: ${depthOf(s.id, nodes)} | approvals waiting: ${s.pendingApprovals}`;
+          `- id: ${s.id}${s.id === me.id ? " (you)" : ""} | ${flat(this.label(s))} | state: ${s.stateSaid} | mode: ${flat(s.permissionMode ?? "unknown")} | parent: ${s.parentId ?? "none"} | depth: ${depthOf(s.id, nodes)} | approvals waiting: ${s.pendingApprovals}`;
         return shown.map(line).join("\n") + (listed.length > shown.length ? `\n(${listed.length - shown.length} more not listed)` : "");
       }
       case "session_status": {
@@ -345,7 +345,7 @@ export class Coordinator implements McpHandler {
   /** What `session_status` says. The conversation is that session's own text: fenced as data, like a message. */
   private status(me: Session, s: Session, last: number): string {
     // everything outside the fence is one line per fact: a path, a repository name or a mode cannot start a line of its own
-    const out = [`Session ${s.id}${s.id === me.id ? " (you)" : ""}: ${flat(this.label(s))} | state: ${s.state} | mode: ${flat(s.permissionMode ?? "unknown")} | parent: ${s.parentId ?? "none"}`];
+    const out = [`Session ${s.id}${s.id === me.id ? " (you)" : ""}: ${flat(this.label(s))} | state: ${s.stateSaid} | mode: ${flat(s.permissionMode ?? "unknown")} | parent: ${s.parentId ?? "none"}`];
     if (s.pendingApprovals) out.push(`Waiting for the human to approve ${s.pendingApprovals} request(s)${s.waitingAsk ? `, first: ${flat(s.waitingAsk.title) || "(untitled)"}` : ""}.`);
     const turn = s.events.findLast((e) => e.kind === "turn_changes")?.data as { parts?: { mount?: string; files?: { path?: string; status?: string; adds?: number; dels?: number }[]; more?: number }[] } | undefined;
     if (turn?.parts) {

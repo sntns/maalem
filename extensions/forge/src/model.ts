@@ -81,6 +81,8 @@ export interface ForgeAdapter {
   /** Open issues with this label, when the forge can list them; empty for a repository that is not on it. */
   issues?(dir: string, label: string): Promise<Issue[]>;
   detail(dir: string, number: number): Promise<PrDetail>;
+  /** Its state and checks only, in as few requests as the forge allows (left out: `detail` is asked). Throws when the checks cannot be read. */
+  glance?(dir: string, number: number): Promise<PrSummary & Pick<PrDetail, "checks" | "mergeable">>;
   /** Unified diff (`diff --git …`) of the whole pull request. */
   diff(dir: string, number: number): Promise<string>;
   comment(dir: string, number: number, body: string): Promise<void>;

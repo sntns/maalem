@@ -184,7 +184,7 @@ describe("DeliveryService: order and guards", () => {
       const f = await fixture();
       const now = Date.now();
       store.sessions.insertSession({ id: f.id, repo_root: f.src, worktree_dir: f.m.dir, branch: f.m.branch, base: f.m.base, title: label, state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: "t" });
-      sessions[f.id] = { id: f.id, taskId: "t", state: "idle", mounts: [{ name: "app", repoId: "r", ...f.m }] };
+      sessions[f.id] = { id: f.id, taskId: "t", state: "idle", worksAlone: false, get busy() { return this.state === "working" || this.worksAlone; }, mounts: [{ name: "app", repoId: "r", ...f.m }] };
       writeFileSync(path.join(f.m.dir, `${label}.txt`), label);
       return f;
     };
@@ -245,6 +245,9 @@ describe("DeliveryService: order and guards", () => {
     sessions[first.id].state = "working";
     await expect(svc.commit(first.id, "app", "x")).rejects.toThrow("agent is working");
     sessions[first.id].state = "idle";
+    sessions[first.id].worksAlone = true; // idle, but writing files in a turn it took by itself
+    await expect(svc.commit(first.id, "app", "x")).rejects.toThrow("agent is working");
+    sessions[first.id].worksAlone = false;
     await expect(svc.push(first.id, "app")).rejects.toThrow("commit the session's changes first");
     await svc.commit(first.id, "app", "api");
     await expect(svc.pullRequest(first.id, "app", "t", "")).rejects.toThrow("push the branch first");

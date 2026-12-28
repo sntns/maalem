@@ -11,6 +11,8 @@ export interface ApprovalHost {
   emit: Emit;
   state(): SessionState;
   setState(s: SessionState): void;
+  /** Does a turn asked for here run? The agent may also ask in one it took by itself. */
+  inTurn(): boolean;
   rules(): ApprovalRule[];
   /** The worktrees and the folder the agent runs in: what a rule may apply to. */
   roots(): string[];
@@ -64,7 +66,7 @@ export class Approvals {
     this.pending.delete(id);
     p.resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } });
     this.host.emit("permission_resolved", { id, optionId, ...(by ? { by } : {}) });
-    if (this.pending.size === 0 && this.host.state() === "waiting-approval") this.host.setState("working");
+    if (this.pending.size === 0 && this.host.state() === "waiting-approval") this.host.setState(this.host.inTurn() ? "working" : "idle");
     return true;
   }
 

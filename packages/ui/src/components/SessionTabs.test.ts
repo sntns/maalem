@@ -11,7 +11,7 @@ vi.mock("@/stores/editor", () => ({ useEditor: () => editor }));
 vi.mock("@/extensions/host", () => ({ previewTabs: { value: [{ ext: "vm", id: "vm", label: "QEMU", order: 40, adminOnly: true }, { ext: "maps", id: "maps", label: "Maps", order: 90, adminOnly: false }] }, activityItems: { value: [] } }));
 
 const base = () => ({
-  view: { kind: "session" }, selectedId: "a", selected: { id: "a", mounts: [] }, isAdmin: true, events: {}, diffs: {}, changedFiles: {}, transcript: [], previewStates: {}, wsChecks: [{ id: "c" }],
+  view: { kind: "session" }, selectedId: "a", selected: { id: "a", mounts: [] }, isAdmin: true, events: {}, diffs: {}, changedFiles: {}, transcript: [], previewStates: {}, wsSessions: [], wsChecks: [{ id: "c" }],
   unseenTurns: [], checkStateOf: () => ({ is: "none" }), setting: () => "",
 });
 beforeEach(() => {

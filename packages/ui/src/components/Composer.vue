@@ -73,6 +73,8 @@ watch(
 
 const area = ref<HTMLTextAreaElement>();
 const modes = ref<InstanceType<typeof SessionOptions>>();
+/** Something to stop: a turn, or the agent at work by itself (a message still goes straight to it then). */
+const stoppable = computed(() => busy.value || !!store.selected?.ownTurn);
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
@@ -251,7 +253,7 @@ function onKeydown(e: KeyboardEvent) {
     }
   }
   if (e.key === "Escape") {
-    if (busy.value && !props.draft && !e.isComposing) {
+    if (stoppable.value && !props.draft && !e.isComposing) {
       e.preventDefault();
       store.cancel();
     }
@@ -525,7 +527,7 @@ function removePaste(p: Paste) {
             <UsageChip v-if="store.selected" />
           </slot>
           <button
-            v-if="busy && !draft"
+            v-if="stoppable && !draft"
             type="button"
             class="ml-1 grid size-6 place-items-center rounded-md bg-foreground text-background hover:opacity-90"
             :title="t('composer.interrupt')"

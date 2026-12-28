@@ -47,7 +47,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
       <section v-for="r in racers" :key="r.id" class="flex min-h-0 flex-col bg-background">
         <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
           <span class="inline-flex items-center gap-1 font-medium"><AgentIcon :agent="r.agent" />{{ label(r.agent) }}</span>
-          <StateBadge :state="r.state" />
+          <StateBadge :session="r" />
           <Counts class="font-mono" :adds="totals(r.id).adds" :dels="totals(r.id).dels" />
           <span class="text-muted-foreground">{{ t("race.files", { count: files(r.id).length }, files(r.id).length) }}</span>
           <span v-if="stats[r.id]?.ms" class="tabular-nums text-muted-foreground" :title="t('race.time')">{{ elapsed(stats[r.id]!.ms) }}</span>

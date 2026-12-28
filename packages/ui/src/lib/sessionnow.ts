@@ -1,15 +1,15 @@
-import type { SessionEvent, SessionSummary } from "@maalem/protocol";
+import { endsTurn, startsTurn, type SessionEvent, type SessionSummary } from "@maalem/protocol";
 import { formatTag, t } from "@/i18n";
-import type { AttentionItem } from "./attention";
+import { atWork, awaitedSaid, type AttentionItem } from "./attention";
 import { toolLabel } from "./toolview";
 import { buildTranscript } from "./transcript";
 
 /** What a session does right now and since when, in a few words: the second line of the left column, and the Overview. */
 
-/** The last prompt sent to the agent and the end of the last turn. */
+/** When the agent last went to work (a prompt, or by itself) and when it last stopped. */
 export function turnSpan(events: SessionEvent[]): { start?: number; end?: number } {
-  const start = events.findLast((e) => e.kind === "user_prompt")?.ts;
-  const end = events.findLast((e) => e.kind === "turn_end")?.ts;
+  const start = events.findLast(startsTurn)?.ts;
+  const end = events.findLast(endsTurn)?.ts;
   return { ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) };
 }
 
@@ -57,14 +57,16 @@ export function sinceWhen(ts: number | undefined, now: number): string {
 }
 
 /** The state of a session in words with since when; what it waits on (`item`, its entry in `attentionItems`) first. */
-export function sessionLine(s: Pick<SessionSummary, "state" | "turnStartedAt" | "turnEndedAt" | "pendingApprovals">, o: { item?: AttentionItem; span: { start?: number; end?: number }; unread: number; now: number }): string {
+export function sessionLine(s: Pick<SessionSummary, "state" | "turnStartedAt" | "turnEndedAt" | "pendingApprovals" | "ownTurn" | "background">, o: { item?: AttentionItem; span: { start?: number; end?: number }; unread: number; now: number }): string {
   const since = (what: string, ts?: number) => [t(`sessionNow.${what}`), sinceWhen(ts, o.now)].filter(Boolean).join(", ");
   if (s.state === "closed") return t("sessionNow.closed");
   if (o.item?.kind === "approval" || s.state === "waiting-approval" || s.pendingApprovals > 0) return t("sessionNow.approval");
   if (s.state === "failed") return t("sessionNow.failed");
   if (o.item?.kind === "handoff") return t("sessionNow.handoff");
   if (s.state === "starting") return t("sessionNow.starting");
-  if (s.state === "working") return since("working", o.span.start);
+  if (atWork(s)) return since("working", o.span.start);
+  const waits = awaitedSaid(s);
+  if (waits) return waits;
   // both times of the same list: the turn that was asked for never ended (the daemon stopped under it)
   if (s.turnStartedAt !== undefined && s.turnStartedAt > (s.turnEndedAt ?? 0)) return since("interrupted", s.turnStartedAt);
   if (o.unread) return t("sessionNow.toReview");

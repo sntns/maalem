@@ -482,7 +482,7 @@ export class AgentControl {
     const t = this.host.session(a.target);
     if (!t) throw new Error("that session is gone");
     this.mayActOn(me, t, a);
-    if (isMerge(a) && busy(t)) throw new ActionRefused(`${t.id} is working: merge once its turn is over`);
+    if (isMerge(a) && t.busy) throw new ActionRefused(`${t.id} is working: merge once its turn is over`);
     switch (a.action) {
       case "prompt": {
         const queued = busy(t);

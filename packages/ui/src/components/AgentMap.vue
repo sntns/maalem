@@ -65,7 +65,7 @@ onBeforeUnmount(() => {
       <p class="mb-2 mt-0.5 text-xs text-muted-foreground">{{ t("agentMap.count", { count: runs.length + 1 }) }}<template v-if="active"> · {{ t("agentMap.running", { count: active }) }}</template></p>
 
       <div class="rounded-lg border px-3 py-2">
-        <div class="flex items-center gap-2 text-[0.8125rem]"><span :class="cn('size-1.5 rounded-full', TONE_CLASS[stateTone(store.selected?.state ?? 'idle')].dot)" /><span class="min-w-0 flex-1 truncate font-medium">{{ store.selected?.title ?? t("agentMap.session") }}</span></div>
+        <div class="flex items-center gap-2 text-[0.8125rem]"><span :class="cn('size-1.5 rounded-full', TONE_CLASS[stateTone(store.selected ?? { state: 'idle' })].dot)" /><span class="min-w-0 flex-1 truncate font-medium">{{ store.selected?.title ?? t("agentMap.session") }}</span></div>
         <p class="mt-0.5 pl-3.5 text-[0.6875rem] text-muted-foreground">{{ t("agentMap.main") }}<template v-if="mainInfo"> · {{ mainInfo }}</template></p>
       </div>
 

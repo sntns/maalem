@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { pullSaid } from "@/lib/pullrequests";
+import { TAB_TONE } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -16,6 +18,8 @@ const props = defineProps<{ taskId?: string; session?: string; taskTitle: string
 const { t } = useI18n();
 const store = useMaalem();
 const items = computed(() => (props.session ? store.sessionDelivery[props.session] : store.delivery[props.taskId!]) ?? []);
+/** The pull requests of the session shown, the last one first: those its agent opened in a shell too. */
+const pulls = computed(() => [...(store.sessions.find((s) => s.id === props.session)?.pullRequests ?? [])].reverse());
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
 const key = (i: DeliveryItem) => `${i.session}/${i.mount}`;
 const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string; override: string }>>({});
@@ -34,7 +38,7 @@ onActivated(() => {
 const refreshShown = () => { if (!hidden) refresh(); };
 watch(() => [props.taskId, props.session], refreshShown);
 // the diff of a running session moves under our feet: re-read when a session changes state
-watch(() => store.sessions.map((s) => `${s.id}:${s.state}`).join(), refreshShown);
+watch(() => store.sessions.map((s) => `${s.id}:${s.state}:${s.ownTurn ?? ""}`).join(), refreshShown);
 
 function move(sid: string, by: number) {
   const ids = [...sessionIds.value];
@@ -89,6 +93,15 @@ const toggle = (i: DeliveryItem, what: string) => {
       <Button size="icon" variant="ghost" :class="cn('ml-auto size-7', session && '-mr-2 -mt-1 text-muted-foreground')" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
     <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
+    <ul v-if="pulls.length" class="divide-y rounded-xl border bg-card">
+      <li v-for="p in pulls" :key="p.url">
+        <a :href="p.url" target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 px-4 py-2 text-[0.8125rem] hover:bg-accent/50">
+          <GitPullRequest class="size-3.5 shrink-0 text-muted-foreground" /><b class="font-semibold">#{{ p.number }}</b>
+          <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ p.url.replace(/^https:\/\//, "") }}</span>
+          <span :class="cn('shrink-0 first-letter:uppercase', TAB_TONE[pullSaid(p).tone])">{{ pullSaid(p).text }}</span>
+        </a>
+      </li>
+    </ul>
     <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
 
     <div v-for="sid in sessionIds" :key="sid" :class="session ? 'flex flex-col gap-3' : 'rounded-lg border'">
@@ -118,7 +131,7 @@ const toggle = (i: DeliveryItem, what: string) => {
           <label class="ml-2 inline-flex cursor-pointer items-center gap-1"><input v-model="f(i).ignoreOrder" type="checkbox" class="accent-primary" /> {{ t("delivery.ignoreOrder") }}</label>
         </p>
         <p v-if="i.busy" class="text-xs text-sky-300">{{ t("delivery.busy") }}</p>
-        <a v-if="i.prUrl" :href="i.prUrl" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs text-sky-300 underline"><GitPullRequest class="size-3.5" /> {{ i.prUrl }}</a>
+        <a v-if="i.prUrl && !pulls.some((p) => p.url === i.prUrl)" :href="i.prUrl" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs text-sky-300 underline"><GitPullRequest class="size-3.5" /> {{ i.prUrl }}</a>
         <p v-if="i.mergedInto" class="flex items-center gap-1 text-xs text-emerald-300"><GitMerge class="size-3.5" /> {{ t("delivery.mergedInto", { target: i.mergedInto }) }}</p>
 
         <div v-if="i.state !== 'merged'" class="flex flex-wrap gap-2">

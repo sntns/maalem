@@ -179,6 +179,22 @@ describe("what one person says in one go", () => {
     expect(seen).toEqual(["", "", "Done", "Done", "Done.", "Done."]); // its full stop shows once it is over
     expect(await all("done?", 3)).toBe("done?"); // the silence left at the end is not read
   });
+  test("what is said far more softly than the loudest moment is not lost", async () => {
+    // one word per second of sound, each at a level of its own, coming and going as a voice does; read when at least half of it is there
+    const levels: [number, string][] = [[9000, "Hello."], [0, ""], [0, ""], [401, "one"], [402, "two"], [9001, "three"], [0, ""], [403, "four"], [404, "five."]];
+    const sound = new Int16Array(levels.flatMap(([l]) => Array.from({ length: rate }, (_, i) => (i % 20 < 10 ? l : 0))));
+    for (const step of [rate / 4, rate / 2, rate, sound.length]) {
+      const take = new Take(rate, async (s) => ({ text: levels.filter(([l, w]) => w && s.filter((x) => x === l).length > rate / 4).map(([, w]) => w).join(" "), ends: [] }));
+      for (let at = 0; at < sound.length; at += step) (take.push(sound.slice(at, at + step)), await take.soFar());
+      expect((await take.all()).toLowerCase()).toBe("hello one two three four five.");
+    }
+  });
+  test("the noise of the room after the last sentence is not read: the engine may take it for a word", async () => {
+    const take = new Take(rate, async (s) => ({ text: s.includes(9000) ? "Hello." : "Yeah.", ends: [] }));
+    take.push(new Int16Array(rate).fill(9000));
+    for (let i = 0; i < 6; i++) (take.push(new Int16Array(rate / 2).map((_, k) => 300 + (k % 3) * 20)), await take.soFar());
+    expect(await take.all()).toBe("Hello.");
+  });
   test("next to no sound never reaches the engine, which would abort", async () => {
     const { take, read, say } = make("never");
     expect([await take.all(), await say(9), read]).toEqual(["", "", []]);
@@ -207,7 +223,9 @@ describe("the trade's words", () => {
     ["Fais un commis dans ma lemme avec cloud code.", "Fais un commit dans Maalem avec Claude Code."],
   ])("%s", (heard, said) => expect(corrected(heard)).toBe(said));
   test("a sentence that has nothing to do with code comes out as said", () => {
-    for (const s of ["J'ai commis une erreur.", "Il y a des lots de dix, et les lots de vingt.", "Le rendez-vous est pris, il rendait service.", "Il rebat les cartes.", "Un bac en plastique, mal en point.", "Mets-le dans ma poche.", "Le démon de midi.", "La série est finie.", "Une idée émerge."]) expect(corrected(s)).toBe(s);
+    for (const s of ["J'ai commis une erreur.", "Il y a des lots de dix, et les lots de vingt.", "Le rendez-vous est pris, il rendait service.", "Il rebat les cartes.", "Un bac en plastique, mal en point.", "Mets-le dans ma poche.", "Le démon de midi.", "La série est finie.", "Une idée émerge.",
+      "Ça le rendait fou.", "Vous me le rendez demain ?", "Regarde la CI. Ensuite on merge.", "Lance la CI.", "Il faut que je change l'eau du bocal.", "C'est dans la poche ça marche.", "La SCI est créée.",
+      "La scie est cassée.", "On traite les lots un par un.", "Les lots du fournisseur sont là.", "Le type tchèque est parti.", "Il le rebat au tennis.", "Un commis de cuisine.", "Une branche émerge du sol."]) expect(corrected(s)).toBe(s);
   });
 });
 

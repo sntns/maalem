@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { TONE_CLASS } from "@/lib/attention";
 import { dictationKey } from "@/lib/dictation";
 import { covered } from "@/lib/lightbox";
+import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { dictation } from "@/lib/voice";
 import { useMaalem } from "@/stores/maalem";
@@ -22,18 +23,19 @@ const time = computed(() => `${Math.floor(seconds.value / 60)}:${String(seconds.
 const size = (bytes: number) => t("dictation.size", { n: Math.round(bytes / 1e6) });
 const got = computed(() => (store.speech?.is === "downloading" ? Math.floor((store.speech.got / store.speech.bytes) * 100) : 0));
 const bar = ref<HTMLElement>();
+const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
 // before the composer and the page, which have uses of their own for these keys
 function onKey(e: KeyboardEvent) {
   if (e.isComposing) return;
   const at = e.target instanceof Element ? e.target : document.body;
   const here = at === document.body || !!at.closest("textarea[data-composer], [data-mic]") || (e.key === "Escape" && !!bar.value?.contains(at)); // a button of this bar keeps its own Enter
-  const act = dictationKey(e.key, phase.value, { here, covered: covered() });
+  const act = dictationKey(e, phase.value, { here, covered: covered(), newLine: isMobile.value || touch });
   if (!act) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  if (act === "send") dictation.finish(true);
-  else dictation.cancel();
+  if (act === "cancel") dictation.cancel();
+  else dictation.finish(act === "send");
 }
 onMounted(() => window.addEventListener("keydown", onKey, true));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));

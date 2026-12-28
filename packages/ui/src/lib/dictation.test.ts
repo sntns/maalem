@@ -167,16 +167,19 @@ test("what was said is set apart from what is around it", () => {
 });
 
 test("Enter and Escape are the dictation's only when they are meant for it", () => {
-  const free = { here: true, covered: false };
-  expect(dictationKey("Enter", "listening", free)).toBe("send");
-  expect(dictationKey("Escape", "listening", free)).toBe("cancel");
-  expect(dictationKey("Escape", "writing", free)).toBe("cancel");
-  expect(dictationKey("Enter", "writing", free)).toBeUndefined();
-  expect(dictationKey("a", "listening", free)).toBeUndefined();
-  expect(dictationKey("Escape", "failed", free)).toBeUndefined(); // the recording is kept: only its button drops it
+  const free = { here: true, covered: false, newLine: false };
+  expect(dictationKey({ key: "Enter" }, "listening", free)).toBe("send");
+  expect(dictationKey({ key: "Enter", shiftKey: true }, "listening", free)).toBe("keep"); // a new line there: it must not send
+  expect(dictationKey({ key: "Enter" }, "listening", { ...free, newLine: true })).toBe("keep"); // a phone
+  expect(dictationKey({ key: "Enter", metaKey: true }, "listening", { ...free, newLine: true })).toBe("send");
+  expect(dictationKey({ key: "Escape" }, "listening", free)).toBe("cancel");
+  expect(dictationKey({ key: "Escape" }, "writing", free)).toBe("cancel");
+  expect(dictationKey({ key: "Enter" }, "writing", free)).toBeUndefined();
+  expect(dictationKey({ key: "a" }, "listening", free)).toBeUndefined();
+  expect(dictationKey({ key: "Escape" }, "failed", free)).toBeUndefined(); // the recording is kept: only its button drops it
   for (const key of ["Enter", "Escape"]) {
-    expect(dictationKey(key, "off", free)).toBeUndefined();
-    expect(dictationKey(key, "listening", { here: true, covered: true })).toBeUndefined();
-    expect(dictationKey(key, "listening", { here: false, covered: false })).toBeUndefined();
+    expect(dictationKey({ key }, "off", free)).toBeUndefined();
+    expect(dictationKey({ key }, "listening", { here: true, covered: true, newLine: false })).toBeUndefined();
+    expect(dictationKey({ key }, "listening", { here: false, covered: false, newLine: false })).toBeUndefined();
   }
 });

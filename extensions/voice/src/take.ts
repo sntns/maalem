@@ -28,6 +28,11 @@ function loudness(samples: Int16Array, rate: number): number[] {
   }
   return out;
 }
+/** Only the noise of the room, which the engine may take for a word: quiet, and as loud from one moment to the next. After a cough, ordinary words are "quiet" too. */
+function onlyNoise(loud: number[], loudest: number): boolean {
+  const most = Math.max(...loud), usual = loud.toSorted((a, b) => a - b)[loud.length >> 2] ?? 0;
+  return most < QUIET * loudest && most <= 2 * usual;
+}
 /** The silences that come after some words, in samples; the last one may go on. */
 export function pauses(loud: number[], loudest: number, rate: number): { from: number; to: number }[] {
   const frame = Math.round(rate / 20), out: { from: number; to: number }[] = [];
@@ -80,8 +85,8 @@ export class Take implements SpeechTake {
   /** Which of them a silence settled. */
   private readonly paused = new Set<number>();
   private loudest = 0;
-  /** What was read up to a silence that did not settle it, by where the silence begins. */
-  private readonly heads = new Map<number, string>();
+  /** What was read up to a silence that did not settle it, and where that reading ended, by where the silence begins. */
+  private readonly heads = new Map<number, { text: string; end: number }>();
 
   constructor(private readonly rate: number, private readonly read: (samples: Int16Array) => Promise<Heard>, private readonly corrected: (text: string) => string = (t) => t) {}
 
@@ -118,7 +123,7 @@ export class Take implements SpeechTake {
       this.parts = [rest];
       const loud = loudness(rest, this.rate);
       this.loudest = Math.max(this.loudest, ...loud);
-      if (rest.length < SHORTEST_SECONDS * this.rate || loud.every((l) => l < QUIET * this.loudest)) return "";
+      if (rest.length < SHORTEST_SECONDS * this.rate || onlyNoise(loud, this.loudest)) return "";
       const over = await this.overAtPause(rest, loud);
       if (over) {
         rest = rest.slice(over);
@@ -145,14 +150,17 @@ export class Take implements SpeechTake {
   /** A sentence that a silence ends is settled: where to go on from. */
   private async overAtPause(rest: Int16Array, loud: number[]): Promise<number | undefined> {
     for (const { from, to } of pauses(loud, this.loudest, this.rate)) {
-      const middle = (from + to) >> 1;
-      if (from < SHORTEST_SECONDS * this.rate || middle > LONGEST_SECONDS * this.rate) continue;
-      const head = this.heads.get(from) ?? (await this.read(rest.slice(0, middle))).text.trim();
-      this.heads.set(from, head);
-      if (!/[?!]$/.test(head) && !(head.endsWith(".") && to - from >= PAUSE.told * this.rate)) continue;
+      let head = this.heads.get(from);
+      if (!head) {
+        const end = (from + to) >> 1;
+        if (from < SHORTEST_SECONDS * this.rate || end > LONGEST_SECONDS * this.rate) continue;
+        head = { text: (await this.read(rest.slice(0, end))).text.trim(), end };
+        this.heads.set(from, head);
+      }
+      if (!/[?!]$/.test(head.text) && !(head.text.endsWith(".") && to - from >= PAUSE.told * this.rate)) continue;
       this.paused.add(this.settled.length);
-      this.settle(head);
-      return middle;
+      this.settle(head.text);
+      return head.end; // where it was read up to, even if the silence has grown: something may have been said softly since
     }
   }
   private settle(text: string): void {

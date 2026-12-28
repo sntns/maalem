@@ -1,5 +1,6 @@
 import { SPEECH_MAX_SECONDS, SPEECH_RATE } from "@maalem/protocol";
 import { ref } from "vue";
+import { enterAction, type KeyLike } from "./composerkeys";
 import type { Recording } from "./recorder";
 
 /**
@@ -144,13 +145,15 @@ export function createDictation(d: {
 
 /**
  * What a key does while one dictates. Only Enter and Escape, and only when they are meant for it: `here` = the focus is on the composer, its
- * microphone or nothing at all; `covered` = a menu, a dialog or a picture is on top. A recording kept after a failure is never dropped
+ * microphone or nothing at all; `covered` = a menu, a dialog or a picture is on top. An Enter that would be a new line in the composer (with
+ * Shift, on a phone: `newLine`) only ends the dictation: it must not send what it never sends. A recording kept after a failure is never dropped
  * by a key: it has its own buttons.
  */
-export function dictationKey(key: string, phase: DictationPhase, o: { here: boolean; covered: boolean }): "send" | "cancel" | undefined {
+export function dictationKey(e: KeyLike, phase: DictationPhase, o: { here: boolean; covered: boolean; newLine: boolean }): "send" | "keep" | "cancel" | undefined {
   if (!o.here || o.covered || phase === "off" || phase === "failed") return undefined;
-  if (key === "Escape") return "cancel";
-  return key === "Enter" && phase !== "writing" ? "send" : undefined;
+  if (e.key === "Escape") return "cancel";
+  if (e.key !== "Enter" || phase === "writing") return undefined;
+  return enterAction(e, o.newLine) === "send" ? "send" : "keep";
 }
 
 /** What was said, set apart from what is written around it. */

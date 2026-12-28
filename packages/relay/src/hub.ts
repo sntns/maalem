@@ -87,6 +87,13 @@ export class Hub {
         if (app?.peers.delete(daemonId)) app.conn.send({ t: "peer_closed", daemon: daemonId, reason: msg.reason });
         break;
       }
+      case "link": {
+        const to = this.daemons.get(msg.to);
+        // only between daemons of one account; someone else's is indistinguishable from one that is offline
+        if (to && msg.to !== daemonId && to.doc.ownerId === d.doc.ownerId) to.conn.send({ t: "link", from: { id: daemonId, name: d.name }, link: msg.link, data: msg.data });
+        else d.conn.send({ t: "link_gone", link: msg.link });
+        break;
+      }
       case "pong":
         break;
     }
@@ -166,9 +173,11 @@ export class Hub {
 
   private async pushDaemons(ownerId: string): Promise<void> {
     const mine = [...this.apps.values()].filter((a) => a.user.id === ownerId);
-    if (!mine.length) return;
+    const daemons = [...this.daemons.values()].filter((d) => d.doc.ownerId === ownerId);
+    if (!mine.length && !daemons.length) return;
     const list = await this.listFor(ownerId);
     for (const a of mine) a.conn.send({ t: "daemons", list });
+    for (const d of daemons) d.conn.send({ t: "siblings", list: list.filter((x) => x.id !== d.doc.id).map((x) => ({ id: x.id, name: x.name, online: x.online })) });
   }
 
   /** The owner removed a daemon: cut it off and tell the pages. */

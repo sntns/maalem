@@ -3,14 +3,15 @@ import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { MAX_AUTO_PER_TURN, MAX_PEER_HOPS, type DeliveryMode } from "@maalem/protocol";
-import { Coordinator } from "./coordination.js";
+import { Coordinator, type CoordHost } from "./coordination.js";
+import type { RemoteDaemons } from "./daemon-links.js";
 import { handleRpc, type McpHandler } from "./mcp.js";
 import type { Session } from "./session.js";
 import { Store } from "./store.js";
 
 const NOW = Date.now();
 
-function setup() {
+function setup(extra: Partial<CoordHost> = {}) {
   const store = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-coord-")));
   store.workspaces.insertRepo({ id: "r1", name: "back", path: "/b", createdAt: 1 });
   store.workspaces.insertRepo({ id: "r2", name: "front", path: "/f", createdAt: 1 });
@@ -54,6 +55,7 @@ function setup() {
     workspaceName: (id) => (id === "w2" ? "Elsewhere" : undefined),
     deliveryMode: (w) => (w && flags.modes[w]) || flags.mode,
     baseUrl: "http://127.0.0.1:1",
+    ...extra,
   });
   return { store, sess, coord, prompts, origins, changes, notes, flags };
 }
@@ -445,5 +447,59 @@ describe("Coordinator: what the receiving agent reads", () => {
     await coord.deliver(sess.c);
     expect(prompts.c![1]).toContain("from solo");
     expect(origins.c![1]).toMatchObject({ kind: "peer" });
+  });
+});
+
+describe("messages between machines", () => {
+  /** Two daemons, "laptop" and "server", that reach each other as the direct connection would. */
+  function machines(o: { closed?: boolean } = {}) {
+    const to = (peer: () => Coordinator, peerId: string, peerName: string, me: { id: string; name: string }): RemoteDaemons => ({
+      siblings: () => [{ id: peerId, name: peerName, online: true }],
+      request: async (daemon, req) => {
+        expect(daemon).toBe(peerId);
+        return peer().serveLink(me, req);
+      },
+    });
+    const laptop: ReturnType<typeof setup> = setup({ remote: to(() => server.coord, "dS", "server", { id: "dL", name: "laptop" }) });
+    const server: ReturnType<typeof setup> = setup({ remote: to(() => laptop.coord, "dL", "laptop", { id: "dS", name: "server" }), remoteEnabled: () => !o.closed });
+    return { laptop, server };
+  }
+
+  test("peers lists the other machine's sessions, and a message waits for a person there even when delivery is automatic", async () => {
+    const { laptop, server } = machines();
+    server.flags.mode = laptop.flags.mode = "auto";
+    expect(await laptop.coord.call("a", "peers", {})).toContain('id: b@dS | S-b [front] | state: idle | on machine "server"');
+    expect(await laptop.coord.call("a", "send_message", { to: "b@dS", text: "the API changed" })).toContain("must approve");
+    await tick();
+    expect(server.prompts.b).toBeUndefined();
+    const [h] = server.store.coordination.listHandoffs();
+    expect(h).toMatchObject({ kind: "message", from: "a@dL", to: "b", status: "pending", summary: "S-a [back] · laptop" });
+    expect(laptop.store.coordination.listHandoffs()).toEqual([]);
+    expect(laptop.notes.a![0]).toMatchObject({ kind: "message_sent", data: { id: h!.id, to: "b@dS", toTitle: "S-b", toWorkspace: "server", held: "mode" } });
+
+    server.coord.decide(h!.id, "approve", undefined, undefined, "u1");
+    await tick();
+    expect(server.prompts.b![0]).toContain("another session on another machine (id a@dL)");
+    expect(server.prompts.b![0]).toContain("the API changed");
+    expect(laptop.notes.a!.at(-1)).toMatchObject({ kind: "handoff_decided", data: { handoffId: h!.id, decision: "approve", by: "remote:server" } });
+  });
+
+  test("a refusal is told to the sender, and nothing reaches the receiver", async () => {
+    const { laptop, server } = machines();
+    await laptop.coord.call("a", "send_message", { to: "b@dS", text: "hello" });
+    server.coord.decide(server.store.coordination.listHandoffs()[0]!.id, "reject", undefined, "not now", "u1");
+    await tick();
+    expect(server.prompts.b).toBeUndefined();
+    expect(laptop.prompts.a![0]).toContain('machine "server" refused your message: not now');
+  });
+
+  test("a machine that turned it off takes nothing; an unknown machine and a forged decision do nothing", async () => {
+    const { laptop, server } = machines({ closed: true });
+    expect(await laptop.coord.call("a", "peers", {})).toContain('machine "server" could not be listed');
+    await expect(laptop.coord.call("a", "send_message", { to: "b@dS", text: "x" })).rejects.toThrow("does not take messages");
+    await expect(laptop.coord.call("a", "send_message", { to: "b@nowhere", text: "x" })).rejects.toThrow("Unknown recipient");
+    expect(server.store.coordination.listHandoffs()).toEqual([]);
+    await laptop.coord.serveLink({ id: "dS", name: "server" }, { op: "decided", id: "zz", session: "a", to: "b", approve: false });
+    expect(laptop.notes.a).toBeUndefined();
   });
 });

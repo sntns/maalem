@@ -186,7 +186,8 @@ export const miscEn: typeof miscFr = {
           linked: "Linked sessions",
           auto: "Automatic"
         }
-      }
+      },
+      remote: { label: "Messages between machines", description: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine always waits for your approval, whatever \"Messages between sessions\" says. Off: this machine neither sends nor receives them." }
     },
     checks: {
       runOnTurnEnd: {

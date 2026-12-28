@@ -3,7 +3,7 @@ import { Repo, toParams } from "./shared.js";
 
 /** Shared contracts, handoffs between sessions and the inbox of messages waiting for a session. */
 type HandoffRow = {
-  id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; to_session: string | null; text: string; summary: string;
+  id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; from_remote: string | null; to_session: string | null; text: string; summary: string;
   base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
 };
 
@@ -39,10 +39,11 @@ export class CoordinationRepo extends Repo {
   insertHandoff(h: HandoffInfo): void {
     this.db
       .query(
-        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, to_session, text, summary, base_version, status, created_at)
-         VALUES ($id, $taskId, $workspaceId, $kind, $from, $to, $text, $summary, $baseVersion, $status, $createdAt)`,
+        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, from_remote, to_session, text, summary, base_version, status, created_at)
+         VALUES ($id, $taskId, $workspaceId, $kind, $from, $fromRemote, $to, $text, $summary, $baseVersion, $status, $createdAt)`,
       )
-      .run(toParams(h));
+      // `<session>@<daemon>` is a sender on another machine (see the migration)
+      .run(toParams(h.from.includes("@") ? { ...h, from: h.to!, fromRemote: h.from } : { ...h, fromRemote: undefined }));
   }
 
   getHandoff(id: string): HandoffInfo | undefined {
@@ -52,7 +53,7 @@ export class CoordinationRepo extends Repo {
 
   private toHandoff(r: HandoffRow): HandoffInfo {
     return {
-      id: r.id, kind: r.kind, from: r.from_session,
+      id: r.id, kind: r.kind, from: r.from_remote ?? r.from_session,
       ...(r.task_id ? { taskId: r.task_id } : {}), ...(r.workspace_id ? { workspaceId: r.workspace_id } : {}), text: r.text, summary: r.summary, status: r.status, createdAt: r.created_at,
       ...(r.to_session ? { to: r.to_session } : {}),
       ...(r.base_version != null ? { baseVersion: r.base_version } : {}),
@@ -75,7 +76,7 @@ export class CoordinationRepo extends Repo {
   }
 
   pendingHandoffCount(fromSession: string): number {
-    return (this.db.query("SELECT COUNT(*) AS n FROM handoffs WHERE from_session = $s AND status = 'pending'").get({ $s: fromSession }) as { n: number }).n;
+    return (this.db.query("SELECT COUNT(*) AS n FROM handoffs WHERE COALESCE(from_remote, from_session) = $s AND status = 'pending'").get({ $s: fromSession }) as { n: number }).n;
   }
 
   /** Only a pending handoff can be decided, exactly once. Returns false if it already was. */

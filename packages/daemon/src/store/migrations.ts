@@ -387,6 +387,11 @@ export const MIGRATIONS: Migration[] = [
     key TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (recipe_id, key)
   );
   `,
+  // a message from a session of another machine: its sender is not a session of this database, so it is kept apart and the
+  // row hangs on the receiving session (from_session, which goes with it)
+  `
+  ALTER TABLE handoffs ADD COLUMN from_remote TEXT;
+  `,
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

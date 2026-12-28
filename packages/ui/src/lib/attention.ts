@@ -37,7 +37,8 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const s of i.sessions) {
     if (s.state === "closed") continue;
-    const pendingHandoffs = i.handoffs.filter((h) => h.status === "pending" && h.from === s.id);
+    // a message from another machine has no sender here: it waits under the session it is for
+    const pendingHandoffs = i.handoffs.filter((h) => h.status === "pending" && (h.from === s.id || (h.from.includes("@") && h.to === s.id)));
     const turnEnd = i.lastTurnEnd[s.id] ?? 0;
     const unseen = turnEnd > (i.seenAt[s.id] ?? i.lastVisit);
     if (s.pendingApprovals > 0 || s.state === "waiting-approval") items.push({ sessionId: s.id, kind: "approval", title: s.title, count: Math.max(1, s.pendingApprovals), ...(s.ask ? { ask: s.ask } : {}), since: turnEnd || s.createdAt });

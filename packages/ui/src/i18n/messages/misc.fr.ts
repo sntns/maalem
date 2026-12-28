@@ -185,7 +185,8 @@ export const miscFr = {
           linked: "Sessions liées",
           auto: "Automatique"
         }
-      }
+      },
+      remote: { label: "Messages entre machines", description: "Les sessions de cette machine et celles de vos autres démons appairés au même compte du service peuvent se lister et s'écrire. Un message venu d'une autre machine attend toujours votre accord, quel que soit le réglage « Messages entre sessions ». Désactivé : cette machine n'en envoie ni n'en reçoit." }
     },
     checks: {
       runOnTurnEnd: {

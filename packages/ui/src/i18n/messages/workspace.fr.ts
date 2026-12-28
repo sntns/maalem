@@ -230,6 +230,7 @@ export const workspaceFr = {
   },
   sessionMessages: {
     pending: "{count} message vers une autre session, à valider avant l'envoi | {count} messages vers une autre session, à valider avant l'envoi",
+    incoming: "{count} message d'une autre machine attend votre accord | {count} messages d'une autre machine attendent votre accord",
   },
   sessionLinks: {
     label: "Liens de la session",

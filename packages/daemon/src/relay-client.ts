@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { DaemonLinks, type LinkRequest, type LinkServer } from "./daemon-links.js";
 import path from "node:path";
 import { PeerSocket } from "./peer-socket.js";
 import { DaemonRtcPeer, type RtcPeerDeps } from "./rtc-peer.js";
-import type { IceConfig, PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, RtcSignal, UserInfo, WorkspaceBrief } from "@maalem/protocol";
+import type { IceConfig, PairPolled, PairStarted, RelayLinkStatus, RelayToDaemon, RtcSignal, UserInfo, WorkspaceBrief, SiblingDaemon } from "@maalem/protocol";
 
 export { PeerSocket } from "./peer-socket.js";
 export type RelayStatus = RelayLinkStatus;
@@ -36,6 +37,8 @@ export interface RelayClientDeps {
   /** Hand a page's socket to the daemon's connection handler, acting as `user`. */
   attach(sock: PeerSocket, user: UserInfo): void;
   onStatus(s: RelayStatus): void;
+  /** Answer what another daemon of the account asks (messages between sessions); without it, every request is refused. */
+  serveLink?: LinkServer;
   fetch?: typeof fetch;
   makeSocket?(url: string, headers: Record<string, string>): RelayWs;
   /** Makes the WebRTC end for a page (the daemon's own by default; tests hand in a fake). */
@@ -79,9 +82,16 @@ export class RelayClient {
   private briefTimer: ReturnType<typeof setInterval> | undefined;
   private lastBriefs = "";
   private pairing: { cancelled: boolean } | undefined;
+  private others: SiblingDaemon[] = [];
+  private readonly links: DaemonLinks;
   status: RelayStatus = { state: "off" };
 
   constructor(private readonly d: RelayClientDeps) {
+    this.links = new DaemonLinks({
+      ice: () => this.ice,
+      send: (to, link, data) => this.send({ t: "link", to, link, data }),
+      serve: d.serveLink ?? (async () => Promise.reject(new Error("this daemon does not take messages from other machines"))),
+    });
     this.saved = this.load();
   }
 
@@ -223,6 +233,17 @@ export class RelayClient {
     };
   }
 
+  /** The other daemons of the account, as the service last told (none while offline, or with a service that does not say). */
+  siblings(): SiblingDaemon[] {
+    return this.others;
+  }
+
+  /** Ask another daemon of the account something, over a direct connection. */
+  request(daemon: string, req: LinkRequest): Promise<Record<string, unknown>> {
+    if (!this.others.some((s) => s.id === daemon && s.online)) return Promise.reject(new Error("the other daemon is offline"));
+    return this.links.request(daemon, req);
+  }
+
   private reconnect() {
     const wait = Math.min(this.d.retryMaxMs ?? 30_000, (this.d.retryMinMs ?? 1000) * 2 ** Math.min(this.retry++, 10));
     this.later(() => this.connect(), wait);
@@ -291,6 +312,15 @@ export class RelayClient {
         if (link.sock && !link.rtc) link.sock.emit("message", Buffer.from(m.data));
         break;
       }
+      case "siblings":
+        this.others = Array.isArray(m.list) ? m.list : [];
+        break;
+      case "link":
+        this.links.receive(m.from, m.link, m.data);
+        break;
+      case "link_gone":
+        this.links.gone(m.link);
+        break;
       case "peer_gone": {
         const link = this.peers.get(m.peer);
         // a page that already has its channel closed the signalling connection on purpose: the channel goes on
@@ -310,6 +340,8 @@ export class RelayClient {
     l.sock?.gone();
   }
   private dropAll(): void {
+    this.others = [];
+    this.links.end();
     for (const id of [...this.peers.keys()]) this.drop(id);
   }
 }

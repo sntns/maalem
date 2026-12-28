@@ -370,6 +370,7 @@ export const useMaalem = defineStore("maalem", () => {
   const userName = (id?: string) => {
     if (!id) return "";
     if (id.startsWith("agent:")) return t("store.reviewerAgent");
+    if (id.startsWith("remote:")) return id.slice(7);
     const key = id.startsWith("user:") ? id.slice(5) : id;
     return users.value.find((u) => u.id === key)?.name ?? t("store.formerMember");
   };

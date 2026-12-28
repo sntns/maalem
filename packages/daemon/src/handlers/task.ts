@@ -44,7 +44,7 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     if (h && !can.decideHandoff(me, [app.sessions.get(h.from)?.createdBy, h.to ? app.sessions.get(h.to)?.createdBy : undefined]))
       throw forbidden("only an admin, or the person who started one of the two sessions, can decide this proposal");
     app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id, (d) =>
-      app.sessions.get(d.from)?.note("handoff_decided", { handoffId: d.id, kind: d.kind, to: d.to, decision: m.decision, summary: d.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) }),
+      (app.sessions.get(d.from) ?? (d.from.includes("@") && d.to ? app.sessions.get(d.to) : undefined))?.note("handoff_decided", { handoffId: d.id, kind: d.kind, to: d.to, decision: m.decision, summary: d.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) }),
     );
   },
   contract_save(m, { app, me }) {

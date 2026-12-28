@@ -151,6 +151,9 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 - Not done: ordering sessions (back must merge before front), shared branch naming per task, merge/PR creation, an OpenAPI-aware contract (it is free text today), messages from a
   session to the human only (a "question" tool), notifications outside the browser tab, delivering to a session that failed.
 
+### Between machines
+Daemons paired with one account on the hosted service can list each other's sessions and write to them over a direct WebRTC connection (one per request; the service only forwards the two session descriptions, and only between daemons of the same owner). A message from another machine always waits for a person on the receiving one, whatever the delivery setting, and only three operations are served to another daemon (list sessions, propose a message, report a decision). Who is on the other end rests on the service, which authenticates each daemon's token: a compromised service could pose as one of your daemons, which it could already do to your pages. Checked with `bun run e2e:daemons` (two daemons and a relay on one machine, scripted agent); not yet between two real machines, nor with a real agent.
+
 ## Delivering a task (order, commit, push, pull request, merge)
 
 - **Order**: each task has an ordering of its sessions (new sessions land last; arrows in the UI reorder them, `task_order`). A session blocks the later ones until each of its

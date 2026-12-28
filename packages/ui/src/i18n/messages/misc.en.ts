@@ -94,6 +94,16 @@ export const miscEn: typeof miscFr = {
     resetTitle: "Back to the inherited value",
     reset: "reset",
     overridden: "Overridden by the workspace \"{name}\".",
+    elsewhereTitle: "Set at another level",
+    elsewhereHint: "These settings are not set in this tab. Here is the value in force and where it comes from; the button opens the tab where it can be changed.",
+    origin: {
+      default: "default value",
+      application: "set for the application",
+      user: "your setting",
+      workspace: "set by the workspace \"{name}\""
+    },
+    changeIn: "Change in the {tab} tab",
+    seeIn: "See in the {tab} tab",
     yes: "Yes",
     no: "No"
   },

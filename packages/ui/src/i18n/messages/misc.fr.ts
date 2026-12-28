@@ -93,6 +93,16 @@ export const miscFr = {
     resetTitle: "Revenir à la valeur héritée",
     reset: "réinitialiser",
     overridden: "Remplacé par le workspace « {name} ».",
+    elsewhereTitle: "Réglés à un autre niveau",
+    elsewhereHint: "Ces paramètres ne se règlent pas dans cet onglet. Voici la valeur en vigueur et d'où elle vient ; le bouton ouvre l'onglet où la changer.",
+    origin: {
+      default: "valeur par défaut",
+      application: "réglée pour l'application",
+      user: "votre réglage",
+      workspace: "réglée par le workspace « {name} »"
+    },
+    changeIn: "Changer dans l'onglet {tab}",
+    seeIn: "Voir dans l'onglet {tab}",
     yes: "Oui",
     no: "Non"
   },

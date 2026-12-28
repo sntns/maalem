@@ -2,13 +2,14 @@
 import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
 import AgentSelect from "./AgentSelect.vue";
-import { FolderGit2, FolderOpen, Plus, Trash2, X } from "@lucide/vue";
+import { FolderGit2, FolderOpen, Plus, RotateCcw, Trash2, TriangleAlert, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { allPreviewEntries } from "@/lib/preview";
 import { enabledPreviewKeys } from "@/lib/previewtabs";
 import { describeRule, toolLabel } from "@/lib/protocolText";
-import { INPUT_PLACEHOLDER as PLACEHOLDER, recipeAsksInput, TOOL_KINDS, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
+import { inheritedBelow } from "@/lib/settingscope";
+import { INPUT_PLACEHOLDER as PLACEHOLDER, isUnattendedMode, recipeAsksInput, TOOL_KINDS, type RuleAction, type RuleScope, type ToolKind } from "@maalem/protocol";
 import FolderPicker from "./FolderPicker.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,19 @@ function addPath() {
 function picked(p: string) {
   picking.value = false;
   if (ws.value) store.addWorkspaceRepo(ws.value.id, { path: p });
+}
+
+/** `sessions.defaultMode` for this workspace: its own value, else what the application (or the default) gives. */
+const MODE_KEY = "sessions.defaultMode";
+const modeDef = computed(() => store.settingSchema.find((d) => d.key === MODE_KEY));
+const modeOptions = computed(() => (modeDef.value?.type === "enum" ? modeDef.value.options : []));
+const modeLabel = (value: string) => t(`settingDefs.sessions.defaultMode.options.${value}`);
+const ownMode = computed(() => (ws.value ? store.settingsWs[ws.value.id]?.[MODE_KEY] : undefined) as string | undefined);
+const inheritedMode = computed(() => (modeDef.value ? inheritedBelow(modeDef.value, "workspace", { application: store.settingsApp, user: store.settingsUser }) : undefined));
+const modeInForce = computed(() => ownMode.value ?? String(inheritedMode.value?.value ?? "default"));
+function setMode(value: string) {
+  if (!store.isAdmin || value === modeInForce.value) return;
+  store.setSetting("workspace", MODE_KEY, value);
 }
 
 const enabledKeys = computed(() => enabledPreviewKeys(store.setting<string>("preview.tabs"), allPreviewEntries.value.map((e) => e.key)));
@@ -116,6 +130,26 @@ function togglePreview(key: string) {
             + {{ r.name }}
           </button>
         </div>
+      </section>
+
+      <section v-if="modeDef" class="flex flex-col gap-2" :aria-label="t('workspaceView.sessionModeTitle')">
+        <h3 class="text-sm font-medium">{{ t("workspaceView.sessionModeTitle") }}</h3>
+        <p class="text-xs text-muted-foreground">{{ t("workspaceView.sessionModeHelp") }}</p>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span>{{ t("workspaceView.sessionModeLabel") }}</span>
+          <SelectMenu class="w-60 text-sm" :label="t('workspaceView.sessionModeLabel')" :model-value="modeInForce" :disabled="!store.isAdmin" :options="modeOptions.map((o) => ({ value: o.value, label: modeLabel(o.value), ...(isUnattendedMode(o.value) ? { hint: t('workspaceView.unattended') } : {}) }))" @update:model-value="setMode" />
+          <span v-if="ownMode !== undefined" class="text-xs text-muted-foreground">{{ t("workspaceView.sessionModeOwn") }}</span>
+          <span v-else-if="inheritedMode" class="text-xs text-muted-foreground">{{ t("workspaceView.sessionModeInherited", { origin: t(`settingsView.origin.${inheritedMode.from}`, { name: ws.name }) }) }}</span>
+          <button v-if="ownMode !== undefined && store.isAdmin && inheritedMode" type="button" class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" @click="store.setSetting('workspace', MODE_KEY, null)"><RotateCcw class="size-3" /> {{ t("workspaceView.sessionModeReset", { value: modeLabel(String(inheritedMode.value)) }) }}</button>
+        </div>
+        <p v-if="isUnattendedMode(modeInForce)" class="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300"><TriangleAlert class="mt-px size-3.5 shrink-0" />{{ t("workspaceView.unattendedWarning") }}</p>
+        <ul class="grid gap-0.5 text-xs text-muted-foreground">
+          <li v-for="o in modeOptions" :key="o.value" :class="o.value === modeInForce ? 'text-foreground' : ''">
+            <span class="font-medium">{{ modeLabel(o.value) }}</span><span v-if="isUnattendedMode(o.value)" class="ml-1 rounded bg-amber-500/15 px-1 text-[0.625rem] uppercase tracking-wide text-amber-300">{{ t("workspaceView.unattended") }}</span> · {{ t(`sessionOptions.mode.${o.value}`) }}
+          </li>
+        </ul>
+        <p v-if="!store.isAdmin" class="text-xs text-muted-foreground">{{ t("workspaceView.sessionModeAdminOnly") }}</p>
+        <button v-else type="button" class="self-start text-xs text-primary hover:underline" @click="store.showSettings('application')">{{ t("workspaceView.sessionModeAll") }}</button>
       </section>
 
       <section class="flex flex-col gap-2" :aria-label="t('workspaceView.previewTitle')">

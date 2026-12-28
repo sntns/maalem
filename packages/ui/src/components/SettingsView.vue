@@ -2,10 +2,11 @@
 import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
 import { RotateCcw, Search } from "@lucide/vue";
-import { settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
-import { computed, ref } from "vue";
+import { resolveSetting, settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Input } from "@/components/ui/input";
+import { editScopeFor, settingsElsewhere } from "@/lib/settingscope";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -13,6 +14,8 @@ import { useMaalem } from "@/stores/maalem";
 const store = useMaalem();
 const { t, te } = useI18n();
 const scope = ref<SettingScope>("user");
+/** Another page can open a given tab (`showSettings(scope)`). */
+watch(() => (store.view.kind === "settings" ? store.view.scope : undefined), (s) => s && (scope.value = s), { immediate: true });
 const query = ref("");
 
 const TABS: SettingScope[] = ["user", "workspace", "application"];
@@ -28,10 +31,29 @@ const categoryOf = (c: string) => (CATEGORY_SLUG[c] ? tr(`settingCategories.${CA
 const values = computed<SettingValues>(() => (scope.value === "user" ? store.settingsUser : scope.value === "application" ? store.settingsApp : (store.workspace ? store.settingsWs[store.workspace.id] : undefined) ?? {}));
 const canEdit = computed(() => (scope.value === "user" ? true : store.isAdmin) && (scope.value !== "workspace" || !!store.workspace));
 const defs = computed(() => store.settingSchema.filter((d) => d.scopes.includes(scope.value)));
-const shown = computed(() => {
+const matches = (d: SettingDef) => {
   const q = query.value.trim().toLowerCase();
-  return defs.value.filter((d) => !q || `${labelOf(d)} ${d.key} ${descriptionOf(d)} ${categoryOf(d.category)}`.toLowerCase().includes(q));
-});
+  return !q || `${labelOf(d)} ${d.key} ${descriptionOf(d)} ${categoryOf(d.category)}`.toLowerCase().includes(q);
+};
+const shown = computed(() => defs.value.filter(matches));
+/** Settings this tab cannot change: shown read-only, with their value in force and a way to the tab that can. */
+const elsewhere = computed(() => settingsElsewhere(store.settingSchema, scope.value).filter(matches));
+const layers = computed(() => ({ application: store.settingsApp, user: store.settingsUser, workspace: store.workspace ? store.settingsWs[store.workspace.id] : undefined }));
+const effective = (d: SettingDef) => resolveSetting(d, layers.value);
+function valueText(d: SettingDef, v: SettingValue): string {
+  if (d.type === "boolean") return v ? t("settingsView.yes") : t("settingsView.no");
+  if (d.type === "enum") {
+    const o = d.options.find((x) => x.value === v);
+    return o ? optionOf(d, o) : String(v);
+  }
+  return v === "" ? "—" : String(v);
+}
+const originText = (d: SettingDef) => {
+  const from = effective(d).from;
+  return t(`settingsView.origin.${from}`, { name: store.workspace?.name ?? "" });
+};
+const target = (d: SettingDef) => editScopeFor(d, scope.value, !!store.workspace);
+const canEditIn = (s: SettingScope) => s === "user" || store.isAdmin;
 const categories = computed(() => [...new Set(shown.value.map((d) => d.category))].map((c) => ({ name: c, items: shown.value.filter((d) => d.category === c) })));
 
 /** What this tab shows: its own value, else what the lower scopes give. */
@@ -73,7 +95,7 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
       <p v-if="scope === 'workspace' && !store.workspace" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.openWorkspace") }}</p>
       <p v-else-if="!canEdit" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.adminOnly") }}</p>
 
-      <p v-if="!shown.length" class="text-sm text-muted-foreground">{{ t(query ? "settingsView.noneMatch" : "settingsView.noneAtLevel") }}</p>
+      <p v-if="!shown.length && !(query && elsewhere.length)" class="text-sm text-muted-foreground">{{ t(query && !elsewhere.length ? "settingsView.noneMatch" : "settingsView.noneAtLevel") }}</p>
       <section v-for="c in categories" :key="c.name" class="flex flex-col">
         <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ categoryOf(c.name) }}</h3>
         <div v-for="d in c.items" :key="d.key" class="flex flex-col items-stretch gap-2 border-b py-3 last:border-0 md:flex-row md:items-start md:gap-4">
@@ -96,6 +118,23 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
             <SelectMenu v-else-if="d.type === 'enum'" class="w-full text-sm" :model-value="String(shownValue(d))" :disabled="!canEdit" :options="(d.options ?? []).map((o) => ({ value: o.value, label: optionOf(d, o) }))" @update:model-value="commit(d, $event)" />
             <Input v-else class="h-8 text-sm" :model-value="shownValue(d) as string" :maxlength="d.maxLength" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLInputElement).value)" />
           </div>
+        </div>
+      </section>
+
+      <section v-if="elsewhere.length" class="flex flex-col" :aria-label="t('settingsView.elsewhereTitle')">
+        <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ t("settingsView.elsewhereTitle") }}</h3>
+        <p class="text-xs text-muted-foreground">{{ t("settingsView.elsewhereHint") }}</p>
+        <div v-for="d in elsewhere" :key="d.key" class="flex flex-col items-stretch gap-1 border-b py-2.5 last:border-0 md:flex-row md:items-center md:gap-4">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-2">
+              <span class="text-sm font-medium">{{ labelOf(d) }}</span>
+              <span class="text-[0.6875rem] text-muted-foreground">{{ categoryOf(d.category) }}</span>
+            </div>
+            <p class="text-xs text-muted-foreground"><span class="text-foreground">{{ valueText(d, effective(d).value) }}</span> · {{ originText(d) }}</p>
+          </div>
+          <button type="button" class="shrink-0 self-start text-xs text-primary hover:underline md:self-center" @click="scope = target(d)">
+            {{ t(canEditIn(target(d)) ? "settingsView.changeIn" : "settingsView.seeIn", { tab: t(`settingsView.tabs.${target(d)}.label`) }) }}
+          </button>
         </div>
       </section>
   </PageShell>

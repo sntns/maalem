@@ -1,6 +1,10 @@
 /** French messages of the "transcript" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
 export const transcriptFr = {
   transcriptView: {
+    messageFrom: "Message de « {title} »",
+    messageTo: "Message à « {title} »",
+    messageHeld: "attend votre accord",
+    seeThread: "voir dans le fil",
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     older: {

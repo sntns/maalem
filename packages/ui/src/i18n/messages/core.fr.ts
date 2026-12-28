@@ -13,6 +13,7 @@ export const coreFr = {
     sessions: "Sessions",
     files: "Fichiers",
     tasks: "Tâches",
+    messages: "Messages",
     more: "Plus",
     help: "Premiers pas",
     claudeSessions: "Sessions d'agents",

@@ -2,6 +2,7 @@
 import { Check, ChevronRight, Copy, ExternalLink, PanelLeftClose, Plus, ShieldQuestion, Trash2, Undo2, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import AttentionList from "./AttentionList.vue";
+import MessagesPanel from "./MessagesPanel.vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
@@ -60,7 +61,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       <ShieldQuestion class="size-4" />
       {{ t("sessionSidebar.pendingApprovals", { count: store.pendingTotal }) }}
     </div>
-    <button v-if="store.pendingHandoffs.length" type="button" class="flex min-h-9 shrink-0 items-center gap-2 border-b bg-sky-500/10 px-4 py-2 text-left text-xs text-sky-300 hover:bg-sky-500/20" @click="store.openHandoff(store.pendingHandoffs[0]!)">
+    <button v-if="store.pendingHandoffs.length && activePanel !== 'messages'" type="button" class="flex min-h-9 shrink-0 items-center gap-2 border-b bg-sky-500/10 px-4 py-2 text-left text-xs text-sky-300 hover:bg-sky-500/20" @click="store.openHandoff(store.pendingHandoffs[0]!)">
       <ShieldQuestion class="size-4" />
       <span class="min-w-0 flex-1">{{ t("sessionSidebar.pendingHandoffs", { count: store.pendingHandoffs.length }) }}</span>
       <ChevronRight class="size-4" />
@@ -83,6 +84,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
       <SidebarRepos />
     </template>
     <SidebarRepos v-else-if="activePanel === 'explorer'" />
+
+    <!-- messages between sessions -->
+    <MessagesPanel v-else-if="activePanel === 'messages'" />
 
     <!-- tasks -->
     <section v-else-if="activePanel === 'tasks'" class="flex min-h-0 flex-1 flex-col">

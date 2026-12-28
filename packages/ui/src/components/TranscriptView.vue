@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { formatTag } from "@/i18n";
+import { openThread } from "@/lib/thread";
 import { useI18n } from "vue-i18n";
 import WorkingIndicator from "./WorkingIndicator.vue";
 import Loading from "./Loading.vue";
-import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, X } from "@lucide/vue";
+import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, MessageCircleMore, X } from "@lucide/vue";
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
 import PermissionCard from "./PermissionCard.vue";
@@ -211,7 +212,21 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />
         <template v-else>
-          <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
+          <!-- messages of other sessions: their text is in the thread, the transcript only says they came -->
+          <div v-if="b.item.kind === 'user' && b.item.peers" class="flex flex-col gap-1">
+            <p v-for="m in b.item.peers" :key="m.id" class="flex w-fit max-w-full items-center gap-1.5 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground">
+              <MessageCircleMore class="size-3.5 shrink-0" />
+              <span class="min-w-0 truncate">{{ t("transcriptView.messageFrom", { title: m.title }) }}</span> ·
+              <button type="button" class="shrink-0 text-sky-400 hover:underline" @click="openThread(m.id)">{{ t("transcriptView.seeThread") }}</button>
+            </p>
+          </div>
+          <p v-else-if="b.item.kind === 'message'" class="flex w-fit max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <MessageCircleMore class="size-3.5 shrink-0" />
+            <span class="min-w-0 truncate">{{ t("transcriptView.messageTo", { title: b.item.title }) }}</span>
+            <span v-if="b.item.held" class="shrink-0 text-amber-300">({{ t("transcriptView.messageHeld") }})</span> ·
+            <button type="button" class="shrink-0 text-sky-400 hover:underline" @click="openThread(b.item.id)">{{ t("transcriptView.seeThread") }}</button>
+          </p>
+          <div v-else-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
             <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
             <div class="rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
           </div>

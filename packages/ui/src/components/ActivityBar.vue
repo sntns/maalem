@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, MessagesSquare, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, MessageCircleMore, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
 import { refDebounced } from "@vueuse/core";
 import AccountMenu from "./AccountMenu.vue";
 import StateBadge from "./StateBadge.vue";
@@ -21,7 +21,7 @@ const store = useMaalem();
 const { t } = useI18n();
 // only a cut that lasts is worth an icon: not the first moment of a page, nor a quick reconnection
 const offline = refDebounced(computed(() => !store.connected), 1500);
-const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks, messages: MessagesSquare };
+const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks, messages: MessageCircleMore };
 const mod = modKey;
 
 const items = computed(() =>

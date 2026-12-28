@@ -20,10 +20,10 @@ async function bill(client: { notify: (m: never, p: never) => unknown }, session
   await (client as any).notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "usage_update", used: 100, size: 1000, cost: { amount: total, currency: "USD" } } });
   return { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
 }
-async function callTool(sessionId: string, args: Record<string, unknown>): Promise<string> {
+async function callTool(sessionId: string, args: Record<string, unknown>, name = "review_comment"): Promise<string> {
   const srv = mcp.get(sessionId);
   if (!srv) return "no mcp server";
-  const res = await fetch(srv.url, { method: "POST", headers: { "content-type": "application/json", ...Object.fromEntries(srv.headers.map((h) => [h.name, h.value])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name: "review_comment", arguments: args } }) });
+  const res = await fetch(srv.url, { method: "POST", headers: { "content-type": "application/json", ...Object.fromEntries(srv.headers.map((h) => [h.name, h.value])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }) });
   const j = (await res.json()) as { result?: { content: { text: string }[]; isError?: boolean } };
   return `${j.result?.isError ? "error" : "ok"}: ${j.result?.content[0]?.text ?? ""}`;
 }
@@ -58,6 +58,12 @@ const app = acp
       const bad = await callTool(params.sessionId, { path: "not/in/the/diff.ts", line: 1, line_text: "x", text: "should be refused" });
       await say(`reviewed: ${good} | ${bad}`);
       return { stopReason: "end_turn" as const };
+    }
+    // "message <session id> <text>": writes to another session through Maalem's send_message tool
+    const msg = /^message (\S+) (.+)$/s.exec(asked.trim());
+    if (msg) {
+      await say(`sent: ${await callTool(params.sessionId, { to: msg[1], text: msg[2] }, "send_message")}`);
+      return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
     }
     const probe = /^probe (write|read|sh) (.+)$/s.exec(asked.trim());
     if (probe) {

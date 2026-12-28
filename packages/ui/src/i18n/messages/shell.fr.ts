@@ -206,6 +206,7 @@ export const shellFr = {
     sessions: "Sessions",
     explorer: "Workspace",
     tasks: "Tâches",
+    messages: "Messages",
   },
   activityBar: {
     team: "Équipe",

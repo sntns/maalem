@@ -9,7 +9,7 @@ import { writePlace } from "@/lib/place";
 import { routeOfAddress, type Route } from "@/lib/route";
 import type { createRpc } from "@/lib/rpc";
 import { RtcSocket } from "@/lib/rtcsocket";
-import { adoptDaemonUi, PIN_CACHE, releasePin, type DaemonFile } from "@/lib/uiadopt";
+import { adoptDaemonUi, PIN_CACHE, pinDaemonUi, releasePin, type DaemonFile } from "@/lib/uiadopt";
 
 /**
  * The way to the daemon: signing in, the socket (or the WebRTC channel through the hosted service), which daemon is on screen,
@@ -197,7 +197,10 @@ export function createLink(d: {
     const url = new URL(location.href);
     if (workspace) url.searchParams.set("w", workspace);
     else url.searchParams.delete("w");
-    beforeLeaving(() => location.replace(url));
+    const go = () => beforeLeaving(() => location.replace(url));
+    // that daemon's interface, when it is kept here, is served by this load instead of a second one (no Cache Storage over plain HTTP)
+    if (typeof caches === "undefined") go();
+    else void pinDaemonUi({ caches }, id).catch(() => {}).then(go);
   }
   /** A workspace asked for on another daemon: kept while the page switches to it. */
   const PENDING_WORKSPACE = "maalem.newWorkspace";

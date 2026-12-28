@@ -1,44 +1,23 @@
 <script setup lang="ts">
-import { Check, ChevronRight, Copy, ExternalLink, PanelLeftClose, Plus, ShieldQuestion, Trash2, Undo2 } from "@lucide/vue";
+import { ChevronRight, Plus, ShieldQuestion } from "@lucide/vue";
 import { computed, ref } from "vue";
-import AttentionList from "./AttentionList.vue";
 import MessagesPanel from "./MessagesPanel.vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
+import TaskList from "./TaskList.vue";
 import WorkspaceSelect from "./WorkspaceSelect.vue";
-import { copyText, openMenu } from "@/lib/contextmenu";
 import { activePanel, CORE_ITEMS } from "@/lib/activity";
 import { activityItems } from "@/extensions/host";
-import { sidebarOpen } from "@/lib/layout";
-import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
+/** A phone's list pages (sessions, a session's files, tasks, messages, an extension's panel); a desktop has the left column and pages (`NavColumn.vue`). */
 const store = useMaalem();
 const { t } = useI18n();
-const newTask = ref("");
 const adding = ref(false);
 const extPanel = computed(() => activityItems.value.find((i) => i.key === activePanel.value && i.panel));
-// the explorer is the open session's files (the workspace's own folders are on the Workspace page)
-const title = computed(() => extPanel.value?.label ?? (activePanel.value === "explorer" ? (isMobile.value ? t("session.files") : t("sessionSidebar.sessionFiles")) : undefined) ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions"));
-function addTask() {
-  if (!newTask.value.trim()) return;
-  store.createTask(newTask.value.trim(), "", []);
-  newTask.value = "";
-  adding.value = false;
-}
-function taskMenu(e: MouseEvent, task: (typeof store.wsTasks)[number]) {
-  openMenu(e, [
-    { label: t("sessionSidebar.open"), icon: ExternalLink, action: () => store.showTask(task.id) },
-    task.status === "open" ? { label: t("sessionSidebar.markDone"), icon: Check, action: () => store.updateTask(task.id, { status: "done" }) } : { label: t("sessionSidebar.reopen"), icon: Undo2, action: () => store.updateTask(task.id, { status: "open" }) },
-    { label: t("sessionSidebar.copyTitle"), icon: Copy, action: () => copyText(task.title, t("sessionSidebar.titleCopied")) },
-    { separator: true },
-    { label: t("sessionSidebar.deleteTask"), icon: Trash2, danger: true, action: () => confirm(t("sessionSidebar.confirmDelete", { title: task.title })) && store.deleteTask(task.id) },
-  ]);
-}
-const sessionsOf = (id: string) => store.sessions.filter((s) => s.taskId === id).length;
-const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId === id && h.kind !== "message").length;
+const title = computed(() => extPanel.value?.label ?? (activePanel.value === "explorer" ? t("session.files") : CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions")));
 </script>
 
 <template>
@@ -46,12 +25,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
     <div class="window-bar flex h-10 shrink-0 items-center gap-2 border-b pl-3 pr-2">
       <span class="min-w-0 truncate text-sm font-semibold">{{ title }}</span>
       <button v-if="activePanel === 'tasks'" type="button" :class="cn('ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent', adding && 'bg-accent')" :title="t('sessionSidebar.newTask')" @click="adding = !adding"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
-      <button v-if="!isMobile" type="button" :class="cn('rounded p-1 text-muted-foreground hover:bg-accent', activePanel !== 'tasks' && 'ml-auto')" :title="t('sessionSidebar.hidePanel')" :aria-label="t('sessionSidebar.hidePanel')" @click="sidebarOpen = false">
-        <PanelLeftClose class="size-4" />
-      </button>
     </div>
 
-    <div v-if="isMobile" class="flex border-b px-3 py-1.5"><WorkspaceSelect /></div>
+    <div class="flex border-b px-3 py-1.5"><WorkspaceSelect /></div>
 
     <div v-if="store.pendingTotal" class="flex items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
       <ShieldQuestion class="size-4" />
@@ -75,29 +51,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
     <MessagesPanel v-else-if="activePanel === 'messages'" />
 
     <!-- tasks -->
-    <section v-else-if="activePanel === 'tasks'" class="flex min-h-0 flex-1 flex-col">
-      <form v-if="adding" class="px-3 py-1.5" @submit.prevent="addTask">
-        <input v-model="newTask" @vue:mounted="$event.el.focus()" :placeholder="t('sessionSidebar.taskTitlePlaceholder')" class="h-7 w-full rounded-md border bg-background px-2 text-xs" @keydown.esc="adding = false" />
-      </form>
-      <div class="min-h-0 flex-1 overflow-y-auto pb-1">
-        <p v-if="!store.wsTasks.length" class="px-3 py-2 text-xs text-muted-foreground">{{ t("sessionSidebar.noTask") }}</p>
-        <button
-          v-for="task in store.wsTasks"
-          :key="task.id"
-          type="button"
-          :class="cn('flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent/50', store.view.kind === 'task' && store.view.id === task.id && 'bg-accent hover:bg-accent')"
-          @click="store.showTask(task.id)"
-          @contextmenu="taskMenu($event, task)"
-        >
-          <span :class="cn('truncate', task.status === 'done' && 'text-muted-foreground line-through')">{{ task.title }}</span>
-          <span v-if="pendingOf(task.id)" class="ml-auto shrink-0 rounded bg-sky-500/20 px-1 text-sky-300">{{ pendingOf(task.id) }}</span>
-          <span :class="cn('shrink-0 text-muted-foreground', !pendingOf(task.id) && 'ml-auto')">{{ sessionsOf(task.id) }}</span>
-        </button>
-      </div>
-    </section>
+    <TaskList v-else-if="activePanel === 'tasks'" v-model:adding="adding" />
 
-    <!-- sessions (phone list page; on a desktop they live in the activity bar) -->
+    <!-- sessions -->
     <SessionPicker v-else class="min-h-0 flex-1" />
-    <AttentionList v-if="!isMobile && !extPanel" class="mt-auto max-h-[40%] shrink-0 border-t" @picked="store.openAttention" />
   </aside>
 </template>

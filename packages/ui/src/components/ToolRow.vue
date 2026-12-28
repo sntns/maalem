@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bot, ChevronRight, FileText, Globe, Loader2, Pencil, Search, Terminal, Wrench, X } from "@lucide/vue";
+import { Bot, ChevronRight, FileText, Globe, Pencil, Search, Terminal, Wrench, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ToolImages from "./ToolImages.vue";
@@ -29,7 +29,8 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
       <component :is="icon" class="size-3.5 shrink-0 text-muted-foreground" />
       <span v-if="label.verb" class="shrink-0 text-muted-foreground">{{ label.verb }}</span>
       <span class="min-w-0 flex-1 truncate font-mono text-xs" :title="label.target">{{ label.target }}</span>
-      <Loader2 v-if="running" class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+      <!-- still: the one thing that moves while the agent works is the line at the end of the transcript -->
+      <span v-if="running" class="shrink-0 text-xs text-muted-foreground">{{ t("toolRow.running") }}</span>
       <X v-else-if="tool.status === 'failed'" class="size-3.5 shrink-0 text-red-400" />
     </button>
     <div v-if="shown" class="ml-6 mt-1 mb-1.5 flex flex-col gap-2">

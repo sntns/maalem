@@ -97,6 +97,11 @@ export interface AgentProvider {
    * stop asking"). The daemon refuses such a choice to whoever may not use the mode; without this it cannot tell.
    */
   permissionOptionMode?(optionId: string): string | undefined;
+  /**
+   * The name and email of the person signed in to this agent on this machine, read locally, to suggest them to the first admin (who
+   * confirms). Nothing else of the account, never a token, and never logged. Undefined when nobody is signed in.
+   */
+  account?(): Promise<{ name?: string; email?: string } | undefined>;
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
   quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
 }
@@ -216,12 +221,13 @@ export interface UiApi {
   /** Add a tab to the Preview view. */
   previewTab(tab: { id: string; label: string; component: UiComponent; order?: number }): void;
   /**
-   * Add an icon to the activity bar (the narrow bar on the left). Clicking it shows `panel` in the side panel (a compact list) and/or
-   * `view` in the main area (the full page). With only a `view`, the side panel is left as it is.
+   * Add an entry (icon and label) to the left column's list. Clicking it shows `view` in the main area (the full page), or `panel` (a
+   * compact list) there when there is no `view`. On a phone it is in the "More" sheet, where `panel` comes first.
    * `icon` is a name from the host's set (kebab-case: "git-branch", "git-pull-request", "git-merge", "smartphone", "package", "puzzle"…);
-   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the icon, nothing hides it.
+   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the entry, nothing hides it. `when` is read
+   * reactively too: the entry is only there while it answers true (left out: always).
    */
-  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined }): void;
+  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined; when?: () => boolean }): void;
   /** Show the full `view` of one of this extension's activity items in the main area (default: its first one that has a view). */
   openView(itemId?: string): void;
   /** Send an `ext` message to this extension's daemon half. */

@@ -15,12 +15,10 @@ export function columnWidth(name: string, fallback: number) {
   watch(width, (v) => localStorage.setItem(key, String(v)));
   return width;
 }
-/** The side panel: docked, or hidden. */
-export const sidebarOpen = remembered("maalem.sidebar.open", true);
-/** The side panel (sessions and their files, tasks) goes with a session, here or outside, or a task: the other pages take the whole width. */
-export const panelFits = (view: string) => view === "session" || view === "task" || view === "external";
-/** Whether the side panel is on screen: docked, on a page it goes with, and not given way to a maximized pane (which only the session page has). Every reader asks this, never `sidebarOpen` alone. */
-export const panelShown = (o: { sidebarOpen: boolean; view: string; maximized: boolean }) => o.sidebarOpen && panelFits(o.view) && !(o.maximized && o.view === "session");
+/** The left column: shown, or hidden (its own key: a side panel hidden before the column must not hide the navigation). */
+export const navOpen = remembered("maalem.nav.open", true);
+/** Whether the left column is on screen: shown, and not given way to a maximized pane (which only the session page has). Every reader asks `navShown` (lib/activity.ts), never `navOpen` alone. */
+export const columnShown = (o: { open: boolean; view: string; maximized: boolean }) => o.open && !(o.maximized && o.view === "session");
 /**
  * Escape gives the Transcript back from a maximized pane, unless it is for something on top (a menu, a dialog, a picture shown
  * large) or for the field being typed in. Read in the capture phase, before those close themselves.

@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 import { describe, expect, it, test } from "vitest";
-import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionTone, stateTone } from "./attention";
+import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionTone, stateTone, workspaceCounts } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -78,7 +78,7 @@ describe("TONE_CLASS", () => {
 });
 
 describe("stateTone", () => {
-  test("the state alone gives the badge the colours of the rail", () => {
+  test("the state alone gives the badge the colours of the left column", () => {
     expect(stateTone("working")).toBe("working");
     expect(stateTone("starting")).toBe("working");
     expect(stateTone("waiting-approval")).toBe("waiting");
@@ -87,12 +87,20 @@ describe("stateTone", () => {
   });
 });
 
+describe("workspaceCounts", () => {
+  test("what waits on the person apart from the turns that merely ended, and the sessions one can see", () => {
+    const sessions = [sess({ id: "a" }), sess({ id: "b" }), sess({ id: "rev", reviewOf: "b" }), sess({ id: "gone", state: "closed" })];
+    expect(workspaceCounts(sessions, [{ kind: "approval" }, { kind: "handoff" }, { kind: "done" }])).toEqual({ waiting: 2, done: 1, sessions: 2 });
+    expect(workspaceCounts([], [])).toEqual({ waiting: 0, done: 0, sessions: 0 });
+  });
+});
+
 describe("railSessions", () => {
-  test("one pastille per open session, reviewers left out, in the list's order", () => {
+  test("one line per open session, reviewers left out, in the list's order", () => {
     const sessions = [sess({ id: "b" }), sess({ id: "rev", reviewOf: "b" }), sess({ id: "gone", state: "closed" }), sess({ id: "a", state: "working" })];
     expect(railSessions(sessions).map((s) => s.id)).toEqual(["b", "a"]);
   });
-  test("the open session is kept even when it is closed, so the rail always shows where one is", () => {
+  test("the open session is kept even when it is closed, so the column always shows where one is", () => {
     const sessions = [sess({ id: "b" }), sess({ id: "gone", state: "closed" })];
     expect(railSessions(sessions, "gone").map((s) => s.id)).toEqual(["b", "gone"]);
   });

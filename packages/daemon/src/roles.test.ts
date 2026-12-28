@@ -122,8 +122,52 @@ describe("a member", () => {
     expect(app.sessions.size).toBe(1);
   });
 
+  test("changes her own name and email, never her role, nor anything of someone else's", async () => {
+    await member.ask({ t: "user_update", id: "ana", name: "Ana D", email: "ana@example.test" });
+    expect(app.store.users.getUser("ana")).toMatchObject({ name: "Ana D", email: "ana@example.test", role: "member" });
+    expect(member.got.findLast((m) => m.t === "me")).toMatchObject({ user: { name: "Ana D" } });
+    await expect(member.ask({ t: "user_update", id: "ana", role: "admin" })).rejects.toThrow("only an admin");
+    await expect(member.ask({ t: "user_update", id: "ana", name: "Boss", role: "admin" })).rejects.toThrow("only an admin");
+    await expect(member.ask({ t: "user_update", id: "ana", name: admin.user.name })).rejects.toThrow("already taken");
+    await expect(member.ask({ t: "user_update", id: admin.user.id, name: "x" })).rejects.toThrow("only an admin");
+    expect(app.store.users.getUser("ana")).toMatchObject({ name: "Ana D", role: "member" });
+    await member.ask({ t: "user_update", id: "ana", name: "Ana", email: null });
+  });
+
+  test("cannot read the account the machine's agents are signed in with", async () => {
+    await expect(member.ask({ t: "account_hint", id: "h1" })).rejects.toThrow("only an admin");
+    expect(member.got.some((m) => m.t === "account_hint")).toBe(false);
+  });
+
   test("cannot reach the machine's Android devices", async () => {
     await expect(member.ask({ t: "ext", ext: "android", type: "scan" })).rejects.toThrow("only an admin");
+  });
+});
+
+describe("an admin", () => {
+  test("cannot change their own role, only their name and email", async () => {
+    const { id, name } = admin.user;
+    await admin.ask({ t: "user_update", id: "ana", role: "admin" }); // another admin is there: it is not about the last one
+    await expect(admin.ask({ t: "user_update", id, role: "member" })).rejects.toThrow("your own role");
+    await admin.ask({ t: "user_update", id: "ana", role: "member" });
+    await admin.ask({ t: "user_update", id, name: "Owner", email: "owner@example.test" });
+    expect(app.store.users.getUser(id)).toMatchObject({ name: "Owner", email: "owner@example.test", role: "admin" });
+    await admin.ask({ t: "user_update", id, name, email: null });
+  });
+
+  test("is told the name and email of the agent's account, or nothing", async () => {
+    const provider = app.extHost.provider("claude-code")!;
+    const own = provider.account;
+    try {
+      provider.account = async () => ({ name: "Zoe", email: "zoe@example.test" });
+      await admin.ask({ t: "account_hint", id: "h1" });
+      expect(admin.got.at(-1)).toEqual({ t: "account_hint", id: "h1", name: "Zoe", email: "zoe@example.test" });
+      provider.account = async () => { throw new Error("unreadable"); };
+      await admin.ask({ t: "account_hint", id: "h2" });
+      expect(admin.got.at(-1)).toEqual({ t: "account_hint", id: "h2" });
+    } finally {
+      provider.account = own!;
+    }
   });
 });
 

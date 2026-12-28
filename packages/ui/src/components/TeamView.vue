@@ -88,7 +88,7 @@ function open(sessionId: string) {
         <span class="text-xs text-muted-foreground">{{ t("team.seen", { email: u.email ?? t("team.noEmail"), when: at(u.lastSeen) }) }}</span>
         <span class="ml-auto flex flex-wrap justify-end gap-1">
           <Button v-if="store.isAdmin || u.id === store.me?.id" size="sm" variant="ghost" :title="t('team.newTokenTitle')" @click="store.teamAction({ t: 'user_rotate', id: u.id })"><KeyRound class="size-3.5" /> {{ t("team.newToken") }}</Button>
-          <Button v-if="store.isAdmin" size="sm" variant="ghost" @click="store.teamAction({ t: 'user_update', id: u.id, role: u.role === 'admin' ? 'member' : 'admin' })">{{ u.role === "admin" ? t("team.makeMember") : t("team.makeAdmin") }}</Button>
+          <Button v-if="store.isAdmin && u.id !== store.me?.id" size="sm" variant="ghost" @click="store.teamAction({ t: 'user_update', id: u.id, role: u.role === 'admin' ? 'member' : 'admin' })">{{ u.role === "admin" ? t("team.makeMember") : t("team.makeAdmin") }}</Button>
           <Button v-if="store.isAdmin" size="sm" variant="ghost" class="text-red-400" @click="revoke(u.id, u.name)"><UserMinus class="size-3.5" /> {{ t("team.revoke") }}</Button>
         </span>
       </li>

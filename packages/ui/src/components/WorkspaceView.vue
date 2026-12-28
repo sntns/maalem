@@ -18,7 +18,7 @@ import FolderPicker from "./FolderPicker.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { askNewSession } from "@/lib/newsession";
-import { activate } from "@/lib/activity";
+import { openThread } from "@/lib/thread";
 import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_SECTIONS, sectionOf, settingsOfSection, type WorkspaceSection } from "@/lib/workspacepage";
@@ -136,7 +136,9 @@ function togglePreview(key: string) {
   <div v-if="ws" class="flex h-full min-h-0">
     <!-- the sections, VS Code settings-like; a phone shows them as a list first -->
     <nav v-if="showList" :class="cn('flex shrink-0 flex-col gap-px overflow-y-auto border-r bg-card/40 p-2', isMobile ? 'w-full border-r-0' : 'w-56')" :aria-label="t('workspacePage.sectionsLabel')">
-      <div class="window-bar flex min-h-10 items-center px-1"><WorkspaceSelect /></div>
+      <div v-if="isMobile" class="flex min-h-10 items-center px-1"><WorkspaceSelect /></div>
+      <!-- the column beside names the workspace; this bar keeps the window's buttons off the sections when there is no column -->
+      <div v-else class="window-bar -mx-2 -mt-2 mb-2 flex min-h-12 shrink-0 items-center border-b px-4 text-sm font-semibold">{{ t("workspaceSelect.label") }}</div>
       <p class="px-2 pb-2 text-xs text-muted-foreground">{{ t("workspacePage.subtitle", { repos: store.wsRepos.length, sessions: store.wsSessions.length }) }}</p>
       <button
         v-for="s in WORKSPACE_SECTIONS"
@@ -345,7 +347,7 @@ function togglePreview(key: string) {
         <SettingRow v-for="d in sectionSettings" :key="d.key" :def="d" scope="workspace" />
         <p v-if="!store.isAdmin" class="pt-2 text-xs text-muted-foreground">{{ t("settingsView.adminOnly") }}</p>
       </section>
-      <button v-if="section === 'messages'" type="button" class="self-start text-sm text-primary hover:underline" @click="(store.view = { kind: 'session' }), activate('messages')">{{ t("workspacePage.seeThread") }}</button>
+      <button v-if="section === 'messages'" type="button" class="self-start text-sm text-primary hover:underline" @click="openThread()">{{ t("workspacePage.seeThread") }}</button>
 
       <section v-if="section === 'overview' && store.isAdmin" class="flex items-center gap-2 border-t pt-4">
         <template v-if="!confirmDelete">

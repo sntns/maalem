@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CheckResult } from "@maalem/protocol";
-import { CircleCheck, CircleX, Loader2, Play, Send, TimerOff, TriangleAlert } from "@lucide/vue";
+import { CircleCheck, CircleX, CircleDashed, Play, Send, TimerOff, TriangleAlert } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ const seconds = (r: CheckResult) => (r.durationMs === undefined ? "" : r.duratio
         </div>
         <details v-for="r in row.results" :key="r.runId" class="mt-0.5">
           <summary class="flex cursor-pointer items-center gap-1.5 text-xs">
-            <Loader2 v-if="r.status === 'running'" class="size-3.5 animate-spin text-sky-400" />
+            <CircleDashed v-if="r.status === 'running'" class="size-3.5 text-sky-400" />
             <CircleCheck v-else-if="r.status === 'passed'" class="size-3.5 text-emerald-400" />
             <TimerOff v-else-if="r.status === 'timeout'" class="size-3.5 text-red-400" />
             <CircleX v-else class="size-3.5 text-red-400" />

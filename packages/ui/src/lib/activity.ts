@@ -1,18 +1,15 @@
 import { computed, ref, watch } from "vue";
 import { activityItems } from "@/extensions/host";
 import { t } from "@/i18n";
-import { panelFits, panelShown, sidebarOpen } from "@/lib/layout";
-import { isMobile } from "@/lib/mobile";
+import { columnShown, navOpen } from "@/lib/layout";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
-/** What the side panel shows. The core ones are fixed; an extension's is `ext:<extension>:<id>`. */
+/** The list page of a phone. The core ones are fixed; an extension's is `ext:<extension>:<id>`. A desktop has the left column and pages instead. */
 export type CorePanel = "sessions" | "explorer" | "tasks" | "messages";
-// "explorer" is the open session's files, opened from the session's header (a phone: its Files chip); "sessions" is the page of a phone.
-// The bar itself only goes places: the Workspace page, tasks, messages, extensions' panels.
-const storedPanel = localStorage.getItem("maalem.activity.panel") || "explorer";
-// a phone lands on its list of sessions (its Files are a chip of the session), a desktop never on that phone page
-export const activePanel = ref<string>(isMobile.value ? (storedPanel === "explorer" ? "sessions" : storedPanel) : storedPanel === "sessions" ? "explorer" : storedPanel);
+// a phone lands on its list of sessions: "explorer" is the open session's files, reached from its chips
+const storedPanel = localStorage.getItem("maalem.activity.panel") || "sessions";
+export const activePanel = ref<string>(storedPanel === "explorer" ? "sessions" : storedPanel);
 watch(activePanel, (v) => localStorage.setItem("maalem.activity.panel", v));
 
 const read = <T>(key: string, fallback: T): T => {
@@ -22,23 +19,21 @@ const read = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
-/** The reader's own order and hidden icons, remembered. Ids not listed keep their natural place after the listed ones. */
+/** The reader's own order and hidden entries of the column's list, remembered. Ids not listed keep their natural place after the listed ones. */
 export const activityOrder = ref<string[]>(read("maalem.activity.order", []));
 export const activityHidden = ref<string[]>(read("maalem.activity.hidden", []));
 watch(activityOrder, (v) => localStorage.setItem("maalem.activity.order", JSON.stringify(v)), { deep: true });
 watch(activityHidden, (v) => localStorage.setItem("maalem.activity.hidden", JSON.stringify(v)), { deep: true });
 
-/** `label` is read when needed so that it follows the language. */
-export const CORE_ITEMS: { key: CorePanel; readonly label: string }[] = [
-  { key: "sessions", get label() { return t("activity.sessions"); } },
-  { key: "explorer", get label() { return t("activity.explorer"); } },
-  { key: "tasks", get label() { return t("activity.tasks"); } },
+/** The lists of the workspace that are a page on a desktop. `label` is read when needed so that it follows the language. */
+export const CORE_ITEMS: { key: "messages" | "tasks"; readonly label: string }[] = [
   { key: "messages", get label() { return t("activity.messages"); } },
+  { key: "tasks", get label() { return t("activity.tasks"); } },
 ];
 
-/** Every icon of the top group, in the order the reader chose (core ones first by default, then the extensions'). */
+/** Every page of the column's list one can move or hide, in the order the reader chose (core ones first by default, then the extensions'). */
 export const allItems = computed(() => {
-  const natural = [...CORE_ITEMS.filter((c) => c.key !== "sessions" && c.key !== "explorer").map((c) => ({ key: c.key as string, label: c.label, ext: false })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label, ext: true }))];
+  const natural = [...CORE_ITEMS.map((c) => ({ key: c.key as string, label: c.label })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label }))];
   const rank = (k: string) => {
     const at = activityOrder.value.indexOf(k);
     return at === -1 ? 1000 + natural.findIndex((n) => n.key === k) : at;
@@ -61,40 +56,23 @@ export function moveItem(key: string, before?: string) {
   activityOrder.value = keys;
 }
 
-/** Whether the side panel is on screen; every reader asks this rather than `sidebarOpen`, which a maximized pane leaves as it was. */
-// the session's files with no session open would be an empty column
-export const sidePanelShown = () => {
-  const store = useMaalem();
-  return panelShown({ sidebarOpen: sidebarOpen.value, view: store.view.kind, maximized: useEditor().view.maximized }) && !(activePanel.value === "explorer" && !store.selected && !isMobile.value);
-};
+/** Whether the left column is on screen; every reader asks this rather than `navOpen`, which a maximized pane leaves as it was. */
+export const navShown = () => columnShown({ open: navOpen.value, view: useMaalem().view.kind, maximized: useEditor().view.maximized });
 
-/** Show the side panel, taking it back from a maximized pane. */
-export function showSidePanel() {
-  sidebarOpen.value = true;
-  useEditor().setMaximized(false);
+/** Show or hide the left column; one that only gave way to a maximized pane is taken back from it. */
+export function toggleNav() {
+  const shown = navShown();
+  if (!shown) useEditor().setMaximized(false);
+  navOpen.value = !shown;
 }
 
-/** Click (or shortcut) on an icon of the top group. Showing the same panel again folds the side panel, as in VS Code. */
+/** Click (or shortcut) on an entry of the column's list: its page, in the main area. */
 export function activate(key: string) {
   const store = useMaalem();
-  const item = activityItems.value.find((i) => i.key === key);
-  if (item && !item.panel) {
-    if (item.view) store.view = { kind: "ext", key };
-    return;
-  }
-  const away = !panelFits(store.view.kind);
-  if (away) store.view = { kind: "session" };
-  if (activePanel.value === key && sidePanelShown() && !away) {
-    sidebarOpen.value = false;
-    return;
-  }
-  activePanel.value = key;
-  showSidePanel();
-  if (item?.view && !item.panel) store.view = { kind: "ext", key };
+  store.view = key === "messages" || key === "tasks" ? { kind: key } : { kind: "ext", key };
 }
 export const isActive = (key: string) => {
-  const store = useMaalem();
-  const item = activityItems.value.find((i) => i.key === key);
-  if (item && !item.panel) return store.view.kind === "ext" && store.view.key === key;
-  return activePanel.value === key && sidePanelShown();
+  const view = useMaalem().view;
+  if (view.kind === "ext") return view.key === key;
+  return view.kind === key || (key === "tasks" && view.kind === "task");
 };

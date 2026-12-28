@@ -8,21 +8,37 @@ import { useMaalem } from "@/stores/maalem";
 
 /**
  * What waits on the person: the sessions of this workspace, then those of the other workspaces and machines, with what happened
- * since they left and the approvals answerable in place. On a desktop it stays at the foot of the side panel.
+ * since they left and the approvals answerable in place. On a desktop it stays at
+ * the foot of the left column (`column`), where the dots of the sessions already tell the turns that ended here.
  */
+const props = defineProps<{ column?: boolean }>();
 const store = useMaalem();
 const { t } = useI18n();
 const emit = defineEmits<{ picked: [id: string] }>();
 
 type Row = AttentionItem & Partial<Pick<ElsewhereItem, "daemon" | "place" | "workspaceId">>;
-const rows = computed<Row[]>(() => [...store.attention, ...store.elsewhere]);
+const rows = computed<Row[]>(() => [...(props.column ? store.attention.filter((i) => i.kind !== "done") : store.attention), ...store.elsewhere]);
 const summary = computed(() => attentionCounts(rows.value).map(([kind, n]) => `${n} ${ATTENTION_LABEL[kind]}`).join(" · "));
 const open = (i: Row) => (i.daemon === undefined ? emit("picked", i.sessionId) : store.openElsewhere(i as ElsewhereItem));
 const answers = (i: Row) => (i.kind === "approval" ? quickAnswers(i.ask) : {});
 </script>
 
 <template>
-  <section v-if="rows.length" class="overflow-y-auto bg-amber-500/5" :aria-label="t('sessionPicker.attention')">
+  <section v-if="column && rows.length" class="overflow-y-auto" :aria-label="t('sessionPicker.attention')">
+    <h2 class="px-2.5 pb-1 pt-3 text-[0.72rem] font-medium text-amber-300">{{ t("sessionPicker.attention") }} · {{ rows.length }}</h2>
+    <div v-for="i in rows" :key="`${i.daemon ?? ''}/${i.sessionId}`" class="rounded-[7px] hover:bg-sidebar-accent/60">
+      <button type="button" class="block w-full px-2.5 py-1.5 text-left text-[0.8125rem]" @click="open(i)">
+        <span class="block truncate">{{ i.title }}</span>
+        <span class="block truncate text-xs text-muted-foreground">{{ i.count > 1 ? `${i.count} · ` : "" }}{{ ATTENTION_LABEL[i.kind] }}<template v-if="i.place"> · {{ i.place }}</template></span>
+        <span v-if="i.ask?.title" class="block truncate font-mono text-[0.6875rem] text-muted-foreground" :title="i.ask.title">{{ i.ask.title }}</span>
+      </button>
+      <div v-if="answers(i).allow || answers(i).reject" class="flex gap-1.5 px-2.5 pb-2">
+        <button v-if="answers(i).allow" type="button" class="h-6 rounded-md bg-foreground px-2 text-xs text-background hover:opacity-90" @click="store.answer(i, answers(i).allow!)">{{ t("attention.allow") }}</button>
+        <button v-if="answers(i).reject" type="button" class="h-6 rounded-md border bg-background px-2 text-xs hover:bg-accent" @click="store.answer(i, answers(i).reject!)">{{ t("attention.reject") }}</button>
+      </div>
+    </div>
+  </section>
+  <section v-else-if="rows.length" class="overflow-y-auto bg-amber-500/5" :aria-label="t('sessionPicker.attention')">
     <div class="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-amber-300">
       <BellRing class="size-3.5" /> {{ t("sessionPicker.attention") }} <span class="tabular-nums">{{ rows.length }}</span>
     </div>

@@ -47,7 +47,7 @@ export const previewEntries = computed(() => {
   const open = onScreen() ? previewSub.value : undefined;
   return allowedEntries.value.filter((e) => e.key === open || usefulKeys.value.includes(e.key));
 });
-/** The others: a menu of the activity bar, or the "show all" button of a phone. */
+/** The others: "Others" on the Preview's line, or the "show all" button of a phone. */
 export const hiddenPreviewEntries = computed(() => allowedEntries.value.filter((e) => !previewEntries.value.includes(e)));
 /** How many the "show all" button would add. */
 export const hiddenPreviewCount = computed(() => allowedEntries.value.filter((e) => !usefulKeys.value.includes(e.key)).length);

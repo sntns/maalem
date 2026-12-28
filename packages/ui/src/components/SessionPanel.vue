@@ -4,6 +4,7 @@ import { onActivated, onDeactivated, ref, watch } from "vue";
 import DiffView from "./DiffView.vue";
 import NewSessionView from "./NewSessionView.vue";
 import PreviewView from "./PreviewView.vue";
+import SidebarRepos from "./SidebarRepos.vue";
 import TranscriptPanel from "./TranscriptPanel.vue";
 import { Button } from "@/components/ui/button";
 import type { Panel } from "@/lib/editorlayout";
@@ -11,7 +12,7 @@ import { askNewSession } from "@/lib/newsession";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
-/** One of the three views of the selected session. Kept alive by its group, hence the activation hooks. */
+/** One of the views of the selected session. Kept alive by its group, hence the activation hooks. */
 const props = defineProps<{ panel: Panel }>();
 const store = useMaalem();
 const { t } = useI18n();
@@ -41,5 +42,7 @@ watch(
   </div>
   <TranscriptPanel v-else-if="panel === 'transcript'" />
   <DiffView v-else-if="panel === 'review'" />
+  <!-- the session's files: a tab of the pane on a desktop (a phone has its own list page) -->
+  <div v-else-if="panel === 'files'" class="flex h-full min-h-0 flex-col pt-3"><SidebarRepos only="session" /></div>
   <PreviewView v-else :key="store.selectedId ?? undefined" />
 </template>

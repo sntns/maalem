@@ -81,7 +81,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   documents (old side, new side) so multi-line constructs inside a hunk colour correctly; results are cached by a content hash.
 - **Agent messages**: Markdown via `marked` (GFM) then **DOMPurify** (agent output is untrusted; links forced to `_blank` + `noopener`).
   Fenced code blocks are highlighted with Shiki, the rest is plain until the language chunk has loaded.
-- **File explorer**: the side panel's tree of the session's worktree or of the repositories (`SidebarRepos.vue`), files opening read-only in tabs.
+- **File explorer**: the tree of the session's worktree (the Files tab of the pane) or of the repositories (the workspace's page) (`SidebarRepos.vue`), files opening read-only in tabs.
   The daemon refuses any path that resolves outside the worktree (lexical `..`, absolute paths, symlinks): checked by hand against
   `../../../../etc/hosts`, `/etc/hosts` and a symlink to `/etc/hosts`.
 - Fonts are self-hosted (`@fontsource-variable/geist*`). The shadcn init had added a Google Fonts `@import`, removed so the page makes

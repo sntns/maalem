@@ -1,4 +1,4 @@
-import type { TurnFile, TurnPart } from "@maalem/protocol";
+import { foldTurnsSeen, type SessionEvent, type TurnFile, type TurnPart } from "@maalem/protocol";
 import type { TranscriptItem } from "./transcript";
 
 /*
@@ -103,6 +103,21 @@ export function turnFiles(parts: TurnPart[], multiMount: boolean) {
 /** The turns to review that are not seen yet; turns before `from` (a time) count as seen. */
 export function unseenTurns(turns: Turn[], seen: ReadonlySet<number>, from = 0): Turn[] {
   return turns.filter((t) => t.reviewable && !seen.has(t.seq) && t.ts >= from);
+}
+
+/**
+ * How many turns of a session `user` has left to read, straight from its log: the count of `unseenTurns` without building the
+ * session's transcript, for the sessions that are only listed.
+ */
+export function unreadTurns(events: readonly SessionEvent[], user: string, from = 0): number {
+  const written = events.filter((e) => {
+    if (e.kind !== "turn_changes" || e.ts < from) return false;
+    const d = (e.data ?? {}) as { parts?: TurnPart[]; outside?: boolean };
+    return !d.outside && turnFiles(d.parts ?? [], false).own.length > 0;
+  });
+  if (!written.length) return 0;
+  const seen = foldTurnsSeen(events as SessionEvent[], user);
+  return written.filter((e) => !seen.has(e.seq)).length;
 }
 
 /** Where the review opens: the first turn not seen yet, else the last turn, else what the default branch lacks. */

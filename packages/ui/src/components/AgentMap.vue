@@ -26,7 +26,7 @@ const model = computed(() => {
   return o ? choiceName(o) : undefined;
 });
 const mainInfo = computed(() => [model.value, store.meta.contextUsed ? t("agentMap.contextTokens", { tokens: fmtTokens(store.meta.contextUsed) }) : ""].filter(Boolean).join(" · "));
-const dot = { running: "bg-amber-400 animate-pulse", done: "bg-emerald-500", failed: "bg-red-500" } as const;
+const dot = { running: "bg-amber-400", done: "bg-emerald-500", failed: "bg-red-500" } as const;
 
 const away = (e: MouseEvent) => {
   if (root.value && !root.value.contains(e.target as Node)) open.value = false;
@@ -50,9 +50,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative" @keydown.esc="open = false">
+  <div ref="root" class="relative shrink-0" @keydown.esc="open = false">
     <button type="button" :class="cn('inline-flex h-6 items-center gap-1.5 rounded px-1.5 text-[0.6875rem] text-muted-foreground hover:bg-accent', open && 'bg-accent')" :title="t('agentMap.title')" :aria-expanded="open" @click="open = !open">
-      <span :class="cn('size-1.5 rounded-full', active ? 'animate-pulse bg-amber-400' : runs.length ? 'bg-emerald-500' : 'bg-muted-foreground/50')" />
+      <span :class="cn('size-1.5 rounded-full', active ? 'bg-amber-400' : runs.length ? 'bg-emerald-500' : 'bg-muted-foreground/50')" />
       {{ t("agentMap.agents") }}<span v-if="runs.length" class="tabular-nums">{{ runs.length }}</span>
     </button>
 
@@ -64,7 +64,7 @@ onBeforeUnmount(() => {
       <p class="mb-2 mt-0.5 text-xs text-muted-foreground">{{ t("agentMap.count", { count: runs.length + 1 }) }}<template v-if="active"> · {{ t("agentMap.running", { count: active }) }}</template></p>
 
       <div class="rounded-lg border px-3 py-2">
-        <div class="flex items-center gap-2 text-[0.8125rem]"><span :class="cn('size-1.5 rounded-full', TONE_CLASS[stateTone(store.selected?.state ?? 'idle')].dot, store.selected?.state === 'working' && 'animate-pulse')" /><span class="min-w-0 flex-1 truncate font-medium">{{ store.selected?.title ?? t("agentMap.session") }}</span></div>
+        <div class="flex items-center gap-2 text-[0.8125rem]"><span :class="cn('size-1.5 rounded-full', TONE_CLASS[stateTone(store.selected?.state ?? 'idle')].dot)" /><span class="min-w-0 flex-1 truncate font-medium">{{ store.selected?.title ?? t("agentMap.session") }}</span></div>
         <p class="mt-0.5 pl-3.5 text-[0.6875rem] text-muted-foreground">{{ t("agentMap.main") }}<template v-if="mainInfo"> · {{ mainInfo }}</template></p>
       </div>
 

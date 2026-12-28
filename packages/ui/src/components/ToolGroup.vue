@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Loader2, X } from "@lucide/vue";
+import { ChevronRight, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import ToolRow from "./ToolRow.vue";
 import { cn } from "@/lib/utils";
@@ -19,8 +19,7 @@ const open = computed(() => choice.value ?? (props.live && running.value || fail
     <button type="button" class="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-[0.8125rem] text-muted-foreground hover:bg-accent/50" :aria-expanded="open" @click="choice = !open">
       <ChevronRight :class="cn('size-3 shrink-0 transition-transform', open && 'rotate-90')" />
       <span class="min-w-0 flex-1 truncate">{{ groupSummary(tools) }}</span>
-      <Loader2 v-if="running && live" class="size-3.5 shrink-0 animate-spin" />
-      <span v-else-if="failed" class="flex shrink-0 items-center gap-1 text-red-400"><X class="size-3.5" />{{ failed }}</span>
+      <span v-if="failed && !(running && live)" class="flex shrink-0 items-center gap-1 text-red-400"><X class="size-3.5" />{{ failed }}</span>
     </button>
     <div v-if="open" class="ml-2.5 border-l pl-2">
       <ToolRow v-for="t in tools" :key="t.key" :tool="t" :roots="roots" />

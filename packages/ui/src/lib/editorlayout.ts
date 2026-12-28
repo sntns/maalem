@@ -1,9 +1,9 @@
 /**
- * The session pane: the Transcript is the centre of the session page, and everything else (Review, the Aperçu,
- * files) opens as tabs of one pane at its right. Pure functions so they can be tested without Vue.
+ * The session pane: the Transcript is the centre of the session page, and everything else (Review, Files, the
+ * Aperçu, open files) opens as tabs of one pane at its right. Pure functions so they can be tested without Vue.
  */
 
-export type Panel = "transcript" | "review" | "preview";
+export type Panel = "transcript" | "review" | "files" | "preview";
 export type Tab =
   | { id: string; kind: "panel"; panel: Panel }
   /** a file of a repository's checkout (scope "repo") or of a session's worktree (scope "session") */
@@ -32,7 +32,7 @@ export type PaneState = {
   active: string | null;
   /** The pane is on screen. Closing it keeps its tabs, so it opens again as it was. */
   open: boolean;
-  /** The pane takes the whole width (the Transcript and the side panel give way). Only while open. */
+  /** The pane takes the whole width (the Transcript and the left column give way). Only while open. */
   maximized: boolean;
 };
 
@@ -99,12 +99,13 @@ export function paneView(p: PaneState, sessionId: string | null): PaneState {
   return { tabs, active, open, maximized: open && p.maximized };
 }
 
-const PANE_PANELS: readonly string[] = ["review", "preview"] satisfies PanePanel[];
+/** The views the pane always offers, in the order of its strip; files come after them. */
+export const PANE_PANELS = ["review", "files", "preview"] as const satisfies PanePanel[];
 /** A stored tab rebuilt from its parts (its id included), or null when it no longer means anything. */
 function paneTab(raw: unknown): Tab | null {
   const t = raw as Record<string, unknown> | null;
   if (!t || typeof t !== "object") return null;
-  if (t.kind === "panel" && typeof t.panel === "string" && PANE_PANELS.includes(t.panel)) return toTab({ kind: "panel", panel: t.panel as PanePanel });
+  if (t.kind === "panel" && typeof t.panel === "string" && (PANE_PANELS as readonly string[]).includes(t.panel)) return toTab({ kind: "panel", panel: t.panel as PanePanel });
   if (t.kind === "file" && (t.scope === "repo" || t.scope === "session") && typeof t.owner === "string" && typeof t.path === "string") return toTab({ kind: "file", scope: t.scope, owner: t.owner, path: t.path });
   return null;
 }

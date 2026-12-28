@@ -80,6 +80,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("workspace_remove_repo"), id: z.string(), repoId: z.string() }),
   /** Try an agent on this machine (admin): is it installed, does it start, does it open a session, and (`withReply`) does it answer a short message. */
   z.object({ t: z.literal("agent_check"), id: z.string().min(1).max(100), agent: z.string().min(1).max(100), withReply: z.boolean().default(false) }),
+  /** The name and email of the account an agent is signed in with on this machine, to prefill a person's own on first launch (admin). */
+  z.object({ t: z.literal("account_hint"), id: z.string().min(1).max(100) }),
   /** Clone a remote repository into the daemon's data folder and register it; with `workspaceId`, add it to that workspace (admin). */
   z.object({ t: z.literal("repo_clone"), url: z.string().trim().min(1).max(500), workspaceId: z.string().optional() }),
   /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */

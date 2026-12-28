@@ -9,7 +9,7 @@ import { threadPeople, threadView, type ThreadEntry } from "@/lib/threadview";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The shared thread of messages between sessions (side panel "Messages"): who wrote to whom, and what waits for the person. */
+/** The shared thread of messages between sessions (the Messages page; a list page on a phone): who wrote to whom, and what waits for the person. */
 const { t } = useI18n();
 const store = useMaalem();
 const filter = ref("");

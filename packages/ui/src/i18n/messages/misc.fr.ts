@@ -8,6 +8,7 @@ export const miscFr = {
     open: "Ouvrir",
     noteShown: "L'agent a ouvert l'aperçu {panel} {url}",
     noteHidden: "L'agent a masqué l'aperçu {panel}",
+    others: "Autres",
   },
   services: {
     sessionServers: "Serveurs lancés par cette session",

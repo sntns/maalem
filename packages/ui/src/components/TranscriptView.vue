@@ -242,7 +242,6 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           <div v-else-if="b.item.kind === 'thought'" class="text-sm">
             <button type="button" class="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" @click="openThoughts[b.item.key] = !openThoughts[b.item.key]">
               <Brain class="size-3.5" /> {{ t("transcriptView.thought") }}
-              <Loader2 v-if="working && b.item.key === lastKey" class="size-3 animate-spin" />
             </button>
             <div v-if="openThoughts[b.item.key]" class="mt-1.5 border-l-2 pl-3 italic text-muted-foreground whitespace-pre-wrap">{{ b.item.text }}</div>
           </div>

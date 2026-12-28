@@ -3,7 +3,7 @@ import { Maximize2, Minimize2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { useEditor } from "@/stores/editor";
 
-/** The pane's own buttons: take the whole width or give it back, and close. Shown by its tab strip, or by the Review's line. */
+/** The pane's own buttons: take the whole width or give it back, and close. At the end of its tab strip. */
 const { t } = useI18n();
 const editor = useEditor();
 </script>

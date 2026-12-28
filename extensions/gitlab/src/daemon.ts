@@ -12,6 +12,7 @@ const forge = createForgeExtension({
   description: "Merge requests of the workspace repositories hosted on GitLab: follow, comment (also on lines), review, approve, merge. Needs GITLAB_TOKEN in the daemon's environment.",
   adapter: gitlabAdapter(defaultOptions(() => hosts)),
   prNumber: gitlabPrNumber(() => hosts),
+  ownsHost: (host) => host.includes("gitlab") || hosts.includes(host),
 });
 
 export default defineExtension({

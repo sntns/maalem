@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Paperclip, Slash, Square, X } from "@lucide/vue";
+import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
@@ -129,6 +130,13 @@ function fit() {
   el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
 }
 watch(text, () => nextTick(fit));
+// the pane beside it opens, moves or closes: the lines break elsewhere (a first layout can be a few pixels wide, where even the placeholder takes ten)
+let width = 0;
+useResizeObserver(area, ([e]) => {
+  if (!e || e.contentRect.width === width) return;
+  width = e.contentRect.width;
+  fit();
+});
 // a new session is there to be written: the field takes the keyboard at once
 const focusDraft = () => props.draft && nextTick(() => area.value?.focus());
 onMounted(() => (fit(), focusDraft()));
@@ -486,7 +494,8 @@ function removePaste(p: Paste) {
           <button type="button" class="rounded-full p-0.5 hover:bg-accent hover:text-foreground" :title="t('composer.removePaste')" :aria-label="t('composer.removePaste')" @click="removePaste(p)"><X class="size-3" /></button>
         </li>
       </ul>
-      <div class="flex min-w-0 items-center gap-0.5">
+      <!-- beside a wide pane there is not room for everything on one line: the right part goes under, nothing is cut -->
+      <div class="flex min-w-0 items-center gap-0.5 md:flex-wrap">
         <button
           type="button"
           :class="cn('grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none', !(can.images || can.files) && 'opacity-40')"
@@ -504,7 +513,7 @@ function removePaste(p: Paste) {
           <SessionOptions v-if="store.selected" part="left" />
           <AgentMap v-if="store.selected" />
         </slot>
-        <div class="ml-auto flex items-center gap-0.5">
+        <div class="ml-auto flex shrink-0 items-center gap-0.5">
           <slot name="right">
             <SessionOptions v-if="store.selected" ref="modes" part="right" />
             <UsageChip v-if="store.selected" />

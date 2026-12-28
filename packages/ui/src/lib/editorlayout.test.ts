@@ -134,4 +134,11 @@ describe("session pane", () => {
   it("gives an empty pane for shapes it does not know", () => {
     for (const raw of [null, 3, "x", {}, { root: { type: "split" } }, { tabs: "no" }]) expect(restorePane(raw)).toEqual(defaultPane());
   });
+
+  it("Files is a tab like the Review: opened, kept while the pane is closed, and restored", () => {
+    const p = defaultPane();
+    openInPane(p, { kind: "panel", panel: "files" });
+    closePane(p);
+    expect(restorePane(JSON.parse(JSON.stringify(p)))).toMatchObject({ active: "panel:files", open: false });
+  });
 });

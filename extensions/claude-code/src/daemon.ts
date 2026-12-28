@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineExtension, type AgentProvider } from "@maalem/ext-api";
+import { claudeAccount } from "./account.js";
 import { claudeHistory } from "./history.js";
 
 // Resolve the adapter wherever the package manager put it (hoisted or per-workspace).
@@ -22,6 +23,8 @@ export const claudeCode: AgentProvider = {
   clientCapabilities: { session: { promptSuggestions: {} } },
   // the sessions Claude Code kept in ~/.claude, to list, adopt and link
   history: claudeHistory(),
+  // who is signed in to Claude Code here, to suggest a name on first launch
+  account: () => claudeAccount(),
   // Claude Code's adapter names the tool and the parent call under `_meta.claudeCode`
   toolMeta: (meta) => {
     const c = (meta as { claudeCode?: { toolName?: unknown; parentToolUseId?: unknown } } | null | undefined)?.claudeCode;

@@ -70,6 +70,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "user_token":
     case "relay_status":
     case "agent_check_result":
+    case "account_hint": // only ever a reply to the admin who asked
     case "clone_result":
     case "created":
     case "search_result":

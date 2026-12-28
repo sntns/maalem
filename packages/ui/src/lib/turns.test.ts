@@ -1,7 +1,7 @@
 import type { SessionEvent, TurnFile, TurnPart } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
 import { buildTranscript, type TranscriptItem } from "./transcript";
-import { defaultTarget, offerReview, openingSentence, reviewEntry, tagsAround, turnFiles, turnNav, turnsByFile, turnsOf, unseenTurns } from "./turns";
+import { defaultTarget, offerReview, openingSentence, reviewEntry, tagsAround, turnFiles, turnNav, turnsByFile, turnsOf, unreadTurns, unseenTurns } from "./turns";
 
 const file = (path: string, o: Partial<TurnFile> = {}): TurnFile => ({ path, status: "M", adds: 1, dels: 0, ...o });
 const part = (files: TurnFile[], o: Partial<TurnPart> = {}): TurnPart => ({ mount: "app", from: "a", to: "b", files, ...o });
@@ -10,6 +10,30 @@ const user = (text: string, by?: string): TranscriptItem => ({ kind: "user", key
 const agent = (text: string): TranscriptItem => ({ kind: "agent", key: `a${text}`, text, ts: 0 });
 const M = false;
 const tool = (title: string): TranscriptItem => ({ kind: "tool", key: `t${title}`, title, toolKind: "edit", status: "completed", diffs: [], children: [], startedAt: 0 });
+
+describe("unreadTurns", () => {
+  const ev = (seq: number, kind: string, data: unknown): SessionEvent => ({ seq, ts: seq * 10, kind, data });
+  const log = [
+    ev(1, "user_prompt", { text: "a" }),
+    ev(2, "turn_changes", { parts: [part([file("a.ts")])] }),
+    ev(3, "turn_changes", { parts: [part([file("mine.ts")])], outside: true }),
+    ev(4, "user_prompt", { text: "b" }),
+    ev(5, "turn_changes", { parts: [part([file("x.ts", { incoming: true })])] }),
+    ev(6, "user_prompt", { text: "c" }),
+    ev(7, "turn_changes", { parts: [part([file("c.ts")])] }),
+    ev(8, "turns_seen", { seqs: [2], by: "me", seen: true }),
+    ev(9, "turn_changes", {}),
+  ];
+  test("counts from the log alone what the open session's review counts", () => {
+    expect(unreadTurns(log, "me")).toBe(1);
+    expect(unreadTurns(log, "me")).toBe(unseenTurns(turnsOf(M, buildTranscript(log)), new Set([2])).length);
+  });
+  test("is per person, and leaves out what came before the review began", () => {
+    expect(unreadTurns(log, "other")).toBe(2);
+    expect(unreadTurns(log, "other", 25)).toBe(1);
+    expect(unreadTurns([], "me")).toBe(0);
+  });
+});
 
 describe("turnsOf", () => {
   test("numbers the turns that answered a prompt; what changed outside a prompt has no number", () => {

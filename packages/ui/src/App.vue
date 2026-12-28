@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { dark, setTheme, type ThemeChoice } from "@/lib/theme";
-import { ChevronLeft } from "@lucide/vue";
+import { ChevronLeft, PanelLeftOpen } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 
 import LoginView from "@/components/LoginView.vue";
@@ -19,20 +19,20 @@ import SessionHeader from "@/components/SessionHeader.vue";
 import SessionPane from "@/components/SessionPane.vue";
 import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
-import ActivityBar from "@/components/ActivityBar.vue";
+import NavColumn from "@/components/NavColumn.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
-import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
-import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
+import { activate, navShown, toggleNav, visibleItems } from "@/lib/activity";
+import { columnWidth, escapeRestoresPane } from "@/lib/layout";
 import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
-import { inDesktopApp, isMac } from "@/lib/titlebar";
+import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
@@ -60,27 +60,18 @@ watch(
   },
 );
 
-// the side panel: docked or hidden, from its icon in the activity bar or Ctrl/⌘ B
-const side = ref<{ collapse: () => void; expand: () => void }>();
+// the left column: its width is the person's (only what they drag is remembered), hidden and shown again by its buttons or Ctrl/⌘ B
+const navWidth = columnWidth("nav", 252);
+const navStart = ref(navWidth.value); // what it is drawn with: not followed while it is dragged
+const navDragging = ref(false);
+const column = computed(() => navShown());
+watch(column, () => (navStart.value = navWidth.value), { flush: "pre" });
 // An admin who arrives with no workspace gets the wizard (agent, workspace, repository); it stays up through its steps.
 watch(
   () => store.auth === "ready" && store.connected && store.workspacesLoaded && store.isAdmin && !store.workspaces.length && !wizardDismissed.value,
   (yes) => { if (yes) wizardOpen.value = true; },
   { immediate: true },
 );
-const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
-const panelShown = computed(() => sidePanelShown()); // a maximized pane folds it without forgetting it was docked
-function syncPanel() {
-  // already in that state when the panel itself was dragged shut or open
-  try {
-    if (panelShown.value) side.value?.expand();
-    else side.value?.collapse();
-  } catch {
-    /* nothing to do */
-  }
-}
-watch(panelShown, syncPanel);
-watch(side, (p) => p && void nextTick(syncPanel)); // drawn again (a phone's width and back, another daemon): it starts from its first size
 // the pane at the right of the Transcript: its width is the person's (only what they drag is remembered), shut when it has nothing to show
 const paneWidth = columnWidth("pane", 560);
 // only a width the person settles on is remembered: the one at the end of a drag, unless that drag folded the Transcript (maximized)
@@ -112,7 +103,7 @@ function paneRoom() {
   const row = document.getElementById("pane")?.parentElement?.getBoundingClientRect().width ?? 0;
   return row ? Math.max(320, Math.min(paneWidth.value, Math.floor(row * (1 - TRANSCRIPT_MIN)) - 2)) : paneWidth.value;
 }
-// maximized, the pane takes the Transcript's place (and the side panel's, see panelShown); dragging the Transcript shut does the same
+// maximized, the pane takes the Transcript's place (and the left column's, see `navShown`); dragging the Transcript shut does the same
 const transcript = ref<{ collapse: () => void; expand: () => void }>();
 function syncMaximized() {
   try {
@@ -148,7 +139,7 @@ const regainPaneWidth = () => {
   }, 150);
 };
 const onKey = (e: KeyboardEvent) => {
-  // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
+  // ⌘/Ctrl + 1…9: the n-th page of the column's list (messages, tasks, the extensions')
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
     const item = visibleItems.value[Number(e.key) - 1];
     if (item) {
@@ -170,9 +161,7 @@ const onKey = (e: KeyboardEvent) => {
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    if (!panelFits(store.view.kind)) return; // the other pages have no side panel
-    if (editor.view.maximized) showSidePanel(); // it was only folded for the pane
-    else sidebarOpen.value = !sidebarOpen.value;
+    toggleNav();
   }
 };
 watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
@@ -243,11 +232,14 @@ onBeforeUnmount(() => {
     </div>
     <div v-else class="flex h-full min-w-0 flex-col">
     <div class="flex min-h-0 min-w-0 flex-1">
-    <ActivityBar />
     <ResizablePanelGroup direction="horizontal" class="min-w-0 flex-1">
-      <ResizablePanel ref="side" class="window-start" collapsible :collapsed-size="0" :default-size="startOpen ? 24 : 0" :min-size="16" :max-size="40" @collapse="panelShown && (sidebarOpen = false)" @expand="sidebarOpen = true"><SessionSidebar /></ResizablePanel>
-      <ResizableHandle :with-handle="panelShown" :disabled="!panelShown" :class="!panelShown && 'invisible w-0'" />
-      <ResizablePanel :default-size="76" :class="panelShown ? 'window-main' : 'window-start'">
+      <template v-if="column">
+        <ResizablePanel id="nav" :order="1" size-unit="px" :default-size="navStart" :min-size="200" :max-size="420" @resize="(px: number) => navDragging && px && (navWidth = Math.round(px))"><NavColumn /></ResizablePanel>
+        <ResizableHandle id="nav-handle" class="hover:bg-primary/60" @dragging="(on: boolean) => (navDragging = on)" />
+      </template>
+      <ResizablePanel id="main" :order="2" :min-size="45" :class="column ? 'window-main' : 'window-start relative'">
+        <!-- the column is hidden: the way back to it, at the start of whatever page is shown (style.css keeps the place) -->
+        <button v-if="!column" type="button" class="window-nav-show absolute z-20 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('activityBar.showColumn', { mod: modKey })" :aria-label="t('activityBar.showColumn', { mod: modKey })" @click="toggleNav()"><PanelLeftOpen class="size-4" /></button>
         <PageContent v-if="store.view.kind !== 'session'" />
         <WorkspaceGate v-else-if="gated(store)" />
         <main v-else class="flex h-full min-h-0 flex-col">

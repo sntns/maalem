@@ -1,6 +1,8 @@
 import { defineExtension, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
+import { run } from "./exec.js";
 import type { ForgeAdapter } from "./model.js";
+import { parseRemote } from "./remote.js";
 
 const Repo = z.object({ repo: z.string().max(100) });
 const Num = Repo.extend({ number: z.number().int().min(1).max(10_000_000) });
@@ -29,8 +31,9 @@ function repoDir(req: ExtRequest, id: string): string {
  * their name since the forge sees only the machine's account. Merging and closing are admin-only: they cannot be undone
  * from here and they act with the machine's credentials.
  */
-export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter; /** The number of a pull request URL of this forge (its host checked), else undefined. */ prNumber: (url: string) => number | undefined }): DaemonExtension {
+export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter; /** The number of a pull request URL of this forge (its host checked), else undefined. */ prNumber: (url: string) => number | undefined; /** Is a repository whose `origin` is on this host one of this forge's? */ ownsHost: (host: string) => boolean; /** URL of the `origin` remote of a checkout (tests hand in their own). */ remoteUrl?: (dir: string) => Promise<string> }): DaemonExtension {
   const { adapter } = opts;
+  const remoteUrl = opts.remoteUrl ?? ((dir: string) => run("git", ["remote", "get-url", "origin"], { cwd: dir, timeoutMs: 10_000 }));
   // the daemon's own reads and merges (an agent following its pull request): the same adapter as the panel, no second client
   const pullRequests: PullRequestAccess = {
     mergeMethods: adapter.capabilities.mergeMethods,
@@ -64,6 +67,14 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
         pullRequests,
         settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API).", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600 }],
         handlers: {
+          // which of the page's repositories are on this forge: its entry is only offered when there is one. Nothing leaves the machine
+          async hosted(_data, req) {
+            const on = await Promise.all(req.repos().map(async (r) => {
+              const host = parseRemote(await remoteUrl(r.path).catch(() => ""))?.host; // no `origin`: on no forge
+              return host && opts.ownsHost(host) ? r.id : undefined;
+            }));
+            req.reply("hosted", { repos: on.filter((id) => id !== undefined) });
+          },
           async list(data, req) {
             const { repo, state, count } = ListReq.parse(data);
             const av = await adapter.available();

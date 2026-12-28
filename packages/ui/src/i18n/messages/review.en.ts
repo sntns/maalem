@@ -21,7 +21,6 @@ export const reviewEn: typeof reviewFr = {
     refresh: "Refresh",
     reading: "Reading…",
     addRepo: "Add one",
-    manageRepos: "Manage the workspace's repositories",
     noRepo: "No repository.",
     uncommitted: "{count} uncommitted changed file(s)",
     emptyRepo: "Empty repository.",
@@ -86,7 +85,6 @@ export const reviewEn: typeof reviewFr = {
   editor: {
     close: "Close",
     closeOthers: "Close others",
-    noTab: "No tab. Open a file from the sidebar.",
     closePane: "Close the pane",
     maximizePane: "Take the whole width",
     restorePane: "Give the Transcript its place back (Esc)",
@@ -98,7 +96,7 @@ export const reviewEn: typeof reviewFr = {
   },
   turnChanges: { turnNo: "Turn {n}", unread: "to review", read: "reviewed", files: "{count} file changed | {count} files changed", outside: "outside a message sent from here", incoming: "{count} came from the main branch | {count} came from the main branch", view: "View diff", more: "{count} more file | {count} more files", inReview: "shown in the Review", show: "List the files" },
   turnStrip: { label: "All the turns", touches: "This turn touched {file}", files: "{count} file | {count} files" },
-  reviewBar: { byTurn: "Turn by turn", pending: "Not on main yet", all: "Since the start", turn: "Turn {n}", of: "of {total}", outside: "Outside a message", outsideWhat: "Changes made outside a message sent from here (your own edits, or the agent driven elsewhere).", opening: "The agent, as the turn began", prev: "Previous turn", next: "Next turn (marks this one read)", readNext: "Read, next turn →", read: "Read", allRead: "All read", readAll: "Mark all read ({count})", reviewWhenIdle: "Once the agent has finished its turn", readAgain: "Mark to review again", checks: "Checks", commits: "{count} commit | {count} commits", onMain: "on main", otherTab: "tab", more: "More", failing: "{count} check failing | {count} checks failing", noPending: "Everything the session did is on the main branch.", noTurn: "No turn recorded yet: changes are noted from the next message on." },
+  reviewBar: { byTurn: "Turn by turn", pending: "Not on main yet", all: "Since the start", turn: "Turn {n}", of: "of {total}", outside: "Outside a message", outsideWhat: "Changes made outside a message sent from here (your own edits, or the agent driven elsewhere).", opening: "The agent, as the turn began", prev: "Previous turn", next: "Next turn (marks this one read)", readNext: "Read, next turn →", read: "Read", allRead: "All read", readAll: "Mark all read ({count})", reviewWhenIdle: "Once the agent has finished its turn", readAgain: "Mark to review again", checks: "Checks", commits: "{count} commit | {count} commits", onMain: "on main", more: "More", failing: "{count} check failing | {count} checks failing", noPending: "Everything the session did is on the main branch.", noTurn: "No turn recorded yet: changes are noted from the next message on." },
   diffView: {
     status: { added: "new", deleted: "deleted", renamed: "renamed" },
     loading: "Loading diff…",

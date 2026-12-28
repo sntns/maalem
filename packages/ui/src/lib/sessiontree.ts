@@ -1,6 +1,6 @@
 /**
  * Sub-sessions under the session that started them (`parentId`, set when an agent starts one through Maalem's tools). Pure: the
- * palette (and later the rail) draw the rows it gives.
+ * palette and the left column draw the rows it gives.
  */
 export interface Node {
   id: string;

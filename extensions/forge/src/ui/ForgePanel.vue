@@ -55,7 +55,7 @@ const inlineText = ref("");
 const STATE_CLASS: Record<string, string> = { open: "border-emerald-500/50 text-emerald-300", merged: "border-violet-500/50 text-violet-300", closed: "border-red-500/50 text-red-300" };
 const stateLabel = (state: string) => t(`forgePanel.state.${state}`);
 const verdictLabel = (verdict: string) => t(`forgePanel.verdict.${verdict}`);
-const CHECK_DOT: Record<string, string> = { success: "bg-emerald-500", failure: "bg-red-500", pending: "bg-amber-400 animate-pulse", neutral: "bg-muted-foreground/50" };
+const CHECK_DOT: Record<string, string> = { success: "bg-emerald-500", failure: "bg-red-500", pending: "bg-amber-400", neutral: "bg-muted-foreground/50" };
 
 function ago(ms: number): string {
   const s = Math.max(0, (Date.now() - ms) / 1000);

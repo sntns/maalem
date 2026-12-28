@@ -13,10 +13,10 @@ extensions/
   android/      Preview tab: adb + emulator (daemon half and UI half)
   vm/           Preview tab: screen (VNC) and serial consoles of running QEMU machines (admins only)
   terminal/     Preview tab: a shell (pty) in the session's worktree, xterm.js (admins only, not confined)
-  git/          Activity bar icon: commit graph of the workspace repositories, messages, diffs, blame
+  git/          Left column entry: commit graph of the workspace repositories, messages, diffs, blame
   forge/        shared library (not an extension): pull request model, daemon handlers, the panel
-  github/       Activity bar icon: pull requests through the `gh` CLI
-  gitlab/       Activity bar icon: merge requests through the GitLab REST API
+  github/       Left column entry (*Pull requests*): pull requests through the `gh` CLI
+  gitlab/       Left column entry (*Merge requests*): merge requests through the GitLab REST API
 ```
 
 An extension has up to two halves:
@@ -35,7 +35,7 @@ An extension has up to two halves:
 | daemon | HTTP | `routes: { name: (req, res, user) => … }` served at `GET /api/ext/<id>/<name>` (authenticated) |
 | UI | Preview tab | `api.previewTab({ id, label, component, order })`: for what belongs to the selected session |
 | Daemon | Preview tab relevance | `previews: { <tab id>: (dirs) => boolean }`: a tab with nothing to show for the session is hidden, unless its agent asks for it; a tab without a detector, or whose detector throws (logged), waits in the "…" menu until the person opens it |
-| UI | Activity bar icon | `api.activityItem({ id, label, icon, order, panel, view, badge })`: an icon in the narrow bar on the left, for what belongs to the workspace. `panel` (compact list) shows in the side panel, `view` (full page) in the main area; with only a `view` the side panel is left alone. `icon` is a name from the host's set (`git-branch`, `git-pull-request`, `git-merge`, `smartphone`, `package`, `puzzle`…), `badge` a reactive number. `api.openView()` opens the view from the panel. The reader can reorder (drag), hide (right-click) and jump with ⌘/Ctrl+1…9 |
+| UI | Left column entry | `api.activityItem({ id, label, icon, order, panel, view, badge })`: an icon and its label in the list of the left column, for what belongs to the workspace. `view` (full page) shows in the main area; with only a `panel` (compact list) that is what shows there. On a phone the "More" sheet lists it, `panel` first. `icon` is a name from the host's set (`git-branch`, `git-pull-request`, `git-merge`, `smartphone`, `package`, `puzzle`…), `badge` a reactive number. `api.openView()` opens the view from the panel. The reader can reorder (drag), hide (right-click) and jump with ⌘/Ctrl+1…9 |
 | UI | channel | `api.send(type, data)` / `api.on(type, handler)` |
 
 The UI never talks to an extension other than through the generic `{ t: "ext", ext, type, data }` message, so the
@@ -97,5 +97,5 @@ Only install code you would run yourself. A failing extension is reported (with 
 
 ## Not built yet
 
-Extension-contributed commands, editor tabs or event renderers; icons for the activity bar beyond the host's set; hot reload (restart the daemon);
+Extension-contributed commands, editor tabs or event renderers; icons for the left column beyond the host's set; hot reload (restart the daemon);
 install/update from a registry; sandboxing; per-extension permissions.

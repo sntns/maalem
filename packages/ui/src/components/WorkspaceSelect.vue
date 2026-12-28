@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, Check, ChevronDown, FolderGit2, Laptop, Plus, X } from "@lucide/vue";
+import { ChevronDown, Laptop, X } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { toast } from "vue-sonner";
@@ -10,7 +10,7 @@ import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
 /**
- * The workspace of this window, as the title of the panel: its menu changes workspace and holds what one can do with it.
+ * The workspace of this window, as the title of the left column (of the page on a phone): its menu changes workspace, saying what waits in each.
  * Through the hosted service it also lists the workspaces of the person's other daemons. On a phone, which has no status
  * bar, it says how the daemon is reached too.
  */
@@ -35,9 +35,16 @@ const others = computed(() => (store.currentDaemon ? (store.relay?.daemons ?? []
 const here = computed(() => (others.value.length ? store.relay?.daemons.find((d) => d.id === store.currentDaemon)?.name : undefined));
 // the service only says what the daemons hold when asked (the store asks again from time to time)
 onMounted(() => store.relay && void store.refreshDaemons());
-/** How many things wait in a workspace one is not looking at. */
-const count = (daemon: string | undefined, workspace: string) => (daemon ? store.elsewhereCount(daemon, workspace) : 0);
-const waiting = computed(() => (store.relay?.daemons ?? []).some((d) => d.workspaces.some((w) => count(d.id, w.id))));
+/** What a line says beside the name: what waits there, else what ended unseen, else how many sessions are open. */
+function said(workspace: string, daemon?: string) {
+  const c = store.countsOf(workspace, daemon);
+  if (!c) return {};
+  if (c.waiting) return { hint: t("workspaceSelect.waiting", { count: c.waiting }, c.waiting), waits: true };
+  if (c.done) return { hint: t("workspaceSelect.done", { count: c.done }, c.done) };
+  return { hint: t("workspaceSelect.sessions", { count: c.sessions }, c.sessions) };
+}
+/** Something waits in a workspace that is not on screen. */
+const waiting = computed(() => store.elsewhere.some((i) => i.kind !== "done"));
 const route = useRoute();
 const reached = computed(() => isMobile.value && store.isRemote);
 const explain = () => toast(store.remoteName, { description: route.detail.value, classes: { description: "whitespace-pre-line" } });
@@ -47,17 +54,19 @@ const menu = (e: MouseEvent) =>
     reached.value
       ? { label: here.value ?? store.remoteName, icon: route.icon.value, hint: route.label.value, action: explain }
       : here.value !== undefined && header(here.value),
-    ...store.workspaces.map((w) => ({ label: w.name, ...(w.id === store.workspace?.id ? { icon: Check } : {}), ...(count(store.currentDaemon, w.id) ? { hint: `● ${count(store.currentDaemon, w.id)}` } : {}), action: () => store.openWorkspace(w.id) })),
+    ...store.workspaces.map((w) => ({ label: w.name, current: w.id === store.workspace?.id, ...said(w.id), action: () => store.openWorkspace(w.id) })),
     ...others.value.flatMap((d) => [
       { separator: true as const },
       header(d.online ? d.name : `${d.name} · ${t("relay.offline")}`),
       // the daemon's name again beside each: a filtered menu drops the headers
-      ...d.workspaces.map((w) => ({ label: w.name, hint: count(d.id, w.id) ? `● ${count(d.id, w.id)} · ${d.name}` : d.name, disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) })),
+      ...d.workspaces.map((w) => {
+        const x = said(w.id, d.id);
+        return { label: w.name, ...x, hint: x.hint ? `${x.hint} · ${d.name}` : d.name, disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) };
+      }),
     ]),
     { separator: true },
-    store.workspace && { label: t("explorer.manageRepos"), icon: FolderGit2, action: () => store.showWorkspace("repos") },
-    store.workspace && { label: t("workspaceSelect.openInWindow"), icon: AppWindow, action: () => store.openWorkspaceWindow(store.workspace!.id) },
-    store.isAdmin && { label: t("workspaceSelect.new"), icon: Plus, action: askName },
+    store.workspace && { label: t("workspaceSelect.openInWindow"), action: () => store.openWorkspaceWindow(store.workspace!.id) },
+    store.isAdmin && { label: t("workspaceSelect.new"), action: askName },
   ]);
 </script>
 
@@ -75,7 +84,7 @@ const menu = (e: MouseEvent) =>
       <span class="truncate">{{ store.workspace?.name ?? t("workspaceSelect.label") }}</span>
       <span v-if="here" class="truncate text-xs font-normal text-muted-foreground">{{ here }}</span>
       <component :is="route.icon.value" v-if="reached" class="size-3.5 shrink-0" :class="route.tone.value" :aria-label="route.label.value" />
-      <span v-if="waiting" class="size-2 shrink-0 rounded-full bg-amber-500" />
+      <span v-if="waiting" class="size-2 shrink-0 rounded-full bg-amber-500" role="img" :aria-label="t('workspaceSelect.waitingElsewhere')" :title="t('workspaceSelect.waitingElsewhere')" />
       <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
     </button>
   </div>

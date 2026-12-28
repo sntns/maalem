@@ -15,7 +15,7 @@ import { useMaalem } from "@/stores/maalem";
 const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
-// Two sources, each in its place (`only`): the open session's worktree (what the agent sees) in the session's Files column,
+// Two sources, each in its place (`only`): the open session's worktree (what the agent sees) in the pane's Files tab (a phone: its Files page),
 // the registered repositories' own folders on the Workspace page. `pick`: where a repository file goes instead of the pane.
 const props = defineProps<{ only: "repos" | "session"; pick?: (repoId: string, path: string) => void }>();
 const mode = computed(() => props.only);
@@ -196,7 +196,7 @@ const isCurrent = (id: string, path: string) => {
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
 
-    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 pb-1.5 pl-[26px] pr-2 text-[0.6875rem] text-muted-foreground" :title="t('explorer.worktreeTitle')">
+    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 pb-1.5 pl-4 pr-2 text-[0.6875rem] max-md:pt-2 text-muted-foreground" :title="t('explorer.worktreeTitle')">
       <span class="inline-flex shrink-0 items-center gap-1 rounded border px-1"><GitBranch class="size-3" /> {{ t("explorer.worktree", store.selected.mounts.length) }}</span>
       <span class="truncate">{{ store.selected.mounts.map((m) => m.name).join(", ") }} · {{ store.selected.mounts[0]?.branch }}</span>
       <button type="button" class="ml-auto shrink-0 rounded p-0.5 hover:bg-accent" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
@@ -219,11 +219,11 @@ const isCurrent = (id: string, path: string) => {
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
             :class="cn('relative flex h-[1.375rem] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent hover:bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
-            :style="{ paddingLeft: `${row.depth * 14 + 26}px` }"
+            :style="{ paddingLeft: `${row.depth * 14 + 16}px` }"
             @click="activateSession(row)"
             @contextmenu="sessionMenu($event, row)"
           >
-            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 14 + 33}px` }" />
+            <span v-for="d in row.depth" :key="d" class="pointer-events-none absolute inset-y-0 w-px bg-border/60" :style="{ left: `${(d - 1) * 14 + 23}px` }" />
             <ChevronRight v-if="row.node.dir" :class="cn('size-3.5 shrink-0 transition-transform', row.open && 'rotate-90')" />
             <span v-else class="size-3.5 shrink-0" />
             <FileIcon v-if="!row.node.dir" :name="row.node.name" />

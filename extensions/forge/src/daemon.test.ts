@@ -3,7 +3,7 @@ import type { ExtRequest, PullRequestAccess } from "@maalem/ext-api";
 import { createForgeExtension } from "./daemon.js";
 import type { ForgeAdapter } from "./model.js";
 
-function setup(over: Partial<ForgeAdapter> = {}) {
+function setup(over: Partial<ForgeAdapter> = {}, origin: () => Promise<string> = async () => "git@fake.test:o/r.git") {
   const calls: unknown[][] = [];
   const rec = (name: string) => async (...a: unknown[]) => void calls.push([name, ...a.slice(1)]);
   const adapter: ForgeAdapter = {
@@ -15,7 +15,7 @@ function setup(over: Partial<ForgeAdapter> = {}) {
     comment: rec("comment"), inline: rec("inline"), review: rec("review"), merge: rec("merge"), close: rec("close"),
     ...over,
   };
-  const ext = createForgeExtension({ id: "fake", name: "Fake", version: "1", description: "", adapter, prNumber: (u) => Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(u)?.[1]) || undefined });
+  const ext = createForgeExtension({ id: "fake", name: "Fake", version: "1", description: "", adapter, prNumber: (u) => Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(u)?.[1]) || undefined, ownsHost: (host) => host === "fake.test", remoteUrl: origin });
   const h = ext.activate({ dataDir: "", config: {}, log() {}, sessionDirs: () => [], repos: () => [{ id: "r1", name: "r", path: "/repo" }] }) as { handlers: Record<string, (d: unknown, r: ExtRequest) => Promise<void>>; pullRequests: PullRequestAccess };
   const replies: [string, any][] = [];
   const delivery: string[] = [];
@@ -39,6 +39,14 @@ describe("forge handlers", () => {
     await h.comment!({ repo: "r1", number: 3, body: "nice" }, as("member"));
     expect(String(calls[0]![2])).toContain("nice");
     expect(String(calls[0]![2])).toContain("Ada");
+  });
+
+  it("tells which repositories are on this forge; one without a readable origin is on none", async () => {
+    for (const [origin, repos] of [[async () => "https://fake.test/o/r.git\n", ["r1"]], [async () => "git@other.test:o/r.git", []], [async () => { throw new Error("no such remote"); }, []]] as [() => Promise<string>, string[]][]) {
+      const { h, replies, as } = setup({}, origin);
+      await h.hosted!({}, as("member"));
+      expect(replies).toEqual([["hosted", { repos }]]);
+    }
   });
 
   it("only admins merge or close", async () => {

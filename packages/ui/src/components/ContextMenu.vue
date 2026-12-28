@@ -18,6 +18,8 @@ const shown = computed(() => {
   return (q ? all.filter((i) => !("separator" in i) && i.label.toLowerCase().includes(q)) : all).slice(0, MOST);
 });
 const items = () => shown.value;
+/** A menu where nothing has an icon keeps no room for them. */
+const icons = computed(() => !!menu.value?.items.some((i) => "icon" in i && i.icon));
 const enabled = () => items().flatMap((it, i) => (!("separator" in it) && !it.disabled ? [i] : []));
 
 /** Under its button or where the click was, inside the window. */
@@ -92,14 +94,15 @@ onBeforeUnmount(() => {
           type="button"
           role="menuitem"
           :disabled="it.disabled"
-          :class="cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left max-md:min-h-10 max-md:text-sm disabled:cursor-default disabled:opacity-40', active === i ? 'bg-accent' : 'hover:bg-accent', it.danger && 'text-red-400')"
+          :aria-current="it.current ? 'true' : undefined"
+          :class="cn('flex w-full items-center gap-2 rounded px-2 py-1 text-left max-md:min-h-10 max-md:text-sm disabled:cursor-default disabled:opacity-40', active === i || it.current ? 'bg-accent' : 'hover:bg-accent', it.current && 'font-semibold', it.danger && 'text-red-400')"
           @mouseenter="active = i"
           @click="run(i)"
         >
           <component :is="it.icon" v-if="it.icon" class="size-3.5 shrink-0 text-muted-foreground" />
-          <span v-else class="size-3.5 shrink-0" />
-          <span class="min-w-0 flex-1 truncate">{{ it.label }}</span>
-          <span v-if="it.hint" class="shrink-0 text-[0.6875rem] text-muted-foreground">{{ it.hint }}</span>
+          <span v-else-if="icons" class="size-3.5 shrink-0" />
+          <span class="min-w-0 flex-auto truncate">{{ it.label }}</span>
+          <span v-if="it.hint" :class="cn('ml-3 min-w-0 shrink-[9999] truncate text-[0.6875rem]', it.waits ? 'font-semibold text-amber-300' : 'font-normal text-muted-foreground')">{{ it.hint }}</span>
         </button>
       </template>
     </div>

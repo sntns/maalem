@@ -9,6 +9,7 @@ export const miscEn: typeof miscFr = {
     open: "Open",
     noteShown: "Agent opened the {panel} preview {url}",
     noteHidden: "Agent hid the {panel} preview",
+    others: "Others",
   },
   services: {
     sessionServers: "Servers started by this session",

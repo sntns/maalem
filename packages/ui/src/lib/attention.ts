@@ -107,7 +107,7 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
   },
 };
 
-/** The colour a session is drawn with (rail pastilles, palette): what it is doing, or what it waits on. */
+/** The colour a session is drawn with (the left column's dots, palette): what it is doing, or what it waits on. */
 export type SessionTone = "waiting" | "error" | "working" | "done" | "idle";
 
 /** The tone of a state alone (the state badge): what the session waits on is not in it. */
@@ -135,7 +135,14 @@ export const TONE_CLASS: Record<SessionTone, { dot: string; text: string }> = {
   idle: { dot: "bg-muted-foreground/50", text: "text-muted-foreground" },
 };
 
-/** The sessions of the rail (the side panel hidden): the open ones but reviewers, in the order given; the selected one always. */
+/** How much goes on in a workspace, for the menu that switches: what waits on the person, the turns ended unseen, the open sessions. */
+export interface WorkspaceCounts { waiting: number; done: number; sessions: number }
+export function workspaceCounts(sessions: SessionSummary[], items: { kind: AttentionKind }[]): WorkspaceCounts {
+  const done = items.filter((i) => i.kind === "done").length;
+  return { waiting: items.length - done, done, sessions: railSessions(sessions).length };
+}
+
+/** The sessions of the left column: the open ones but reviewers, in the order given; the selected one always. */
 export function railSessions(sessions: SessionSummary[], selectedId = ""): SessionSummary[] {
   return sessions.filter((s) => s.id === selectedId || (s.state !== "closed" && !s.reviewOf));
 }

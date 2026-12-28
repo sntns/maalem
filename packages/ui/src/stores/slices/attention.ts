@@ -3,7 +3,7 @@ import { computed, ref, watch, type Ref } from "vue";
 import { toast } from "vue-sonner";
 import type { createRelay } from "./relay";
 import { t } from "@/i18n";
-import { ATTENTION_LABEL, attentionItems, elsewhereItems, type ElsewhereItem } from "@/lib/attention";
+import { ATTENTION_LABEL, attentionItems, elsewhereItems, workspaceCounts, type ElsewhereItem } from "@/lib/attention";
 import type { SocketLike } from "@/lib/connection";
 import { createDaemonWatch } from "@/lib/daemonwatch";
 import { closeNotification, notificationsAllowed, notificationsSupported, showNotification, askNativeNotifications, watchNotificationClicks, type NotificationClick } from "@/lib/desktopnotify";
@@ -97,7 +97,13 @@ export function createAttention(d: {
   /** The page shows these itself (its own list and notifications). */
   const here = () => currentDaemon.value ?? LOCAL;
   const onScreen = (daemon: string, workspaceId?: string) => daemon === here() && workspaceId === workspace.value?.id;
-  const elsewhereCount = (daemon: string, workspaceId: string) => (onScreen(daemon, workspaceId) ? 0 : (waitingElsewhere.value.find((x) => x.daemon === daemon)?.items.filter((i) => i.workspaceId === workspaceId).length ?? 0));
+  /** What goes on in a workspace of a daemon (this page's when none is given); nothing when that daemon has not said. */
+  const countsOf = (workspaceId: string, daemon = here()) => {
+    if (onScreen(daemon, workspaceId)) return workspaceCounts(wsSessions.value, attention.value);
+    const said = watching.state.value[daemon];
+    if (!said) return undefined;
+    return workspaceCounts(said.sessions.filter((s) => s.workspaceId === workspaceId), waitingElsewhere.value.find((x) => x.daemon === daemon)?.items.filter((i) => i.workspaceId === workspaceId) ?? []);
+  };
   /** The same, as one list for the page: everything but the workspace on screen. */
   const elsewhere = computed(() => {
     const places = relay.value
@@ -167,5 +173,5 @@ export function createAttention(d: {
       if (ok) for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);
     });
   });
-  return { attention, everywhere, markSeen, turnOffered, markOffered, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer };
+  return { attention, everywhere, markSeen, turnOffered, markOffered, notificationOpened, countsOf, elsewhere, openElsewhere, answer };
 }

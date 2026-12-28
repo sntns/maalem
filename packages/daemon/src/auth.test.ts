@@ -85,7 +85,7 @@ describe("team", () => {
     team.bootstrap("admin");
     const admin = store.users.listUsers()[0]!;
     expect(() => team.revoke(admin, admin.id)).toThrow("at least one admin");
-    expect(() => team.update(admin, admin.id, { role: "member" })).toThrow("at least one admin");
+    expect(() => team.update(admin, admin.id, { role: "member" })).toThrow("your own role");
     const { user: second } = team.create(admin, { name: "two", role: "admin" });
     team.update(admin, second.id, { role: "member" }); // fine: another admin remains
     expect(store.users.getUser(second.id)!.role).toBe("member");

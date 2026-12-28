@@ -10,17 +10,13 @@ import { askNewSession } from "@/lib/newsession";
 import { inDesktopApp, modKey } from "@/lib/titlebar";
 import { outsideSessions, repoFor } from "@/lib/history";
 import { keptOpen } from "@/lib/layout";
-import { sidePanelShown } from "@/lib/activity";
-import { isMobile } from "@/lib/mobile";
 import { ago } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
-/** What needs the human first, then every session of the workspace, and the form to start one. */
+/** A phone's list of sessions: what needs the human first, then every session of the workspace. */
 const emit = defineEmits<{ picked: [id: string] }>();
-/** `bare`: the side panel already gives the title and the button for a new session. */
-defineProps<{ bare?: boolean }>();
 const store = useMaalem();
 const { t } = useI18n();
 // the session asked for here has just been opened
@@ -49,11 +45,11 @@ function keptMenu(e: MouseEvent, s: Outside) {
   ]);
 }
 // the list stays on screen: read again from time to time, when it comes back in view, and when a session was made (it may be one of them)
-const refresh = () => !document.hidden && (isMobile.value || sidePanelShown()) && store.connected && store.loadRecent();
+const refresh = () => !document.hidden && store.connected && store.loadRecent();
 let timer: ReturnType<typeof setInterval>;
 onMounted(() => { store.loadRecent(); timer = setInterval(refresh, 20_000); });
 onBeforeUnmount(() => clearInterval(timer));
-watch([sidePanelShown, () => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
+watch([() => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
 function follow(s: Outside, resume = false) {
   store.showExternal(s.agent, s.id, resume);
   emit("picked", s.id);
@@ -81,12 +77,11 @@ function sessionMenuAt(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <!-- on a desktop it is at the foot of the side panel, whatever the panel shows -->
-    <AttentionList v-if="isMobile" class="max-h-[40%] shrink-0 border-b" @picked="openItem" />
-    <div v-if="!bare || reviewerCount" class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
-      <template v-if="!bare">{{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span></template>
+    <AttentionList class="max-h-[40%] shrink-0 border-b" @picked="openItem" />
+    <div class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
+      {{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span>
       <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
-      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', store.drafting && 'bg-accent')" :aria-pressed="store.drafting" :title="inDesktopApp ? `${t('sessionPicker.newSession')} (${modKey}N)` : undefined" @click="askNewSession()"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
+      <button type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', store.drafting && 'bg-accent')" :aria-pressed="store.drafting" :title="inDesktopApp ? `${t('sessionPicker.newSession')} (${modKey}N)` : undefined" @click="askNewSession()"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
     </div>
     <div class="min-h-0 flex-1 overflow-y-auto">
       <p v-if="store.creating" role="status" class="flex items-center gap-2 px-3 py-2 text-[0.8125rem] text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
@@ -107,7 +102,7 @@ function sessionMenuAt(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
         <button type="button" class="absolute right-2 top-2 grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('sessionPicker.actions')" :aria-label="t('sessionPicker.actionsFor', { title: s.title })" @click="sessionMenuAt($event, s)"><Ellipsis class="size-4" /></button>
       </div>
       <template v-if="store.isAdmin && store.workspace">
-        <button v-if="isMobile && store.wsRepos.length" type="button" class="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-[0.8125rem] hover:bg-accent/50" @click="showFolders"><FolderGit2 class="size-4 shrink-0 text-muted-foreground" /> {{ t("folders.menu", { count: store.wsRepos.length }, store.wsRepos.length) }}</button>
+        <button v-if="store.wsRepos.length" type="button" class="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-[0.8125rem] hover:bg-accent/50" @click="showFolders"><FolderGit2 class="size-4 shrink-0 text-muted-foreground" /> {{ t("folders.menu", { count: store.wsRepos.length }, store.wsRepos.length) }}</button>
         <button v-if="store.wsKept.length" type="button" class="flex w-full items-center gap-1.5 pb-1 pl-3 pt-3 text-left text-xs text-muted-foreground hover:text-foreground" :aria-expanded="keptOpen" @click="keptOpen = !keptOpen"><ChevronRight :class="cn('size-3 shrink-0 transition-transform', keptOpen && 'rotate-90')" /> {{ t("recover.group") }} <span class="tabular-nums">{{ store.wsKept.length }}</span></button>
         <template v-if="keptOpen">
           <div v-for="s in keptShown" :key="`${s.agent}/${s.id}`" :class="cn('group relative hover:bg-accent/50', isShown(s) && 'bg-accent hover:bg-accent')" @contextmenu="keptMenu($event, s)">

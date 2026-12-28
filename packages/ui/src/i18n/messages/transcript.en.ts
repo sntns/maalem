@@ -60,6 +60,7 @@ export const transcriptEn: typeof transcriptFr = {
   },
   toolRow: {
     newFile: "new file",
+    running: "running",
   },
   toolView: {
     verb: { read: "Read", edit: "Edit", run: "Command", search: "Search", web: "Web", agent: "Agent" },

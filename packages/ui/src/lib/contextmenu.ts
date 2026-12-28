@@ -4,7 +4,7 @@ import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 
 export type MenuItem =
-  | { label: string; action: () => void; icon?: Component; danger?: boolean; disabled?: boolean; hint?: string }
+  | { label: string; action: () => void; icon?: Component; danger?: boolean; disabled?: boolean; hint?: string; /** The hint tells of something that waits on the person. */ waits?: boolean; /** The choice in force. */ current?: boolean }
   | { separator: true };
 
 /** The one menu that is open, if any (see ContextMenu.vue). */

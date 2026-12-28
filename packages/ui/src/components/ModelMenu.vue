@@ -55,8 +55,8 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && setC
 </script>
 
 <template>
-  <div v-if="model || effort || others.length" ref="root" class="relative" @keydown.esc="open = false">
-    <button type="button" :title="waiting ? t('sessionOptions.nextTurn') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-56 items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent', open && 'bg-accent')" @click="open = !open">
+  <div v-if="model || effort || others.length" ref="root" class="relative min-w-0" @keydown.esc="open = false">
+    <button type="button" :title="waiting ? t('sessionOptions.nextTurn') : t('modelMenu.title')" :aria-expanded="open" :class="cn('inline-flex h-6 max-w-[min(14rem,100%)] items-center gap-1 rounded px-1.5 text-[0.6875rem] text-foreground/80 hover:bg-accent', open && 'bg-accent')" @click="open = !open">
       <span class="truncate">{{ triggerLabel }}</span>
       <Clock v-if="waiting" class="size-3 shrink-0 text-muted-foreground" :aria-label="t('sessionOptions.nextTurn')" />
       <ChevronDown class="size-2.5 shrink-0 opacity-60" />

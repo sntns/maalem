@@ -59,7 +59,7 @@ const rows = computed<Row[]>(() => {
         ]
       : []),
   ];
-  // closed sessions are no longer on the rail: here they can be opened again (resumed, renamed, removed from their page)
+  // closed sessions are no longer in the left column: here they can be opened again (resumed, renamed, removed from their page)
   const closed: Row[] = store.wsSessions
     .filter((s) => s.state === "closed" && !s.reviewOf && fold(s.title).includes(q))
     .map((s) => ({ key: s.id, section: "closed", label: s.title, tone: "idle", hint: t("stateBadge.closed"), run: () => store.select(s.id) }));

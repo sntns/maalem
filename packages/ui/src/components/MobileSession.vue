@@ -20,7 +20,7 @@ import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /**
- * One session full screen on a phone: a header with a back arrow, then the same views as the desktop's left bar, as chips, one at a
+ * One session full screen on a phone: a header with a back arrow, then the same views as on a desktop, as chips, one at a
  * time: Transcript, Fichiers (the session's explorer, which is a list page here), Review, the Aperçu sub-views (Services, Web, API, …), then the open files.
  */
 const store = useMaalem();

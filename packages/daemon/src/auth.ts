@@ -94,9 +94,12 @@ export class Team {
     return { user: this.store.users.getUser(id)!, token };
   }
 
+  /** Anyone may change their own name and email; only an admin someone else's, or a role, and nobody their own role. */
   update(actor: UserInfo, id: string, patch: { name?: string; email?: string | null; role?: Role }): void {
-    if (!can.manageTeam(actor)) throw new Error("only an admin can manage the team");
+    const own = actor.id === id;
+    if (!can.manageTeam(actor) && (!own || patch.role !== undefined)) throw new Error("only an admin can manage the team");
     const u = this.active(id);
+    if (own && patch.role !== undefined && patch.role !== u.role) throw new Error("you cannot change your own role");
     if (patch.name && patch.name.toLowerCase() !== u.name.toLowerCase()) this.assertNameFree(patch.name);
     if (patch.role === "member" && isAdminRole(u.role) && this.store.users.activeAdmins() <= 1) throw new Error("there must be at least one admin");
     this.store.users.updateUser(id, patch);

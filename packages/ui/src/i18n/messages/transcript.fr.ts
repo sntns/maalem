@@ -58,6 +58,7 @@ export const transcriptFr = {
   },
   toolRow: {
     newFile: "nouveau fichier",
+    running: "en cours",
   },
   toolView: {
     verb: { read: "Lecture", edit: "Modification", run: "Commande", search: "Recherche", web: "Web", agent: "Agent" },

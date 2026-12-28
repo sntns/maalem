@@ -34,6 +34,7 @@ import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
+import { hosting, shown, windowHooks } from "@/lib/frames";
 import { askNewWindow, NEW_WINDOW_EVENT } from "@/lib/newwindow";
 import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
@@ -169,8 +170,10 @@ const onKey = (e: KeyboardEvent) => {
 };
 const onNewWindow = (e: Event) => {
   e.preventDefault();
-  void askNewWindow(store, store.openWorkspaceWindow);
+  if (shown.value) windowHooks.ask();
+  else hosting?.newWindow(); // another daemon's page is over this one: its workspaces are the ones to offer
 };
+windowHooks.ask = () => void askNewWindow(store, store.openWorkspaceWindow);
 watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
 watch(

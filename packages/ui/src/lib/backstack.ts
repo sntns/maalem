@@ -1,3 +1,4 @@
+import { backHooks, framed, hosting, shown } from "@/lib/frames";
 import { computed, nextTick, onScopeDispose, shallowReactive, watch } from "vue";
 
 /**
@@ -79,8 +80,16 @@ export function useBackLayer(layer: Layer): void {
 /** Ties the layers to the window's history, while `enabled` (the phone layout). Once, from the root component. */
 export function useBackButton(enabled: () => boolean, win: Window = window): void {
   const open = () => (enabled() ? layers.filter((l) => l.open()) : []);
-  const depth = computed(() => open().length);
-  const stack = createBackStack(win.history, () => depth.value, () => open().sort((a, b) => b.order - a.order)[0]?.close());
+  const closeOwn = () => open().sort((a, b) => b.order - a.order)[0]?.close();
+  backHooks.closeTop = closeOwn;
+  if (framed) {
+    // the history is the host's: it is only told how deep this page is
+    watch(() => open().length, (n) => framed!.host.backDepth(framed!.daemon, n), { immediate: true, flush: "post" });
+    return;
+  }
+  // with a frame on screen, "back" is about what is open in it
+  const depth = computed(() => (shown.value ? open().length : (hosting?.depth.value ?? 0)));
+  const stack = createBackStack(win.history, () => depth.value, () => (shown.value ? closeOwn() : hosting?.closeBack()));
   installed = stack;
   const popped = () => {
     // an older entry may carry the address of another workspace

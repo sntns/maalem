@@ -1,8 +1,11 @@
 /**
- * Maalem desktop shell. A thin Electron window on a Maalem daemon: no Node in the page, no preload,
- * all the logic stays in the daemon (so the shell is the same for a local and a remote daemon).
+ * Maalem desktop shell. A thin Electron window: no Node in the page, no preload, all the logic stays in the daemon.
+ *
+ * Like the phone app, the window shows the hosted service's page (all the person's daemons); the app also runs a daemon on this
+ * machine unless told not to (menu, `shell.ts`), and shows that daemon's own page while it is not paired or the service is away.
  *
  *   MAALEM_URL=https://host:4317   open a remote daemon (sign in with your token on its login page)
+ *   MAALEM_SERVICE=https://…       another hosted service than the paired one or maalem.dev
  *   (default)                      start the local daemon with Bun, or attach to the one already running
  *   MAALEM_DATA, PORT, MAALEM_BUN  forwarded to / used for the local daemon
  *   MAALEM_DEBUG_PORT=9333         Chromium remote debugging on 127.0.0.1 (DevTools front-ends, scripts)
@@ -12,13 +15,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, Menu, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 import { texts } from "./texts.js";
 import { besideWindow, DEFAULT_SIZE, placeWindow, readWindows, searchOf, windowShowing, writeWindows, type SavedWindow } from "./windows.js";
+import { DEFAULT_SERVICE, pairedService, readShellConfig, staysInApp, viewFor, writeShellConfig, type View } from "./shell.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
 // Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
@@ -40,7 +44,13 @@ let pages: BrowserWindow[] = [];
 /** The page that says why there is no daemon; it takes the place of all of them. */
 let failing: BrowserWindow | undefined;
 const front = () => failing ?? pages.at(-1);
+/** The page every window is on, and this machine's daemon (undefined when the app runs none). */
 let appBase: string | undefined;
+let localUrl: string | undefined;
+const remoteUrl = process.env.MAALEM_URL?.replace(/\/+$/, "");
+let shellConfig = readShellConfig(dataDir);
+const serviceUrl = () => (process.env.MAALEM_SERVICE ?? pairedService(dataDir) ?? DEFAULT_SERVICE).replace(/\/+$/, "");
+const answers = (url: string) => fetch(url, { signal: AbortSignal.timeout(4000) }).then(() => true, () => false);
 let updates: ReturnType<typeof setupUpdates> | undefined;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -142,16 +152,60 @@ async function stopLocalDaemon(): Promise<void> {
 
 /** After a stop that led nowhere (an update that failed to install): the open windows find their daemon again on the same port. */
 async function restartLocalDaemon(): Promise<void> {
-  if (daemon || !stopping || !appBase || quitting) return;
-  const base = await localBase(Number(new URL(appBase).port));
+  if (daemon || !stopping || !localUrl || quitting) return;
+  const base = await localBase(Number(new URL(localUrl).port));
   await signInLocally(base);
-  if (base === appBase) return;
+  if (base === localUrl) return;
+  const onIt = appBase === localUrl;
   const open = pages.map((w) => ({ w, search: searchOf(urlOf(w), origin()) ?? "" }));
+  localUrl = base;
+  if (!onIt) return;
   appBase = base;
-  for (const { w, search } of open) {
-    shown.set(w, `${base}/${search}`);
-    void w.loadURL(`${base}/${search}`);
+  for (const { w, search } of open) load(w, search);
+}
+
+/** The page to open the window on: the service's when that is what is asked for and it answers, else this machine's. */
+async function pageFor(view: View): Promise<string> {
+  if (remoteUrl) return remoteUrl;
+  const service = serviceUrl();
+  if (view === "local" && localUrl) return localUrl;
+  if (await answers(service)) return service;
+  if (localUrl) return localUrl;
+  throw new Error(`${service} does not answer: check the connection, or run a daemon on this machine (menu).`);
+}
+
+/** The person picks the other page in the menu. The window in front goes there; the others were on workspaces of the first one. */
+async function show(view: View) {
+  shellConfig = { ...shellConfig, view };
+  writeShellConfig(dataDir, shellConfig);
+  try {
+    const base = await pageFor(view);
+    if (base !== appBase || failing) {
+      saveWindows();
+      appBase = base;
+      const reason = failing, w = pages.at(-1);
+      failing = undefined;
+      for (const other of pages.slice(0, -1)) other.close();
+      if (w) load(w, "");
+      else await openWindow("");
+      reason?.destroy();
+    }
+  } catch (e) {
+    console.error("maalem:", e);
   }
+  menu();
+}
+
+/** Turning the daemon on or off starts the app over: it stops (or starts) with it. */
+async function setDaemon(run: boolean) {
+  if (!run && daemon) {
+    const t = texts(app.getLocale());
+    const { response } = await dialog.showMessageBox({ type: "warning", message: t.stopDaemon, detail: t.stopDaemonDetail, buttons: [t.stop, t.later], defaultId: 1, cancelId: 1 });
+    if (response !== 0) return menu(); // the box was ticked off by the click: put it back
+  }
+  writeShellConfig(dataDir, { ...shellConfig, daemon: run });
+  relaunch();
+  app.quit();
 }
 
 /** The owner's token (written by the daemon at first start) becomes the session cookie: no token in a URL. */
@@ -161,11 +215,12 @@ async function signInLocally(base: string) {
   await session.defaultSession.cookies.set({ url: base, name: `maalem_token_${new URL(base).port}`, value: readFileSync(file, "utf8").trim(), httpOnly: true, sameSite: "strict", expirationDate: Date.now() / 1000 + 30 * 86400 });
 }
 
-/** Asked once per daemon: the interface it serves decides how the windows look. */
+/** Asked once per page: the interface it serves decides how the windows look. */
 let look: { base: string; options: Electron.BrowserWindowConstructorOptions } | undefined;
 async function lookOf(base: string): Promise<Electron.BrowserWindowConstructorOptions> {
   if (look?.base !== base) {
-    const html = await fetch(base, { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), () => "");
+    // with the windows' cookies: the service gives the interface only to who is signed in
+    const html = await session.defaultSession.fetch(base, { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), () => "");
     look = {
       base,
       options: { ...DEFAULT_SIZE, title: "Maalem", backgroundColor: "#0a0a0a", ...windowLook(process.platform, html), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } },
@@ -181,6 +236,12 @@ const urlOf = (w: BrowserWindow) => {
   const url = w.webContents.getURL();
   return searchOf(url, origin()) === undefined ? (shown.get(w) ?? "") : url;
 };
+function load(w: BrowserWindow, search: string) {
+  shown.set(w, `${appBase}/${search}`);
+  void w.loadURL(`${appBase}/${search}`);
+}
+/** The app's own pages: the one the windows are on, this machine's daemon and the service. */
+const ownOrigins = () => [appBase, localUrl, remoteUrl ? undefined : serviceUrl()].filter((u): u is string => !!u).map((u) => new URL(u).origin);
 /** Main display first. */
 const areas = () => {
   const main = screen.getPrimaryDisplay();
@@ -188,8 +249,8 @@ const areas = () => {
 };
 
 const windowsFile = () => path.join(app.getPath("userData"), "windows.json");
-/** The daemon the windows are on: the same address, or the same data for a local one (its port can change). */
-const windowsOf = () => process.env.MAALEM_URL?.replace(/\/+$/, "") ?? `local:${dataDir}`;
+/** What the windows are on: the same address, or the same data for this machine's daemon (its port can change). */
+const windowsOf = () => (appBase && appBase !== localUrl ? appBase : `local:${dataDir}`);
 let saving: ReturnType<typeof setTimeout> | undefined;
 /** Written down for the next start. Not when the last one has closed: that is how the app is quit, and it comes back then. */
 function saveWindows() {
@@ -224,7 +285,6 @@ async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   // macOS's Stage Manager moves a new window away from its strip, even one that was put there: said again, it is obeyed
   if (saved && !saved.fullScreen) w.setBounds(bounds);
   if (saved?.maximized && !saved.fullScreen) w.maximize();
-  shown.set(w, url);
   pages.push(w);
   w.on("focus", () => {
     pages = [...pages.filter((x) => x !== w), w];
@@ -243,7 +303,7 @@ async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   });
   // Windows logs off or shuts down without `will-quit`: ask at least, the system decides how long the daemon has
   w.on("session-end", () => void (stopping || stopLocalDaemon()));
-  void w.loadURL(url);
+  load(w, search);
 }
 
 /** For the callers that do not wait: a window that could not open is said, not lost. */
@@ -256,7 +316,7 @@ function bringForward(w: BrowserWindow | undefined) {
 }
 
 /**
- * Links leave the app (system browser); a window never navigates away from the daemon. Same rules for every window of the app: its own
+ * Links leave the app (system browser); a window never leaves the app's pages, except to sign in. Same rules for every window of the app: its own
  * pages may open one (one per workspace: the one already on it comes forward instead), anything else goes to the system browser.
  */
 function harden(wc: Electron.WebContents) {
@@ -266,12 +326,12 @@ function harden(wc: Electron.WebContents) {
       openAsked(search);
       return { action: "deny" };
     }
-    if (URL.canParse(url) && new URL(url).origin === origin()) return { action: "allow", overrideBrowserWindowOptions: look?.options };
+    if (URL.canParse(url) && ownOrigins().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look?.options };
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
   wc.on("will-navigate", (e, url) => {
-    if (new URL(url).origin !== origin()) {
+    if (!staysInApp(wc.getURL(), url, ownOrigins())) {
       e.preventDefault();
       if (/^https?:/.test(url) && !actionOf(url)) void shell.openExternal(url); // an order of `showFailure`'s page is not a page to open
     }
@@ -309,12 +369,21 @@ function askNewWindow() {
 
 function menu() {
   const t = texts(app.getLocale());
+  // the local page or the service's; a window opened on a remote daemon has neither choice
+  const view = appBase && appBase === localUrl ? "local" : "hosted";
+  const where: Electron.MenuItemConstructorOptions[] = remoteUrl ? [] : [
+    { label: t.allMachines, type: "radio", checked: view === "hosted", click: () => void show("hosted") },
+    { label: t.thisMachine, type: "radio", checked: view === "local", enabled: !!localUrl, click: () => void show("local") },
+    { type: "separator" },
+    { label: t.runDaemon, type: "checkbox", checked: shellConfig.daemon, click: (item) => void setDaemon(item.checked) },
+    { type: "separator" },
+  ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
       { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: askNewWindow }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
       { role: "editMenu" },
-      { label: t.view, submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
+      { label: t.view, submenu: [...where, { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
       { label: t.help, submenu: [{ label: t.checkForUpdates, click: () => void updates?.check(true) }, { label: t.releaseNotes, click: () => void shell.openExternal(releasesPage()) }] },
     ]),
@@ -326,17 +395,19 @@ app.whenReady().then(async () => {
   if (!firstInstance) return;
   menu();
   try {
-    const remote = process.env.MAALEM_URL;
-    const base = remote ? remote.replace(/\/+$/, "") : await localBase();
-    if (!remote) await signInLocally(base);
-    appBase = base;
+    if (!remoteUrl && shellConfig.daemon) {
+      localUrl = await localBase();
+      await signInLocally(localUrl);
+    }
+    appBase = await pageFor(viewFor(shellConfig, !!pairedService(dataDir)));
     await openWindows();
+    menu();
   } catch (e) {
     console.error("maalem: startup failed:", e);
     showFailure(e instanceof StartError ? e.failure : { kind: "start", reason: e instanceof Error ? e.message : String(e) });
   }
   // also without a daemon: a new version may be what is missing
-  updates = setupUpdates({ base: () => appBase, window: front, progress: (part) => pages.forEach((w) => w.setProgressBar(part)), stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
+  updates = setupUpdates({ base: () => localUrl ?? remoteUrl, window: front, progress: (part) => pages.forEach((w) => w.setProgressBar(part)), stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
 });
 /** Starts the app over once this process has ended. */
 function relaunch() {

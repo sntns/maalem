@@ -1,21 +1,20 @@
 <script setup lang="ts">
-import { Copy, FolderOpen, FolderSearch, GitCompareArrows, X } from "@lucide/vue";
-import { INPUT_PLACEHOLDER as PLACEHOLDER, recipeAsksInput } from "@maalem/protocol";
+import { Copy, FolderOpen, FolderSearch, GitCompareArrows, Pencil, X } from "@lucide/vue";
+import { recipeAsksInput, type Recipe } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import AgentSelect from "./AgentSelect.vue";
 import FileTab from "./FileTab.vue";
 import FolderPicker from "./FolderPicker.vue";
 import PageField from "./PageField.vue";
 import PageForm from "./PageForm.vue";
 import PageRow from "./PageRow.vue";
+import RecipeForm from "./RecipeForm.vue";
 import PageSection from "./PageSection.vue";
 import SettingRow from "./SettingRow.vue";
 import SidebarRepos from "./SidebarRepos.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { copyText, type MenuItem } from "@/lib/contextmenu";
 import { shortHome } from "@/lib/history";
 import { allPreviewEntries } from "@/lib/preview";
@@ -25,7 +24,7 @@ import { useMaalem } from "@/stores/maalem";
 
 /** The Workspace page's first tab: the repositories, how a new session starts, the recipes, the Preview's tabs, and the workspace itself. */
 defineProps<{ found?: string }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const store = useMaalem();
 const ws = computed(() => store.workspace!);
 
@@ -65,18 +64,23 @@ const pickFile = (repoId: string, file: string) => (browsed.value = { repoId, pa
 
 // ---- recipes
 const addingRecipe = ref(false);
-const blank = () => ({ name: "", description: "", agent: "", model: "", mode: "", prompt: "", taskTitle: "" });
-const recipe = ref(blank());
-const recipeOk = computed(() => !!recipe.value.name.trim() && !!(recipe.value.agent || recipe.value.model.trim() || recipe.value.mode.trim() || recipe.value.prompt.trim() || recipe.value.taskTitle.trim()));
-function addRecipe() {
-  const r = recipe.value;
-  store.addRecipe({ name: r.name.trim(), ...(r.description.trim() ? { description: r.description.trim() } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.model.trim() ? { model: r.model.trim() } : {}), ...(r.mode.trim() ? { mode: r.mode.trim() } : {}), ...(r.prompt.trim() ? { prompt: r.prompt } : {}), ...(r.taskTitle.trim() ? { taskTitle: r.taskTitle.trim() } : {}) });
-  recipe.value = blank();
-  addingRecipe.value = false;
-}
+/** The recipe being changed: its form takes the place of its row. */
+const editing = ref("");
+const triggerLine = ({ trigger: tr }: Recipe) => {
+  if (!tr) return "";
+  if (tr.kind === "issue") return t("workspaceView.recipeOnIssue", { label: tr.label });
+  // 4 January 2026 is a Sunday: day 0
+  const day = tr.day === undefined ? t("workspaceView.triggerDaily") : new Date(2026, 0, 4 + tr.day).toLocaleDateString(locale.value, { weekday: "long" });
+  return t("workspaceView.recipeAt", { day, time: tr.time });
+};
 const agentLabel = (id: string) => store.agents.find((a) => a.id === id)?.label ?? id;
-const recipeText = (r: (typeof store.wsRecipes)[number]) =>
-  [r.description, r.agent && agentLabel(r.agent), r.model, r.mode && t("workspaceView.recipeMode", { mode: r.mode }), r.taskTitle && t("workspaceView.recipeTask", { title: r.taskTitle }), recipeAsksInput(r) && t("workspaceView.recipeAsksInput"), r.prompt && `« ${r.prompt} »`].filter(Boolean).join(" · ");
+const recipeText = (r: Recipe) =>
+  [triggerLine(r), r.description, r.agent && agentLabel(r.agent), r.model, r.mode && t("workspaceView.recipeMode", { mode: r.mode }), r.taskTitle && t("workspaceView.recipeTask", { title: r.taskTitle }), recipeAsksInput(r) && t("workspaceView.recipeAsksInput"), r.prompt && `« ${r.prompt} »`].filter(Boolean).join(" · ");
+
+const recipeMenu = (r: Recipe): MenuItem[] => [
+  { label: t("workspaceView.editRecipe"), icon: Pencil, action: () => (editing.value = r.id) },
+  { label: t("workspaceView.deleteRecipe"), icon: X, danger: true, action: () => store.deleteRecipe(r.id) },
+];
 
 // ---- the Preview's tabs
 const allKeys = computed(() => allPreviewEntries.value.map((e) => e.key));
@@ -133,20 +137,13 @@ const others = computed(() => otherSettings(store.settingSchema));
 
   <PageSection :title="t('workspacePage.sections.recipes')" place="recipes" :empty="store.wsRecipes.length || addingRecipe ? undefined : t('workspaceView.noRecipes')">
     <template v-if="store.isAdmin" #action><Button size="sm" variant="outline" :aria-expanded="addingRecipe" @click="addingRecipe = !addingRecipe">{{ t("workspaceView.addRecipe") }}</Button></template>
-    <template v-if="addingRecipe" #form>
-      <PageForm :submit="t('workspaceView.add')" :disabled="!recipeOk" @submit="addRecipe" @cancel="addingRecipe = false">
-        <PageField :label="t('workspaceView.recipeName')"><Input v-model="recipe.name" :placeholder="t('workspaceView.recipeNameExample')" class="bg-background text-[0.8125rem] dark:bg-background" /></PageField>
-        <PageField :label="t('workspaceView.recipeDescription')"><Input v-model="recipe.description" class="bg-background text-[0.8125rem] dark:bg-background" /></PageField>
-        <PageField :label="t('workspaceView.recipePrompt')" wide :hint="t('workspaceView.recipesHelp', { placeholder: PLACEHOLDER })"><Textarea v-model="recipe.prompt" rows="3" class="bg-background text-[0.8125rem] dark:bg-background" :placeholder="t('workspaceView.recipePromptExample', { placeholder: PLACEHOLDER })" /></PageField>
-        <PageField :label="t('newSession.agent')"><AgentSelect v-model="recipe.agent" :agents="store.agents" :empty="t('workspaceView.defaultAgent')" class="[&>button]:rounded-lg [&>button]:text-[0.8125rem]" /></PageField>
-        <PageField :label="t('workspaceView.recipeModel')"><Input v-model="recipe.model" :placeholder="t('workspaceView.agentsOwn')" class="bg-background text-[0.8125rem] dark:bg-background" /></PageField>
-        <PageField :label="t('workspaceView.recipeModeField')"><Input v-model="recipe.mode" list="recipe-modes" :placeholder="t('workspaceView.workspacesOwn')" class="bg-background text-[0.8125rem] dark:bg-background" /><datalist id="recipe-modes"><option value="plan" /><option value="acceptEdits" /><option value="default" /></datalist></PageField>
-        <PageField :label="t('workspaceView.recipeTaskField')"><Input v-model="recipe.taskTitle" :placeholder="t('page.none')" class="bg-background text-[0.8125rem] dark:bg-background" /></PageField>
-      </PageForm>
+    <template v-if="addingRecipe" #form><RecipeForm @done="addingRecipe = false" /></template>
+    <template v-for="r in store.wsRecipes" :key="r.id">
+      <RecipeForm v-if="editing === r.id" :recipe="r" @done="editing = ''" />
+      <PageRow v-else :label="r.name" :menu="store.isAdmin ? recipeMenu(r) : undefined">
+        <template #hint><span class="line-clamp-2" :title="recipeText(r)">{{ recipeText(r) }}</span></template>
+      </PageRow>
     </template>
-    <PageRow v-for="r in store.wsRecipes" :key="r.id" :label="r.name" :menu="store.isAdmin ? [{ label: t('workspaceView.deleteRecipe'), icon: X, danger: true, action: () => store.deleteRecipe(r.id) }] : undefined">
-      <template #hint><span class="line-clamp-2" :title="recipeText(r)">{{ recipeText(r) }}</span></template>
-    </PageRow>
   </PageSection>
 
   <PageSection :title="t('workspacePage.sections.preview')" place="preview" :hint="t('workspaceView.previewHint')">

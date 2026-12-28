@@ -184,6 +184,8 @@ export const transcriptEn: typeof transcriptFr = {
     working: "The agent is working",
   },
   artifacts: {
+    published: "Published by the agent",
+    openOnClaude: "Open on claude.ai",
     title: "Documents",
     loading: "Loading…",
     enlarge: "Enlarge",

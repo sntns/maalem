@@ -21,6 +21,7 @@ export function createGovernance(d: {
   // Checks: commands the workspace runs in a session's worktree; results are events folded per session.
   const wsRecipes = computed(() => recipes.value.filter((r) => r.workspaceId === workspace.value?.id));
   const addRecipe = (r: Omit<Extract<ClientMessage, { t: "recipe_add" }>, "t" | "workspaceId">) => workspace.value && send({ t: "recipe_add", workspaceId: workspace.value.id, ...r });
+  const updateRecipe = (id: string, r: Omit<Extract<ClientMessage, { t: "recipe_update" }>, "t" | "id">) => send({ t: "recipe_update", id, ...r });
   const deleteRecipe = (id: string) => send({ t: "recipe_delete", id });
   const wsChecks = computed(() => checks.value.filter((c) => c.workspaceId === workspace.value?.id));
   const checkResults = computed(() => foldChecks(events[selectedId.value ?? ""] ?? []));
@@ -35,5 +36,5 @@ export function createGovernance(d: {
   const addLink = (from: LinkEnd, to: LinkEnd, kind: LinkKind, note?: string) => workspace.value && send({ t: "link_add", workspaceId: workspace.value.id, from, to, kind, ...(note?.trim() ? { note: note.trim() } : {}) });
   const deleteLink = (id: string) => send({ t: "link_delete", id });
   const linkContext = (id: string, session: string) => send({ t: "link_context", id, session });
-  return { rules, checks, recipes, links, wsRules, addRule, deleteRule, wsRecipes, addRecipe, deleteRecipe, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsLinks, linksOf, addLink, deleteLink, linkContext };
+  return { rules, checks, recipes, links, wsRules, addRule, deleteRule, wsRecipes, addRecipe, updateRecipe, deleteRecipe, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsLinks, linksOf, addLink, deleteLink, linkContext };
 }

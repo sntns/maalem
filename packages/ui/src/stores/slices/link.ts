@@ -1,3 +1,4 @@
+import { framed, showDaemon } from "@/lib/frames";
 import { PROTOCOL_VERSION, isServerMessage, type RelayUserInfo, type ServerMessage, type ClientMessage, type UserInfo } from "@maalem/protocol";
 import { computed, ref, type Ref } from "vue";
 import type { createRelay } from "./relay";
@@ -9,7 +10,7 @@ import { writePlace } from "@/lib/place";
 import { routeOfAddress, type Route } from "@/lib/route";
 import type { createRpc } from "@/lib/rpc";
 import { RtcSocket } from "@/lib/rtcsocket";
-import { adoptDaemonUi, PIN_CACHE, releasePin, type DaemonFile } from "@/lib/uiadopt";
+import { adoptDaemonUi, PIN_CACHE, pinDaemonUi, releasePin, type DaemonFile } from "@/lib/uiadopt";
 
 /**
  * The way to the daemon: signing in, the socket (or the WebRTC channel through the hosted service), which daemon is on screen,
@@ -73,11 +74,12 @@ export function createLink(d: {
       },
       reload: () => location.reload(),
       storage: sessionStorage,
+      framed: !!framed,
     };
     const mine = document.querySelector('script[type="module"][src]')?.getAttribute("src") ?? undefined;
     const daemon = chosenDaemon();
     const result = await adoptDaemonUi({ mine, daemon, fetchFile: fetchUiFile, env });
-    if (result === "unsupported" && connected.value) await releasePin(env, daemon);
+    if (result === "unsupported" && connected.value && !framed) await releasePin(env, daemon);
   }
   // the service worker that serves an adopted build asks an open page to fetch the assets that were not cached at adoption
   if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -188,17 +190,26 @@ export function createLink(d: {
    * open files) belongs to the other daemon.
    */
   function switchDaemon(id: string, workspace: string, session?: string) {
-    rememberDaemon(id);
     for (const storage of [sessionStorage, localStorage]) {
       if (workspace) storage.setItem("maalem.workspace", workspace);
       else storage.removeItem("maalem.workspace");
     }
     writePlace(session ? { session, detail: true } : {}, sessionStorage, localStorage);
+    // a phone or a browser without the list of daemons (opened directly) has nothing to keep alive: it loads the page again
+    if (relay.value && showDaemon(id, workspace, session, { own: () => currentDaemon.value, leave: leaveDaemon })) {
+      // the one to come back to after the app was closed, without changing which daemon this page is on
+      localStorage.setItem("maalem.relayDaemon", id);
+      return;
+    }
+    rememberDaemon(id);
     const url = new URL(location.href);
     if (workspace) url.searchParams.set("w", workspace);
     else url.searchParams.delete("w");
     url.searchParams.set("d", id);
-    beforeLeaving(() => location.replace(url));
+    const go = () => beforeLeaving(() => location.replace(url));
+    // that daemon's interface, when it is kept here, is served by this load instead of a second one (no Cache Storage over plain HTTP)
+    if (typeof caches === "undefined") go();
+    else void pinDaemonUi({ caches }, id).catch(() => {}).then(go);
   }
   /** A workspace asked for on another daemon: kept while the page switches to it. */
   const PENDING_WORKSPACE = "maalem.newWorkspace";
@@ -218,6 +229,7 @@ export function createLink(d: {
   }
   /** Back to the list of daemons. */
   function leaveDaemon() {
+    if (framed) return framed.host.home();
     forgetDaemon();
     const url = new URL(location.href);
     url.searchParams.delete("d"); // else the next reload would go back to it
@@ -242,7 +254,7 @@ export function createLink(d: {
       conn?.close();
       await fetch("/auth/logout", { method: "POST" }).catch(() => {});
       forgetDaemon();
-      return void location.assign("/");
+      return void (framed ? window.top! : window).location.assign("/");
     }
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
     conn?.close();

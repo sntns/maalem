@@ -1,4 +1,4 @@
-import type { ApprovalRule, CheckDef, LinkEnd, LinkKind, Recipe, SessionLink } from "@maalem/protocol";
+import type { ApprovalRule, CheckDef, LinkEnd, LinkKind, Recipe, RecipeTrigger, SessionLink } from "@maalem/protocol";
 import { Repo } from "./shared.js";
 
 /** What a workspace admin configures: checks, approval rules, recipes, session links. */
@@ -35,12 +35,41 @@ export class GovernanceRepo extends Repo {
       id: r.id as string, workspaceId: r.workspace_id as string, name: r.name as string, createdAt: r.created_at as number,
       ...(r.description ? { description: r.description as string } : {}), ...(r.agent ? { agent: r.agent as string } : {}), ...(r.model ? { model: r.model as string } : {}),
       ...(r.mode ? { mode: r.mode as string } : {}), ...(r.prompt ? { prompt: r.prompt as string } : {}), ...(r.task_title ? { taskTitle: r.task_title as string } : {}), ...(r.created_by ? { createdBy: r.created_by as string } : {}),
+      ...(r.trigger_json ? { trigger: JSON.parse(r.trigger_json as string) as RecipeTrigger } : {}), ...(r.trigger_by ? { triggerBy: r.trigger_by as string } : {}),
     }));
   }
 
   addRecipe(r: Recipe): void {
     this.db.query("INSERT INTO recipes (id, workspace_id, name, description, agent, model, mode, prompt, task_title, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(r.id, r.workspaceId, r.name, r.description ?? null, r.agent ?? null, r.model ?? null, r.mode ?? null, r.prompt ?? null, r.taskTitle ?? null, r.createdBy ?? null, r.createdAt);
+  }
+
+  updateRecipe(r: Recipe): void {
+    this.db.query("UPDATE recipes SET name = ?, description = ?, agent = ?, model = ?, mode = ?, prompt = ?, task_title = ? WHERE id = ?")
+      .run(r.name, r.description ?? null, r.agent ?? null, r.model ?? null, r.mode ?? null, r.prompt ?? null, r.taskTitle ?? null, r.id);
+  }
+
+  /** Sets (or removes) what makes a recipe start by itself. A schedule counts from `now`: it does not fire for a time already past. */
+  setRecipeTrigger(id: string, trigger: RecipeTrigger | undefined, by: string, now: number): void {
+    this.db.query("UPDATE recipes SET trigger_json = ?, trigger_by = ?, fired_at = ? WHERE id = ?")
+      .run(trigger ? JSON.stringify(trigger) : null, trigger ? by : null, trigger?.kind === "schedule" ? now : null, id);
+  }
+
+  recipeFiredAt(id: string): number {
+    return (this.db.query("SELECT fired_at FROM recipes WHERE id = ?").get(id) as { fired_at: number | null } | null)?.fired_at ?? 0;
+  }
+
+  markRecipeFired(id: string, ts: number): void {
+    this.db.query("UPDATE recipes SET fired_at = ? WHERE id = ?").run(ts, id);
+  }
+
+  /** Records that the recipe took `key` (an issue); false when it already had. */
+  takeRecipeRun(recipeId: string, key: string, ts: number): boolean {
+    return this.db.query("INSERT OR IGNORE INTO recipe_runs (recipe_id, key, ts) VALUES (?, ?, ?)").run(recipeId, key, ts).changes > 0;
+  }
+
+  recipeRunsSince(recipeId: string, since: number): number {
+    return (this.db.query("SELECT COUNT(*) AS n FROM recipe_runs WHERE recipe_id = ? AND ts >= ?").get(recipeId, since) as { n: number }).n;
   }
 
   deleteRecipe(id: string): void {

@@ -3,6 +3,7 @@ import DOMPurify from "dompurify";
 import { Marked, type Tokens } from "marked";
 import { parseFileLink, type FileLink } from "@/lib/filelink";
 import { highlightHtml } from "@/lib/highlight";
+import { fenceFrontMatter } from "@/lib/frontmatter";
 
 // Agent output is untrusted: everything goes through DOMPurify, links are forced to open safely.
 if (DOMPurify.isSupported) DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -68,7 +69,7 @@ let version = 0;
 async function render(text: string) {
   const v = ++version;
   const eng = props.bubble ? mdBubble : md;
-  const tokens = eng.lexer(text);
+  const tokens = eng.lexer(props.bubble ? text : fenceFrontMatter(text));
   html.value = DOMPurify.sanitize(eng.parser(tokens)); // immediate, plain code blocks
   const fences = tokens.filter((t): t is Tokens.Code => t.type === "code");
   let upgraded = false;

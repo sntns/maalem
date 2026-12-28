@@ -182,6 +182,8 @@ export const transcriptFr = {
     working: "L'agent travaille",
   },
   artifacts: {
+    published: "Publiés par l'agent",
+    openOnClaude: "Ouvrir sur claude.ai",
     title: "Documents",
     loading: "Chargement…",
     enlarge: "Agrandir",

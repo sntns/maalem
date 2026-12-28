@@ -93,6 +93,11 @@ export interface AgentProvider {
    */
   toolMeta?(meta: unknown): { name?: string; parentId?: string | null };
   /**
+   * What a finished tool call published for people to look at (a page, a document): the file it sent and where it now is.
+   * Undefined for every other call. The daemon decides whether it takes the file.
+   */
+  published?(toolName: string, input: unknown, output: string): { file: string; url: string; title?: string } | undefined;
+  /**
    * The permission mode that picking this option of a permission request puts the agent in (Claude's "leave plan mode and
    * stop asking"). The daemon refuses such a choice to whoever may not use the mode; without this it cannot tell.
    */
@@ -169,10 +174,23 @@ export interface PullRequestAccess {
   mergeMethods: readonly ("merge" | "squash" | "rebase")[];
 }
 
+/** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+}
+
 export interface DaemonContributions {
   agents?: AgentProvider[];
   /** A forge's pull requests, for the daemon's own checks before an agent merges (who may act is the daemon's to decide). */
   pullRequests?: PullRequestAccess;
+  /**
+   * The open issues carrying `label` of the repository checked out in `dir`; an empty list when the repository is not on this
+   * forge. Recipes started by an issue ask every extension that has this.
+   */
+  issues?(dir: string, label: string): Promise<Issue[]>;
   /** Settings of this extension, shown in the settings page. Keys must start with `<extension id>.`. */
   settings?: SettingDef[];
   /**

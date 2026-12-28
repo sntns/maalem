@@ -1,3 +1,4 @@
+import { captureArtifact, dropArtifacts, toolOutput } from "./artifacts.js";
 import { BACKGROUND_LOST_NOTICE, backgroundTasksStarted, canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -519,6 +520,29 @@ export class Session {
     if (this.state === "closed") throw new Error("the session was closed while its agent started");
   }
 
+  /** Tool calls under way, for providers that publish: what they were given arrives before, and apart from, how they ended. */
+  private calls = new Map<string, { name?: string; input?: unknown }>();
+
+  private keepPublished(provider: AgentProvider, update: unknown, name?: string): void {
+    if (!provider.published) return;
+    const u = update as { sessionUpdate?: string; toolCallId?: string; status?: string; rawInput?: unknown; content?: unknown; rawOutput?: unknown };
+    if ((u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") || !u.toolCallId) return;
+    const call = this.calls.get(u.toolCallId) ?? {};
+    if (name) call.name = name;
+    if (u.rawInput && typeof u.rawInput === "object" && Object.keys(u.rawInput).length) call.input = u.rawInput;
+    if (u.status !== "completed" && u.status !== "failed") return void this.calls.set(u.toolCallId, call);
+    this.calls.delete(u.toolCallId);
+    if (u.status !== "completed" || !call.name) return;
+    try {
+      const page = provider.published(call.name, call.input, toolOutput(u));
+      if (!page) return;
+      const kept = captureArtifact({ dataDir: this.services.dataDir, session: this.id, toolCallId: u.toolCallId, file: page.file, title: page.title, mounts: this.mounts.map((m) => m.dir) });
+      if (kept) this.emit("artifact", { ...kept, url: page.url });
+    } catch (e) {
+      console.warn(`could not keep a published page: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
   /** What the agent may ask of us, answered by this session. */
   private clientSide(provider: AgentProvider): ClientSide {
     return {
@@ -526,6 +550,7 @@ export class Session {
         if (this.replaying) return; // history we already stored
         const { name, parentId } = provider.toolMeta?.((params.update as { _meta?: unknown })._meta) ?? {};
         this.emit("update", { ...params.update, ...(name ? { toolName: name } : {}), ...(parentId ? { parentToolCallId: parentId } : {}) });
+        this.keepPublished(provider, params.update, name);
         this.adoptAgentTitle(params.update);
         // during a turn started here, its end says what changed; while the agent session opens, its updates are history
         if (!turnRunning(this.state, this.turnClaimed) && this.state !== "starting" && !this.options.restoring) this.changes.watchOutside(params.update);
@@ -740,6 +765,7 @@ export class Session {
       await Promise.all(this.mounts.map((m) => dropTrees(m.repoRoot, this.id)));
       await removeAttachments(this.attachmentsDir).catch((e) => console.warn(`[${this.id}] attachments not removed: ${errMsg(e)}`));
       this.store.sessions.deleteSession(this.id);
+      dropArtifacts(this.services.dataDir, this.id);
     }
   }
 

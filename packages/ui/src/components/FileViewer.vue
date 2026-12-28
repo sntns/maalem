@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Code, Eye } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import HighlightedLine from "./HighlightedLine.vue";
@@ -60,7 +61,7 @@ watch(
           <span class="truncate">{{ file.path }}</span>
           <span v-if="badge" class="shrink-0 rounded bg-amber-500/15 px-1.5 text-[0.625rem] text-amber-300">{{ badge }}</span>
           <a v-if="data" :href="data" :download="file.path.split('/').pop()" class="ml-auto shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent">{{ t("artifacts.download") }}</a>
-          <button v-if="rendered" type="button" class="ml-auto shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent" @click="source = !source">{{ source ? t("artifacts.preview") : t("artifacts.source") }}</button>
+          <button v-if="rendered" type="button" class="ml-auto grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="source ? t('artifacts.preview') : t('artifacts.source')" :aria-label="source ? t('artifacts.preview') : t('artifacts.source')" @click="source = !source"><Eye v-if="source" class="size-3.5" /><Code v-else class="size-3.5" /></button>
           <slot />
         </div>
         <p v-if="file.content == null" class="p-6 text-sm text-muted-foreground">{{ t("fileViewer.loading") }}</p>

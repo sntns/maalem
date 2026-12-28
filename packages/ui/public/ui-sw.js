@@ -14,17 +14,23 @@ async function pinned() {
   return hit ? hit.json().catch(() => undefined) : undefined;
 }
 
-/** Asks the open pages, one after the other, to fetch `path` from the daemon; the first that has it wins. */
+/**
+ * Asks the open pages, all at once, to fetch `path` from their daemon; the first that has it wins. One that does not answer (still
+ * starting, the one asking included) must not hold the others back.
+ */
 async function fromDaemon(path) {
-  for (const client of await self.clients.matchAll({ type: "window" })) {
-    const got = await new Promise((resolve) => {
-      const ch = new MessageChannel();
-      const timer = setTimeout(() => resolve(undefined), 25000);
-      ch.port1.onmessage = (m) => (clearTimeout(timer), resolve(m.data));
-      client.postMessage({ t: "ui-need", path }, [ch.port2]);
-    });
-    if (got) return got;
-  }
+  const clients = await self.clients.matchAll({ type: "window" });
+  if (!clients.length) return;
+  const asked = clients.map(
+    (client) =>
+      new Promise((resolve, reject) => {
+        const ch = new MessageChannel();
+        const timer = setTimeout(reject, 25000);
+        ch.port1.onmessage = (m) => (clearTimeout(timer), m.data ? resolve(m.data) : reject());
+        client.postMessage({ t: "ui-need", path }, [ch.port2]);
+      }),
+  );
+  return Promise.any(asked).catch(() => undefined);
 }
 
 /*
@@ -38,9 +44,29 @@ function offline() {
   return new Response(html, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
+/** A frame of the page (src/lib/frames.ts) says its daemon in its address: that daemon's build, or the service's own if not kept. */
+async function forFrame(request, daemon) {
+  const builds = await (await (await caches.open(PIN)).match("/builds"))?.json();
+  const cache = builds?.[daemon] && (await caches.open(`maalem-ui${builds[daemon]}`));
+  const net = await fetch(request).catch(() => undefined);
+  if (net && !(net.ok && /<script[^>]*type="module"/.test(await net.clone().text()))) return net;
+  return (cache && (await cache.match("/"))) || net || offline();
+}
+
+/** A file of any build kept: their names tell the builds apart. */
+async function fromAnyBuild(path) {
+  for (const name of await caches.keys()) {
+    if (!name.startsWith("maalem-ui/")) continue;
+    const hit = await (await caches.open(name)).match(path);
+    if (hit) return hit;
+  }
+}
+
 async function answer(request, path) {
+  const daemon = path === "/" && new URL(request.url).searchParams.get("d");
+  if (daemon) return forFrame(request, daemon);
   const pin = await pinned();
-  if (!pin) return path === "/" ? fetch(request).catch(offline) : fetch(request);
+  if (!pin) return path === "/" ? fetch(request).catch(offline) : ((await fromAnyBuild(path)) ?? fetch(request));
   const cache = await caches.open(pin.cache);
   if (path === "/") {
     // the sign-in page (or an error) is the service's own: only a signed-in person's page is replaced by the daemon's build
@@ -48,15 +74,18 @@ async function answer(request, path) {
     if (net && !(net.ok && /<script[^>]*type="module"/.test(await net.clone().text()))) return net;
     return (await cache.match("/")) ?? net ?? offline();
   }
-  const hit = await cache.match(path);
+  const hit = (await cache.match(path)) ?? (path.startsWith("/assets/") ? await fromAnyBuild(path) : undefined);
   if (hit) return hit;
+  // the service has the files of its own build: ask it before any daemon (an unknown name is not a file there)
+  const net = await fetch(request).catch(() => undefined);
+  if (net?.ok && !net.headers.get("content-type")?.startsWith("text/html")) return net;
   const got = await fromDaemon(path);
   if (got) {
     const res = new Response(got.data, { headers: { "content-type": got.mime } });
     await cache.put(path, res.clone());
     return res;
   }
-  return fetch(request);
+  return net ?? fetch(request);
 }
 
 self.addEventListener("fetch", (e) => {

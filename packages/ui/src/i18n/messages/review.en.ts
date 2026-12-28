@@ -101,6 +101,7 @@ export const reviewEn: typeof reviewFr = {
   turnStrip: { label: "All the turns", touches: "This turn touched {file}", files: "{count} file | {count} files" },
   reviewBar: { byTurn: "Turn by turn", pending: "Not on main yet", all: "Since the start", turn: "Turn {n}", of: "of {total}", outside: "Outside a message", outsideWhat: "Changes made outside a message sent from here (your own edits, or the agent driven elsewhere).", opening: "The agent, as the turn began", prev: "Previous turn", next: "Next turn (marks this one read)", readNext: "Read, next turn →", read: "Read", allRead: "All read", readAll: "Mark all read ({count})", reviewWhenIdle: "Once the agent has finished its turn", readAgain: "Mark to review again", commits: "{count} commit | {count} commits", onMain: "on main", more: "More", noPending: "Everything the session did is on the main branch.", noTurn: "No turn recorded yet: changes are noted from the next message on." },
   diffView: {
+    previewNow: "The file as it is now, not as that turn left it.",
     status: { added: "new", deleted: "deleted", renamed: "renamed" },
     loading: "Loading diff…",
     noChanges: "Nothing to review: the agent has not changed any file yet.",

@@ -17,6 +17,36 @@ export interface Recipe {
   taskTitle?: string;
   createdBy?: string;
   createdAt: number;
+  /** When set, the daemon starts the recipe by itself. */
+  trigger?: RecipeTrigger;
+  /** The admin who set the trigger: its sessions are theirs. */
+  triggerBy?: string;
+}
+
+/**
+ * What makes a recipe start by itself: a time of the day (of the week with `day`, 0 = Sunday) in the daemon's local time,
+ * or an open issue of a workspace repository carrying `label`. Such a session never runs in an unattended mode.
+ */
+export type RecipeTrigger = { kind: "schedule"; time: string; day?: number | undefined } | { kind: "issue"; label: string };
+
+export const TRIGGER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** The latest occurrence of a schedule at or before `now`, in local time. */
+export function lastDue(t: { time: string; day?: number | undefined }, now: number): number {
+  const [h, m] = t.time.split(":").map(Number) as [number, number];
+  const d = new Date(now);
+  d.setHours(h, m, 0, 0);
+  if (t.day !== undefined) d.setDate(d.getDate() - ((d.getDay() - t.day + 7) % 7));
+  if (d.getTime() > now) d.setDate(d.getDate() - (t.day === undefined ? 1 : 7));
+  return d.getTime();
+}
+
+/** Why this trigger cannot be put on this recipe; undefined when it can. */
+export function triggerProblem(r: Pick<Recipe, "prompt" | "taskTitle" | "mode">, t: RecipeTrigger): string | undefined {
+  if (isUnattendedMode(r.mode)) return "a recipe that starts by itself cannot use a mode where the agent acts without asking";
+  if (t.kind === "schedule" && recipeAsksInput(r)) return `a scheduled recipe has nobody to type its ${INPUT_PLACEHOLDER}`;
+  if (t.kind === "schedule" && !r.prompt?.trim()) return "a scheduled recipe needs a prompt";
+  return undefined;
 }
 
 export const INPUT_PLACEHOLDER = "{{input}}";
@@ -39,11 +69,11 @@ const fill = (text: string, input: string) => text.split(INPUT_PLACEHOLDER).join
  * What a recipe starts: the first prompt and the task title, with the person's input put in place.
  * Input given to a recipe that has no placeholder is appended to the prompt rather than lost.
  */
-export function applyRecipe(r: Pick<Recipe, "prompt" | "taskTitle">, input = ""): { prompt?: string; taskTitle?: string } {
+export function applyRecipe(r: Pick<Recipe, "prompt" | "taskTitle">, input = "", titleInput = input): { prompt?: string; taskTitle?: string } {
   const extra = input.trim();
   const holds = recipeAsksInput(r);
   let prompt = r.prompt ? fill(r.prompt, extra) : undefined;
   if (!holds && extra) prompt = prompt ? `${prompt}\n\n${extra}` : extra;
-  const taskTitle = r.taskTitle ? fill(r.taskTitle, extra).trim().slice(0, 200) : undefined;
+  const taskTitle = r.taskTitle ? fill(r.taskTitle, titleInput).trim().slice(0, 200) : undefined;
   return { ...(prompt ? { prompt } : {}), ...(taskTitle ? { taskTitle } : {}) };
 }

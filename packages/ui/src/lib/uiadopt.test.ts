@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { adoptDaemonUi, releasePin, PIN_CACHE, type AdoptEnv, type DaemonFile } from "./uiadopt";
+import { adoptDaemonUi, pinDaemonUi, releasePin, PIN_CACHE, type AdoptEnv, type DaemonFile } from "./uiadopt";
 
 class FakeCache {
   items = new Map<string, Response>();
@@ -108,4 +108,35 @@ test("a second daemon with the same build is remembered too", async () => {
   await adoptDaemonUi({ mine: "/assets/old.js", daemon: "mac", fetchFile: daemon("new"), env: e });
   await adoptDaemonUi({ mine: "/assets/new.js", daemon: "xenux", fetchFile: daemon("new"), env: e });
   expect(await releasePin(e, "xenux")).toBe(false);
+});
+
+describe("going from a daemon to another", () => {
+  const pinned = async (stores: Map<string, FakeCache>) => (await stores.get(PIN_CACHE)!.match("/pin"))?.clone().json();
+
+  test("each daemon's build is kept, and pinned again without fetching anything", async () => {
+    const { e, stores } = env();
+    await adoptDaemonUi({ mine: "/assets/service.js", daemon: "mac", fetchFile: daemon("a"), env: e });
+    await adoptDaemonUi({ mine: "/assets/a.js", daemon: "xenux", fetchFile: daemon("b"), env: e });
+    expect([...stores.keys()].sort()).toEqual(["maalem-ui-pin", "maalem-ui/assets/a.js", "maalem-ui/assets/b.js"]);
+    await pinDaemonUi(e, "mac");
+    expect(await pinned(stores)).toEqual({ build: "/assets/a.js", cache: "maalem-ui/assets/a.js", daemons: ["mac"] });
+    await pinDaemonUi(e, "xenux");
+    expect(await pinned(stores)).toMatchObject({ build: "/assets/b.js", daemons: ["xenux"] });
+  });
+  test("a daemon on the service's own build drops the pin, one never seen leaves it", async () => {
+    const { e, stores } = env();
+    await adoptDaemonUi({ mine: "/assets/service.js", daemon: "mac", fetchFile: daemon("service"), env: e });
+    await adoptDaemonUi({ mine: "/assets/service.js", daemon: "xenux", fetchFile: daemon("b"), env: e });
+    await pinDaemonUi(e, "other");
+    expect(await pinned(stores)).toMatchObject({ build: "/assets/b.js" });
+    await pinDaemonUi(e, "mac");
+    expect(await pinned(stores)).toBeUndefined();
+  });
+  test("a daemon's build before the last one is dropped", async () => {
+    const { e, stores } = env();
+    await adoptDaemonUi({ mine: "/assets/service.js", daemon: "mac", fetchFile: daemon("a"), env: e });
+    clock.t += 6 * 60_000;
+    await adoptDaemonUi({ mine: "/assets/a.js", daemon: "mac", fetchFile: daemon("c"), env: e });
+    expect([...stores.keys()].sort()).toEqual(["maalem-ui-pin", "maalem-ui/assets/c.js"]);
+  });
 });

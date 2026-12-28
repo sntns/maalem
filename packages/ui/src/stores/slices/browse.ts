@@ -27,6 +27,9 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
     attachmentData.value[k] = null;
     send({ t: "attachment", session: sid, id });
   }
+  /** Pages the sessions published, as fetched, by session and id. */
+  const published = ref<Record<string, { type: "html" | "markdown" | "svg"; content: string }>>({});
+  const openArtifact = (session: string, id: string) => send({ t: "artifact_open", session, id });
   const fileKey = (sid: string, p: string) => `${sid}\0${p}`;
   const refreshRepo = (id: string) => send({ t: "repo_files", repo: id });
   // file contents are read on demand by the editor tabs that show them
@@ -45,5 +48,5 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
     const id = rpc.id("q");
     return rpc.expect<{ result?: ApiResult; error?: string }>(id, 30_000, { error: t("store.noAnswer") }, () => send({ t: "api_request", session, id, ...call }));
   }
-  return { toolImages, loadToolImages, attachmentData, loadAttachment, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
+  return { published, openArtifact, toolImages, loadToolImages, attachmentData, loadAttachment, previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest };
 }

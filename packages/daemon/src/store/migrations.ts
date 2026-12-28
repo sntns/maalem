@@ -5,6 +5,51 @@ import { repoNameFromPath } from "./shared.js";
 
 // Versioned migrations: never edit an applied one, append a new entry.
 type Migration = string | ((db: Database) => void);
+
+/** Whether a table already has a column: v23 and v24 were first numbered 22 and 23 on a branch, and some data has them without main's v22. */
+const has = (db: Database, table: string, column: string) => (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+
+const RECIPE_TRIGGERS = `
+ALTER TABLE recipes ADD COLUMN trigger_json TEXT;
+ALTER TABLE recipes ADD COLUMN trigger_by TEXT;
+ALTER TABLE recipes ADD COLUMN fired_at INTEGER;
+CREATE TABLE recipe_runs (
+  recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+  key TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (recipe_id, key)
+);
+`;
+const SUB_SESSIONS = `
+ALTER TABLE sessions ADD COLUMN parent_id TEXT;
+CREATE INDEX sessions_by_parent ON sessions (parent_id);
+CREATE TABLE handoffs_v22 (
+  id           TEXT PRIMARY KEY,
+  task_id      TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL CHECK (kind IN ('message','contract','action')),
+  from_session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  to_session   TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+  text         TEXT NOT NULL,
+  summary      TEXT NOT NULL DEFAULT '',
+  base_version INTEGER,
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  reason       TEXT,
+  created_at   INTEGER NOT NULL,
+  decided_at   INTEGER,
+  decided_by   TEXT,
+  workspace_id TEXT
+);
+INSERT INTO handoffs_v22 (id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id)
+  SELECT id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id FROM handoffs;
+DROP TABLE handoffs;
+ALTER TABLE handoffs_v22 RENAME TO handoffs;
+CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
+`;
+const ACTION_OUTCOMES = `
+ALTER TABLE handoffs ADD COLUMN outcome TEXT CHECK (outcome IN ('executed','failed'));
+ALTER TABLE handoffs ADD COLUMN result TEXT;
+ALTER TABLE handoffs ADD COLUMN action_key TEXT;
+CREATE UNIQUE INDEX handoffs_pending_key ON handoffs (from_session, action_key) WHERE action_key IS NOT NULL AND status = 'pending';
+`;
+
 export const MIGRATIONS: Migration[] = [
   /* v1 */ `
   CREATE TABLE sessions (
@@ -377,41 +422,19 @@ export const MIGRATIONS: Migration[] = [
       SELECT scope, owner, 'coordination.delivery', CASE value WHEN 'true' THEN '"linked"' ELSE '"approve"' END FROM settings WHERE key = 'coordination.linkedDirect'`);
     db.exec("DELETE FROM settings WHERE key = 'coordination.linkedDirect'");
   },
-  // v22: a session another session's agent started keeps its parent (sub-sessions; the limits on depth and children read it), and a
+  // v22: a recipe can start by itself: its trigger (JSON), who set it, when it last looked, and the issues it already took
+  RECIPE_TRIGGERS,
+  // v23: a session another session's agent started keeps its parent (sub-sessions; the limits on depth and children read it), and a
   // proposal may be an agent's request to act on a session (kind 'action'): SQLite cannot widen a CHECK, so the table is rebuilt
-  `
-  ALTER TABLE sessions ADD COLUMN parent_id TEXT;
-  CREATE INDEX sessions_by_parent ON sessions (parent_id);
-  CREATE TABLE handoffs_v22 (
-    id           TEXT PRIMARY KEY,
-    task_id      TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-    kind         TEXT NOT NULL CHECK (kind IN ('message','contract','action')),
-    from_session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    to_session   TEXT REFERENCES sessions(id) ON DELETE CASCADE,
-    text         TEXT NOT NULL,
-    summary      TEXT NOT NULL DEFAULT '',
-    base_version INTEGER,
-    status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
-    reason       TEXT,
-    created_at   INTEGER NOT NULL,
-    decided_at   INTEGER,
-    decided_by   TEXT,
-    workspace_id TEXT
-  );
-  INSERT INTO handoffs_v22 (id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id)
-    SELECT id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id FROM handoffs;
-  DROP TABLE handoffs;
-  ALTER TABLE handoffs_v22 RENAME TO handoffs;
-  CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
-  `,
-  // v23: an approved agent request records what came of it (it runs once, never again after a restart), and the key its agent gave
+  (db) => {
+    if (!has(db, "sessions", "parent_id")) db.exec(SUB_SESSIONS);
+  },
+  // v24: an approved agent request records what came of it (it runs once, never again after a restart), and the key its agent gave
   // names one pending request per session at a time (a retried call finds it instead of asking twice)
-  `
-  ALTER TABLE handoffs ADD COLUMN outcome TEXT CHECK (outcome IN ('executed','failed'));
-  ALTER TABLE handoffs ADD COLUMN result TEXT;
-  ALTER TABLE handoffs ADD COLUMN action_key TEXT;
-  CREATE UNIQUE INDEX handoffs_pending_key ON handoffs (from_session, action_key) WHERE action_key IS NOT NULL AND status = 'pending';
-  `,
+  (db) => {
+    if (!has(db, "handoffs", "outcome")) db.exec(ACTION_OUTCOMES);
+    if (!has(db, "recipes", "trigger_json")) db.exec(RECIPE_TRIGGERS);
+  },
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

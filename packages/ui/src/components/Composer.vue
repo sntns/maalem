@@ -261,6 +261,9 @@ function onKeydown(e: KeyboardEvent) {
     if (enterAction(e, isMobile.value) === "send") {
       e.preventDefault();
       submit(); // nothing to send: nothing happens, not even a new line
+    } else if (e.altKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault(); // Option + Enter does not break the line by itself in every browser
+      newLine();
     }
     return;
   }
@@ -279,14 +282,17 @@ function onKeydown(e: KeyboardEvent) {
 // Enter, a phone's Enter, Alt + Enter).
 function onBeforeInput(e: InputEvent) {
   if (e.isComposing || (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph")) return;
+  if (continueItem()) e.preventDefault();
+}
+function continueItem(): boolean {
   const el = area.value;
-  if (!el) return;
-  const step = continueList(el.value, el.selectionStart, el.selectionEnd);
-  if (!step) return;
-  e.preventDefault();
+  const step = el && continueList(el.value, el.selectionStart, el.selectionEnd);
+  if (!step) return false;
   if ("insert" in step) insert(step.insert);
   else replace(step.removeFrom, el.selectionStart, "");
+  return true;
 }
+const newLine = () => continueItem() || insert("\n");
 
 // ---- pictures and files: pasted, dropped or picked (lib/attachments.ts); only what the agent declared it accepts
 const caps = computed(() => (props.draft ? undefined : promptCapsOf(store.events[store.selectedId ?? ""] ?? []))); // a draft's agent is not known yet: the daemon decides

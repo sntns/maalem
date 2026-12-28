@@ -15,6 +15,12 @@ export class UserRepo extends Repo {
     return r ? this.userRow(r) : undefined;
   }
 
+  /** The account, unless it was revoked: for what acts in someone's name without them there. */
+  activeUser(id: string): UserInfo | undefined {
+    const r = this.db.query("SELECT * FROM users WHERE id = $id AND revoked_at IS NULL").get({ $id: id }) as UserRow | null;
+    return r ? this.userRow(r) : undefined;
+  }
+
   /** Active user owning this token, if any. */
   userByToken(token: string): UserInfo | undefined {
     const r = this.db.query("SELECT * FROM users WHERE token_hash = $h AND revoked_at IS NULL").get({ $h: hashToken(token) }) as UserRow | null;

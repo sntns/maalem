@@ -15,7 +15,9 @@ interface Bridge {
 const PLUGIN = "LocalNotifications";
 
 export function nativeBridge(): Bridge | undefined {
-  const c = (globalThis as { Capacitor?: Bridge }).Capacitor;
+  // a frame (lib/frames.ts) uses the bridge of the page around it
+  const around = typeof window !== "undefined" && window.parent !== window ? (window.parent as { Capacitor?: Bridge }).Capacitor : undefined;
+  const c = (globalThis as { Capacitor?: Bridge }).Capacitor ?? around;
   return c?.isNativePlatform?.() && c.isPluginAvailable?.(PLUGIN) !== false ? c : undefined;
 }
 

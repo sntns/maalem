@@ -218,6 +218,17 @@ describe("kickOff", () => {
     expect(s.log[1]).toContain('could not select the model "big": refused');
     expect(s.log.at(-1)).toBe("prompt:go:ana");
   });
+  test("a recipe that starts by itself: its mode wins, is nobody's grant, and without it nothing is asked", async () => {
+    const p = { ...(await planStart(req({ workspaceId: "w1", prompt: "go", options: { mode: "acceptEdits" } }), member, deps())), mode: "plan" };
+    const [ok, refused] = [new Fake("a"), new Fake("b", ["mode"])];
+    kickOff([ok], p, "ana", () => {});
+    kickOff([refused], p, "ana", () => {});
+    await settle();
+    expect(ok.log).toEqual(["mode=plan", "prompt:go:ana"]);
+    expect(ok.grants).toEqual([]);
+    expect(refused.log.at(-1)).toContain('could not select the mode "plan"');
+    expect(refused.log.some((l) => l.startsWith("prompt:"))).toBe(false);
+  });
   test("the attachments of the first prompt are stored for each session and go with it, even without text", async () => {
     const [a, b] = [new Fake("a"), new Fake("b")];
     const attachments = [{ name: "shot.png", mime: "image/png", data: "AAAA" }];

@@ -6,6 +6,8 @@ import path from "node:path";
 import type { ApprovalRule } from "@maalem/protocol";
 import { repairRow, Session, type SessionServices } from "./session.js";
 import { Store } from "./store.js";
+import { readArtifact } from "./artifacts.js";
+import extension from "../../../extensions/claude-code/src/daemon.js";
 
 // Sessions run against the scripted ACP agent (fixtures/scripted-agent.ts): a real process, a real git worktree, no model.
 const root = mkdtempSync(path.join(os.tmpdir(), "maalem-session-"));
@@ -80,6 +82,21 @@ describe("Session lifecycle", () => {
     expect(prompt.data).toEqual({ text: "hello there", by: "ana" });
     expect(kinds(s)).toContain("turn_end");
     expect(JSON.stringify(s.events.filter((e) => e.kind === "update"))).toContain("echo: hello there");
+  });
+
+  test("a page the agent publishes is kept, to be looked at from Maalem", async () => {
+    const claude = (await extension.activate()).agents![0]!;
+    const plain = services.agentFor;
+    services.agentFor = (id) => ({ ...plain(id)!, toolMeta: claude.toolMeta!, published: claude.published! });
+    try {
+      const s = await start();
+      await s.prompt("publish page.html");
+      const e = s.events.find((x) => x.kind === "artifact")!;
+      expect(e.data).toMatchObject({ type: "html", title: "Scripted page", url: "https://claude.ai/artifact/abc123XYZ" });
+      expect(readArtifact(dataDir, s.id, (e.data as { id: string }).id)!.content).toContain("published");
+    } finally {
+      services.agentFor = plain;
+    }
   });
 
   test("two prompts started in the same tick: only one turn starts", async () => {

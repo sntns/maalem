@@ -1,3 +1,4 @@
+import { shown } from "@/lib/frames";
 import { watch } from "vue";
 import { isMobile } from "@/lib/mobile";
 import { openTurn } from "@/lib/sessionviews";
@@ -39,7 +40,7 @@ export function watchTurnReview() {
       onScreen,
       paneFree: !editor.view.open, // an open pane (the Review included) is left as it is
       typing: composerHasText(),
-      visible: document.visibilityState === "visible" && document.hasFocus(),
+      visible: shown.value && document.visibilityState === "visible" && document.hasFocus(),
     });
   };
   const decide = () => {
@@ -60,7 +61,7 @@ export function watchTurnReview() {
       }
     }
   };
-  watch(() => [store.liveTurn, store.sessions, store.selectedId, store.view.kind, store.unseenTurns.length], decide, { deep: true });
+  watch(() => [store.liveTurn, store.sessions, store.selectedId, store.view.kind, store.unseenTurns.length, shown.value], decide, { deep: true });
   addEventListener("focus", decide);
   // the composer emptied without sending: what waited for it may open now
   document.addEventListener("input", (e) => (e.target as HTMLElement | null)?.matches?.("textarea[data-composer]") && decide(), true);

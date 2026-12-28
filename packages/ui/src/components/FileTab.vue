@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FoldVertical, UnfoldVertical } from "@lucide/vue";
+import { Eye, FileDiff, FoldVertical, UnfoldVertical } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { fileDiffOf, parseDiff } from "@/lib/diff";
@@ -85,13 +85,13 @@ const asFile = computed(() => !!reveal.value || rendered.value || !hasChanges.va
     <div v-if="waiting" class="flex h-8 shrink-0 items-center border-b px-4 font-mono text-xs" aria-busy="true"><span class="min-w-0 truncate">{{ path }}</span></div>
     <template v-else-if="!asFile">
       <div class="flex h-8 shrink-0 items-center gap-2 border-b px-4 font-mono text-xs"><span class="mr-auto min-w-0 truncate">{{ path }}</span>
-        <button v-if="renders" type="button" class="shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" @click="rendered = true">{{ t("artifacts.preview") }}</button>
+        <button v-if="renders" type="button" class="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('artifacts.preview')" :aria-label="t('artifacts.preview')" @click="rendered = true"><Eye class="size-3.5" /></button>
         <button type="button" class="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" :aria-label="all ? t('diffLines.onlyChanges') : t('diffLines.wholeFile')" @click="all = !all"><FoldVertical v-if="all" class="size-3.5" /><UnfoldVertical v-else class="size-3.5" /></button>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto"><FileDiffView :key="`${owner}/${path}`" :diff="diff" :content="content" :all="all" /></div>
     </template>
     <div v-else class="flex min-h-0 flex-1"><FileViewer :file="file" :badge="badge" :reveal="reveal" @file="openLinked">
-      <button v-if="rendered && hasChanges" type="button" class="shrink-0 rounded px-1.5 text-muted-foreground hover:bg-accent" @click="rendered = false">{{ t("diffLines.onlyChanges") }}</button>
+      <button v-if="rendered && hasChanges" type="button" class="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('diffLines.onlyChanges')" :aria-label="t('diffLines.onlyChanges')" @click="rendered = false"><FileDiff class="size-3.5" /></button>
     </FileViewer></div>
   </div>
 </template>

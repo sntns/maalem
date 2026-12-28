@@ -1,3 +1,4 @@
+import { TRIGGER_TIME } from "./recipes.js";
 // Client -> server messages, validated at runtime (zod).
 import { z } from "zod";
 import { agentId, externalId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
@@ -11,6 +12,22 @@ const linkEnd = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("maalem"), id: sessionId }),
   z.object({ kind: z.literal("external"), agent: agentId, id: externalId }),
 ]);
+
+const recipeFields = {
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).optional(),
+  agent: agentId.optional(),
+  model: z.string().trim().max(200).optional(),
+  mode: z.string().trim().max(100).optional(),
+  prompt: z.string().max(5000).optional(),
+  taskTitle: z.string().trim().max(200).optional(),
+  trigger: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("schedule"), time: z.string().regex(TRIGGER_TIME), day: z.number().int().min(0).max(6).optional() }),
+      z.object({ kind: z.literal("issue"), label: z.string().trim().min(1).max(50) }),
+    ])
+    .optional(),
+};
 
 /** What a text search asks for (as in VS Code's search view). `include`/`exclude`: comma-separated globs, relative to the repository. */
 const searchOptions = {
@@ -192,17 +209,9 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Run one check (or all of the workspace's) on every repository of a session. */
   z.object({ t: z.literal("check_run"), session: sessionId, checkId: z.string().min(1).max(100).optional() }),
   /** Recipes of a workspace (admin only): named starting points for sessions. */
-  z.object({
-    t: z.literal("recipe_add"),
-    workspaceId: z.string().min(1).max(100),
-    name: z.string().trim().min(1).max(60),
-    description: z.string().trim().max(300).optional(),
-    agent: agentId.optional(),
-    model: z.string().trim().max(200).optional(),
-    mode: z.string().trim().max(100).optional(),
-    prompt: z.string().max(5000).optional(),
-    taskTitle: z.string().trim().max(200).optional(),
-  }),
+  z.object({ t: z.literal("recipe_add"), workspaceId: z.string().min(1).max(100), ...recipeFields }),
+  /** Replace what a recipe holds: a field left out is cleared (admin only). */
+  z.object({ t: z.literal("recipe_update"), id: z.string().min(1).max(100), ...recipeFields }),
   /** The sessions an agent kept on this machine, all projects together (admin only). */
   z.object({ t: z.literal("history_list"), agent: agentId.optional(), /** Only sessions written to in the last `recentMs`. */ recentMs: z.number().positive().optional() }),
   /** Read the conversation of a session kept outside Maalem (admin only); with `cursor`, only what came after. */
@@ -249,6 +258,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
   /** The bytes of one attachment of a prompt of this session, asked for when it is shown (the log only names it). */
   z.object({ t: z.literal("attachment"), session: sessionId, id: z.string().regex(ATTACHMENT_ID) }),
+  /** The kept copy of a page the session published (`artifact` event). */
+  z.object({ t: z.literal("artifact_open"), session: sessionId, id: z.string().min(1).max(40) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({
     t: z.literal("comment_add"),

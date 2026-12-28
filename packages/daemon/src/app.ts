@@ -1,4 +1,5 @@
 import { DELIVERY_MODES, isAdminRole, notFound, type DeliveryMode } from "@maalem/protocol";
+import { TriggerService } from "./triggers.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -585,6 +586,26 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const refreshKept = () => void kept.refresh().catch((e) => console.warn(`maalem: ${e instanceof Error ? e.message : e}`));
   refreshKept();
   setInterval(refreshKept, REFRESH_KEPT_MS).unref();
+  // recipes that start by themselves (a time of day, a labelled issue)
+  const triggers = new TriggerService({
+    recipes: () => store.governance.listRecipes(),
+    firedAt: (id) => store.governance.recipeFiredAt(id),
+    markFired: (id, ts) => store.governance.markRecipeFired(id, ts),
+    take: (id, key, ts) => store.governance.takeRecipeRun(id, key, ts),
+    runsSince: (id, since) => store.governance.recipeRunsSince(id, since),
+    user: (id) => store.users.activeUser(id),
+    repos: (w) => workspaceById(w).repoIds.map(repoById),
+    issues: (dir, label) => extHost.issues(dir, label),
+    start: async (request, by, o) => {
+      const plan = await planStart(request, by, planDeps(), o.titleInput);
+      // nobody is there: the mode is nobody's grant, and without it the prompt is not sent
+      await startPlanned({ ...plan, ...(o.mode ? { mode: o.mode } : {}) }, by, { fail: (e) => console.warn(`maalem: ${e instanceof Error ? e.message : e}`) });
+    },
+    defaultMode: (w) => workspaceSetting<string>(w, "sessions.defaultMode"),
+    log: (m) => console.warn(`maalem: ${m}`),
+    now: () => Date.now(),
+  });
+  setInterval(() => void triggers.tick(), 60_000).unref();
   // Data from before workspaces: group each session / task under a workspace made of its repositories.
   for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
   for (const t of store.tasks.listTasks()) if (!t.workspaceId) store.tasks.setTaskWorkspace(t.id, workspaceFor(t.repoIds));

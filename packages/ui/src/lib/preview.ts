@@ -57,7 +57,7 @@ const onScreen = () => {
 const usefulKeys = computed(() => {
   const store = useMaalem();
   const id = store.selectedId ?? "";
-  const hasArtifacts = () => viewableFiles(store.changedFiles[id] ?? {}).length > 0 || imageCalls(store.transcript).length > 0;
+  const hasArtifacts = () => viewableFiles(store.changedFiles[id] ?? {}).length > 0 || imageCalls(store.transcript).length > 0 || (store.events[id] ?? []).some((e) => e.kind === "artifact");
   return usefulPreviewKeys(keysOf(myEntries.value), store.previewStates[id], hasArtifacts);
 });
 

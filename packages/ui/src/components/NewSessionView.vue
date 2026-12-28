@@ -137,7 +137,7 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
     <div class="mx-auto grid w-full max-w-3xl gap-1.5 px-3">
       <p v-if="!store.wsRepos.length" class="text-xs text-muted-foreground">
         {{ t("newSession.noRepos") }}
-        <button type="button" class="underline" @click="store.showWorkspace()">{{ t("newSession.addRepo") }}</button>
+        <button type="button" class="underline" @click="store.showWorkspace('repos')">{{ t("newSession.addRepo") }}</button>
       </p>
       <div class="flex flex-wrap items-center gap-1">
         <div v-if="store.wsRepos.length" role="group" :aria-label="t('newSession.sessionRepos')" class="contents">

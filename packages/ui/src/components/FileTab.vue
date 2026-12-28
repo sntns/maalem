@@ -10,7 +10,8 @@ import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** One file in an editor tab: a repository's checkout (read-only) or a session's worktree. */
-const props = defineProps<{ scope: "repo" | "session"; owner: string; path: string }>();
+// `pick`: shown in place (the Workspace page), a link goes there rather than to the pane
+const props = defineProps<{ scope: "repo" | "session"; owner: string; path: string; pick?: (owner: string, path: string) => void }>();
 const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
@@ -30,7 +31,9 @@ watch(
 // a link of a document goes to the file next to it
 function openLinked(link: FileLink) {
   const path = besideFile(props.path, link.path);
-  if (path) (props.scope === "repo" ? editor.openRepoFile : editor.openSessionFile)(props.owner, path, link.line);
+  if (!path) return;
+  if (props.pick) props.pick(props.owner, path);
+  else (props.scope === "repo" ? editor.openRepoFile : editor.openSessionFile)(props.owner, path, link.line);
 }
 
 // a repository's file: when its listing was read again

@@ -8,10 +8,10 @@ export const coreFr = {
     loading: "Chargement…",
   },
   nav: {
+    workspace: "Workspace",
     team: "Équipe",
     label: "Navigation",
     sessions: "Sessions",
-    files: "Fichiers",
     tasks: "Tâches",
     messages: "Messages",
     more: "Plus",

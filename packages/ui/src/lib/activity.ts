@@ -8,9 +8,11 @@ import { useMaalem } from "@/stores/maalem";
 
 /** What the side panel shows. The core ones are fixed; an extension's is `ext:<extension>:<id>`. */
 export type CorePanel = "sessions" | "explorer" | "tasks" | "messages";
-// On a desktop the sessions are a part of the "explorer" panel, with the repositories and the files; "sessions" is the page of a phone.
+// "explorer" is the open session's files, opened from the session's header (a phone: its Files chip); "sessions" is the page of a phone.
+// The bar itself only goes places: the Workspace page, tasks, messages, extensions' panels.
 const storedPanel = localStorage.getItem("maalem.activity.panel") || "explorer";
-export const activePanel = ref<string>(storedPanel === "sessions" && !isMobile.value ? "explorer" : storedPanel);
+// a phone lands on its list of sessions (its Files are a chip of the session), a desktop never on that phone page
+export const activePanel = ref<string>(isMobile.value ? (storedPanel === "explorer" ? "sessions" : storedPanel) : storedPanel === "sessions" ? "explorer" : storedPanel);
 watch(activePanel, (v) => localStorage.setItem("maalem.activity.panel", v));
 
 const read = <T>(key: string, fallback: T): T => {
@@ -36,15 +38,15 @@ export const CORE_ITEMS: { key: CorePanel; readonly label: string }[] = [
 
 /** Every icon of the top group, in the order the reader chose (core ones first by default, then the extensions'). */
 export const allItems = computed(() => {
-  const natural = [...CORE_ITEMS.filter((c) => c.key !== "sessions").map((c) => ({ key: c.key as string, label: c.label, ext: false })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label, ext: true }))];
+  const natural = [...CORE_ITEMS.filter((c) => c.key !== "sessions" && c.key !== "explorer").map((c) => ({ key: c.key as string, label: c.label, ext: false })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label, ext: true }))];
   const rank = (k: string) => {
     const at = activityOrder.value.indexOf(k);
     return at === -1 ? 1000 + natural.findIndex((n) => n.key === k) : at;
   };
   return [...natural].sort((a, b) => rank(a.key) - rank(b.key));
 });
-export const visibleItems = computed(() => allItems.value.filter((i) => i.key === "explorer" || !activityHidden.value.includes(i.key))); // the sessions cannot be hidden
-export const hiddenItems = computed(() => allItems.value.filter((i) => i.key !== "explorer" && activityHidden.value.includes(i.key)));
+export const visibleItems = computed(() => allItems.value.filter((i) => !activityHidden.value.includes(i.key)));
+export const hiddenItems = computed(() => allItems.value.filter((i) => activityHidden.value.includes(i.key)));
 
 export function hideItem(key: string) {
   if (visibleItems.value.length <= 1) return; // keep at least one
@@ -60,7 +62,11 @@ export function moveItem(key: string, before?: string) {
 }
 
 /** Whether the side panel is on screen; every reader asks this rather than `sidebarOpen`, which a maximized pane leaves as it was. */
-export const sidePanelShown = () => panelShown({ sidebarOpen: sidebarOpen.value, view: useMaalem().view.kind, maximized: useEditor().view.maximized });
+// the session's files with no session open would be an empty column
+export const sidePanelShown = () => {
+  const store = useMaalem();
+  return panelShown({ sidebarOpen: sidebarOpen.value, view: store.view.kind, maximized: useEditor().view.maximized }) && !(activePanel.value === "explorer" && !store.selected && !isMobile.value);
+};
 
 /** Show the side panel, taking it back from a maximized pane. */
 export function showSidePanel() {

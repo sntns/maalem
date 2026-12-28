@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, MessageCircleMore, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, Gauge, LayoutGrid, ListChecks, MessageCircleMore, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
 import { refDebounced } from "@vueuse/core";
 import AccountMenu from "./AccountMenu.vue";
-import StateBadge from "./StateBadge.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { activityItems } from "@/extensions/host";
 import { ATTENTION_LABEL, TONE_CLASS, railSessions, sessionTone } from "@/lib/attention";
@@ -21,7 +20,7 @@ const store = useMaalem();
 const { t } = useI18n();
 // only a cut that lasts is worth an icon: not the first moment of a page, nor a quick reconnection
 const offline = refDebounced(computed(() => !store.connected), 1500);
-const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks, messages: MessageCircleMore };
+const CORE_ICONS: Record<string, LucideIcon> = { tasks: ListChecks, messages: MessageCircleMore };
 const mod = modKey;
 
 const items = computed(() =>
@@ -33,8 +32,6 @@ const items = computed(() =>
   }),
 );
 
-// the session at the top of the bar: the panel with the list of sessions and the files (its views are in the session header)
-const current = computed(() => store.selected);
 const onEscape = (e: KeyboardEvent) => {
   if (e.key !== "Escape" || e.defaultPrevented) return; // a menu or a field on top closes first
   tip.value = null;
@@ -56,7 +53,6 @@ const rail = computed(() =>
 );
 const newTip = computed(() => (inDesktopApp ? `${t("sessionPicker.newSession")} (${mod}N)` : t("sessionPicker.newSession")));
 
-const restItems = computed(() => items.value.filter((i) => i.key !== "explorer"));
 
 const dragging = ref("");
 const over = ref("");
@@ -86,13 +82,10 @@ function showTip(e: Event) {
 
 <template>
   <nav :class="cn('window-rail flex h-full w-12 shrink-0 flex-col items-center border-r bg-card/40 py-1', !sidePanelShown() && 'window-rail-alone')" :aria-label="t('activityBar.label')" @mouseover="showTip" @focusin="showTip" @mouseleave="tip = null" @focusout="tip = null" @click="tip = null">
-    <div class="relative flex shrink-0 flex-col items-center">
-      <button type="button" :class="cn('relative grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground transition-colors hover:text-foreground', isActive('explorer') && 'bg-accent text-foreground')" :data-tip="t('activityBar.sessionsAndFiles')" :aria-label="t('activityBar.sessionsAndFiles') + (current ? ` · ${t('activityBar.sessionNamed', { title: current.title })}` : '')" :aria-expanded="isActive('explorer')" @click="activate('explorer')">
-        <Layers class="size-5" />
-        <StateBadge v-if="current" :state="current.state" class="absolute bottom-1 right-1 rounded-full bg-card [&_svg]:size-3" />
-        <span v-if="store.attention.length" :class="cn('absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] font-medium leading-4 text-primary-foreground', store.pendingTotal > 0 && 'animate-pulse bg-amber-500 text-black')">{{ store.attention.length > 99 ? "99+" : store.attention.length }}</span>
-      </button>
-    </div>
+    <!-- the Workspace page: what holds for every session here (no session, no files) -->
+    <button type="button" :class="cn('relative grid size-10 shrink-0 place-items-center [@media(max-height:820px)]:size-8 rounded-md text-muted-foreground transition-colors hover:text-foreground', store.view.kind === 'workspace' && 'bg-accent text-foreground')" :data-tip="t('activityBar.workspace')" :aria-label="t('activityBar.workspace')" :aria-current="store.view.kind === 'workspace' ? 'page' : undefined" @click="store.showWorkspace()">
+      <LayoutGrid class="size-5" />
+    </button>
     <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
       <template v-if="store.workspace">
         <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground [@media(max-height:820px)]:size-8" :data-tip="newTip" :aria-label="t('sessionPicker.newSession')" @click="askNewSession()"><Plus class="size-5" /></button>
@@ -115,7 +108,7 @@ function showTip(e: Event) {
       </template>
       <hr class="my-1 w-8 shrink-0 border-border" />
       <button
-        v-for="i in restItems"
+        v-for="i in items"
         :key="i.key"
         type="button"
         draggable="true"

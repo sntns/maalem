@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, Laptop, FolderTree, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, X, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, Laptop, LayoutGrid, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, X, type LucideIcon, Users } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
@@ -9,20 +9,25 @@ import { mobileDetail, mobileMore } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The bottom bar of the phone layout: the core lists (sessions, files, tasks, messages between sessions), and a sheet for the rest (extensions, usage, team, settings). */
+/** The bottom bar of the phone layout: the sessions, the Workspace page, tasks, messages between sessions, and a sheet for the rest (extensions, usage, team, settings). A session's files are a chip of the session. */
 const store = useMaalem();
 const { t } = useI18n();
 const CORE: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "sessions", label: "nav.sessions", icon: MessagesSquare },
-  { key: "explorer", label: "nav.files", icon: FolderTree },
+  { key: "workspace", label: "nav.workspace", icon: LayoutGrid },
   { key: "tasks", label: "nav.tasks", icon: ListChecks },
   { key: "messages", label: "nav.messages", icon: MessageCircleMore },
 ];
 const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.filter((h) => h.kind !== "message").length : key === "messages" ? store.pendingHandoffs.filter((h) => h.kind === "message").length : 0);
 const onList = computed(() => store.view.kind === "session" && !mobileDetail.value);
+const here = (key: string) => (key === "workspace" ? store.view.kind === "workspace" : onList.value && activePanel.value === key);
 
 function go(key: string) {
   mobileMore.value = false;
+  if (key === "workspace") {
+    mobileDetail.value = false;
+    return store.showWorkspace();
+  }
   activePanel.value = key;
   mobileDetail.value = false;
   store.view = { kind: "session" };
@@ -48,8 +53,8 @@ function page(fn: () => void) {
       v-for="c in CORE"
       :key="c.key"
       type="button"
-      :class="cn('relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[0.6875rem] text-muted-foreground', onList && activePanel === c.key && 'text-foreground')"
-      :aria-current="onList && activePanel === c.key ? 'page' : undefined"
+      :class="cn('relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[0.6875rem] text-muted-foreground', here(c.key) && 'text-foreground')"
+      :aria-current="here(c.key) ? 'page' : undefined"
       @click="go(c.key)"
     >
       <component :is="c.icon" class="size-5" />{{ t(c.label) }}

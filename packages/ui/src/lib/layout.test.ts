@@ -29,19 +29,3 @@ describe("side panel", () => {
   });
 });
 
-describe("explorerSource", () => {
-  const mount = (repoId: string, own: boolean) => ({ repoId, repo: `/r/${repoId}`, worktree: own ? `/w/${repoId}` : `/r/${repoId}` });
-  test("no session open: the repositories, nothing to choose", () => {
-    expect(m.explorerSource({ repoIds: ["a"], chosen: "session" })).toEqual({ mode: "repos", switchable: false });
-  });
-  test("a session in the repositories' own folders, all of them: one tree, the session's", () => {
-    expect(m.explorerSource({ session: { mounts: [mount("a", false)] }, repoIds: ["a"], chosen: "repos" })).toEqual({ mode: "session", switchable: false });
-  });
-  test("a session with its own worktree: the person chooses", () => {
-    expect(m.explorerSource({ session: { mounts: [mount("a", true)] }, repoIds: ["a"], chosen: "repos" })).toEqual({ mode: "repos", switchable: true });
-    expect(m.explorerSource({ session: { mounts: [mount("a", true)] }, repoIds: ["a"], chosen: "session" })).toEqual({ mode: "session", switchable: true });
-  });
-  test("a workspace repository the session does not work on: the person chooses", () => {
-    expect(m.explorerSource({ session: { mounts: [mount("a", false)] }, repoIds: ["a", "b"], chosen: "repos" })).toEqual({ mode: "repos", switchable: true });
-  });
-});

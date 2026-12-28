@@ -229,6 +229,11 @@ onBeforeUnmount(() => {
           <MobileNav />
         </template>
       </template>
+      <!-- the Workspace page is a place of the bottom bar, like the lists: no "back" bar, the bar stays -->
+      <template v-else-if="store.view.kind === 'workspace' && !gated(store)">
+        <div class="min-h-0 flex-1"><PageContent /></div>
+        <MobileNav />
+      </template>
       <template v-else>
         <header class="flex shrink-0 items-center border-b px-1 py-1">
           <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>

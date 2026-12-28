@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown, Ellipsis, Eye, GitBranch, GitCompareArrows, List, Play, Plus, ShieldCheck } from "@lucide/vue";
+import { Check, ChevronDown, Ellipsis, Eye, FolderTree, GitBranch, GitCompareArrows, List, Play, Plus, ShieldCheck } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import ParentSessionLink from "./ParentSessionLink.vue";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { openMenuUnder } from "@/lib/contextmenu";
 import { REVIEW } from "@/lib/editorlayout";
 import { diffTotals, parseDiff } from "@/lib/diff";
+import { activate, isActive } from "@/lib/activity";
 import { askNewSession, showSessions } from "@/lib/newsession";
 import { hiddenPreviewEntries, previewEntries } from "@/lib/preview";
 import { isShown, openChanges, openTurn, openView, previewView } from "@/lib/sessionviews";
@@ -70,6 +71,8 @@ function previewMenu(e: MouseEvent) {
       <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ s.mounts[0]?.branch }}</span>
       <span v-if="s.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ s.mounts.map((m) => m.name).join(" + ") }}</span>
     </span>
+    <!-- this session's files, in a column beside the Transcript (the bar has no Files icon: files belong to a session) -->
+    <Button size="sm" :variant="isActive('explorer') ? 'secondary' : 'ghost'" data-no-drag class="h-7 shrink-0 gap-1.5 px-2" :aria-pressed="isActive('explorer')" :title="t('sessionHeader.filesTitle')" :aria-label="t('session.files')" @click="activate('explorer')"><FolderTree class="size-3.5" /><span class="hidden md:inline">{{ t("session.files") }}</span></Button>
     <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="t('app.confinedTitle', { writable: store.meta.confinement.writable?.join(', ') ?? '', denyRead: store.meta.confinement.denyRead?.join(', ') ?? '' })"><ShieldCheck class="size-3.5" /><span class="hidden xl:inline">{{ t("app.confined") }}</span></span>
     <span v-if="s.createdBy && s.createdBy !== store.me?.id" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(s.createdBy) }) }}</span>
     <div class="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-1.5">

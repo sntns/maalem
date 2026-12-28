@@ -369,6 +369,14 @@ export const MIGRATIONS: Migration[] = [
   },
   // v20: a review comment written on one turn's diff keeps that turn (a deleted line is numbered in that turn's picture)
   "ALTER TABLE comments ADD COLUMN turn_seq INTEGER;",
+  // v21: messages between sessions keep their id and hop in the inbox (the shared thread, the loop guard), and the linked-direct
+  // switch becomes `coordination.delivery`, at each layer (a workspace that turned it off under an application that turned it on stays strict)
+  (db) => {
+    db.exec("ALTER TABLE inbox ADD COLUMN message_id TEXT; ALTER TABLE inbox ADD COLUMN hop INTEGER;");
+    db.exec(`INSERT OR REPLACE INTO settings (scope, owner, key, value)
+      SELECT scope, owner, 'coordination.delivery', CASE value WHEN 'true' THEN '"linked"' ELSE '"approve"' END FROM settings WHERE key = 'coordination.linkedDirect'`);
+    db.exec("DELETE FROM settings WHERE key = 'coordination.linkedDirect'");
+  },
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

@@ -197,8 +197,21 @@ export const workspaceFr = {
     by: " par {name}",
     reason: " · Raison: {reason}",
   },
+  messagesPanel: {
+    mode: "Livraison :",
+    modes: { approve: "me demander", linked: "sessions liées", auto: "automatique" },
+    filter: "Filtrer par session",
+    all: "Toutes",
+    empty: "Aucun message entre sessions pour l'instant. Les agents s'écrivent avec l'outil « send_message ».",
+    status: { held: "attend votre accord", approved: "approuvé", rejected: "refusé", delivered: "livré", read: "livré · lu" },
+    held: { loop: "retenu : boucle", fanout: "retenu : trop de messages ce tour" },
+    approve: "Approuver",
+    approveLoop: "Approuver et relancer",
+    edit: "Modifier",
+    editLabel: "Texte du message",
+    refuse: "Refuser",
+  },
   sessionMessages: {
-    label: "Messages à valider",
     pending: "{count} message vers une autre session, à valider avant l'envoi | {count} messages vers une autre session, à valider avant l'envoi",
   },
   sessionLinks: {

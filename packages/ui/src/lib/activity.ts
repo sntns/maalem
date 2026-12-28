@@ -7,7 +7,7 @@ import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** What the side panel shows. The core ones are fixed; an extension's is `ext:<extension>:<id>`. */
-export type CorePanel = "sessions" | "explorer" | "tasks";
+export type CorePanel = "sessions" | "explorer" | "tasks" | "messages";
 // On a desktop the sessions are a part of the "explorer" panel, with the repositories and the files; "sessions" is the page of a phone.
 const storedPanel = localStorage.getItem("maalem.activity.panel") || "explorer";
 export const activePanel = ref<string>(storedPanel === "sessions" && !isMobile.value ? "explorer" : storedPanel);
@@ -31,6 +31,7 @@ export const CORE_ITEMS: { key: CorePanel; readonly label: string }[] = [
   { key: "sessions", get label() { return t("activity.sessions"); } },
   { key: "explorer", get label() { return t("activity.explorer"); } },
   { key: "tasks", get label() { return t("activity.tasks"); } },
+  { key: "messages", get label() { return t("activity.messages"); } },
 ];
 
 /** Every icon of the top group, in the order the reader chose (core ones first by default, then the extensions'). */

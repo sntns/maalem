@@ -14,6 +14,7 @@ export const coreEn: typeof coreFr = {
     sessions: "Sessions",
     files: "Files",
     tasks: "Tasks",
+    messages: "Messages",
     more: "More",
     help: "Getting started",
     claudeSessions: "Agent sessions",

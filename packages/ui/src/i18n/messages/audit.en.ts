@@ -62,6 +62,12 @@ export const auditEn: typeof auditFr = {
     task: {
       deleted: "{name} deleted the task of this session",
     },
+    message: {
+      sent: "The agent wrote to \"{title}\"",
+      held: "The agent wrote to \"{title}\" (waiting for your approval)",
+      received: "Message received from \"{title}\"",
+      approvedReceived: "{name} let a message from \"{title}\" through",
+    },
     handoff: {
       approved: "{name} approved a {kind} proposal",
       refused: "{name} refused a {kind} proposal",

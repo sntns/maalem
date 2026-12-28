@@ -1,4 +1,5 @@
 import type { SessionEvent, SessionState } from "./index.js";
+import type { HeldReason, PeerOrigin } from "./messages.js";
 import type { TurnPart } from "./types.js";
 
 /** A tool call as the agent describes it; only what Maalem reads is typed. */
@@ -60,7 +61,8 @@ export interface EventPayloads {
   suspended: { reason: string; active: boolean };
   interrupted: { reason: string };
   // ---- turns and prompts
-  user_prompt: { text: string; by?: string };
+  /** `origin`: the prompt carries messages of other sessions (no person wrote it); see `messages.ts`. */
+  user_prompt: { text: string; by?: string; origin?: PeerOrigin };
   turn_end: { stopReason?: string; usage: unknown; quota: unknown };
   /** What changed in the worktrees; `outside`: not during a turn started from Maalem. */
   turn_changes: { parts: TurnPart[]; outside?: boolean };
@@ -87,10 +89,12 @@ export interface EventPayloads {
   delivery: { action: string; mount?: string; by: string; message?: string; title?: string; remote?: string; forge?: string; failed?: boolean };
   race_kept: { by: string; discarded: { id: string; agent: string; title: string }[] };
   handoff_decided: { handoffId: string; kind: string; to?: string; decision: "approve" | "reject"; summary: string; by: string; reason?: string };
-  message_sent: { to: string; direct: boolean; text: string };
+  /** On the sender. `id` (the handoff's when it waits), titles and `hop` since the shared thread; `held`: it waits for a person, and why. */
+  message_sent: { id?: string; to: string; toTitle?: string; toWorkspace?: string; direct: boolean; text: string; hop?: number; held?: HeldReason };
   /** The session's agent showed or hid a Preview panel (tool `preview`). */
   preview: { panel: string; action: "show" | "hide"; url?: string };
-  message_received: { from: string; direct: boolean };
+  /** On the receiver, when the message is in its inbox. `approvedBy`: a person let it go. */
+  message_received: { id?: string; from: string; fromTitle?: string; fromWorkspace?: string; direct: boolean; text?: string; hop?: number; approvedBy?: string };
   task_deleted: { by: string; title?: string };
   budget_warning: BudgetNote;
   budget_reached: BudgetNote;

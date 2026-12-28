@@ -199,8 +199,21 @@ export const workspaceEn: typeof workspaceFr = {
     by: " by {name}",
     reason: " · Reason: {reason}",
   },
+  messagesPanel: {
+    mode: "Delivery:",
+    modes: { approve: "ask me", linked: "linked sessions", auto: "automatic" },
+    filter: "Filter by session",
+    all: "All",
+    empty: "No message between sessions yet. Agents write with the \"send_message\" tool.",
+    status: { held: "waits for your approval", approved: "approved", rejected: "refused", delivered: "delivered", read: "delivered · read" },
+    held: { loop: "held: loop", fanout: "held: too many this turn" },
+    approve: "Approve",
+    approveLoop: "Approve and restart",
+    edit: "Edit",
+    editLabel: "Message text",
+    refuse: "Refuse",
+  },
   sessionMessages: {
-    label: "Messages to review",
     pending: "{count} message to another session, to review before sending | {count} messages to another session, to review before sending",
   },
   sessionLinks: {

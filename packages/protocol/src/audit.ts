@@ -60,6 +60,8 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
     if (!t) continue; // a kind this version does not know, or a payload that is not an object
     switch (t.kind) {
       case "user_prompt":
+        // a prompt that carried messages of other sessions is told by their `message_received` lines
+        if (!t.data.by && t.data.origin) break;
         add(e, user(t.data.by), "prompt", "prompt.sent", {}, str(t.data.text));
         break;
       case "prompt_queued":
@@ -137,6 +139,13 @@ export function foldAudit(events: Ev[], who: Who = (id) => id): AuditEntry[] {
         add(e, user(t.data.by), "delivery", gone ? "race.keptDiscarded" : "race.kept", gone ? { discarded: gone } : {});
         break;
       }
+      case "message_sent":
+        add(e, { kind: "agent" }, "coordination", t.data.held ? "message.held" : "message.sent", { title: str(t.data.toTitle, 120) ?? t.data.to }, str(t.data.text));
+        break;
+      case "message_received":
+        if (t.data.approvedBy) add(e, user(t.data.approvedBy), "coordination", "message.approvedReceived", { title: str(t.data.fromTitle, 120) ?? t.data.from }, str(t.data.text));
+        else add(e, { kind: "agent" }, "coordination", "message.received", { title: str(t.data.fromTitle, 120) ?? t.data.from }, str(t.data.text));
+        break;
       case "handoff_decided":
         add(e, user(t.data.by), "coordination", t.data.decision === "approve" ? "handoff.approved" : "handoff.refused", { kind: t.data.kind === "contract" ? "contract" : "message" }, [str(t.data.summary), str(t.data.reason)].filter(Boolean).join(" — "));
         break;

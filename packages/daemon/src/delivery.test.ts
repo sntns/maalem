@@ -259,6 +259,30 @@ describe("DeliveryService: order and guards", () => {
   });
 });
 
+describe("DeliveryService: a session without a task", () => {
+  test("its pull request, remote and merge target are told, and a second pull request is refused", async () => {
+    const gh = path.join(root, "fake-gh3.sh");
+    writeFileSync(gh, "#!/bin/sh\necho https://github.com/acme/app/pull/9\n");
+    chmodSync(gh, 0o755);
+    process.env.MAALEM_GH = gh;
+    const store = new Store(mkdtempSync(path.join(os.tmpdir(), "maalem-dsvc-")));
+    const f = await fixture();
+    const now = Date.now();
+    store.sessions.insertSession({ id: f.id, repo_root: f.src, worktree_dir: f.m.dir, branch: f.m.branch, base: f.m.base, title: "alone", state: "idle", acp_session_id: null, mode: null, created_at: now, updated_at: now, cwd: null, task_id: null });
+    const session = { id: f.id, state: "idle", mounts: [{ name: "app", repoId: "r", ...f.m }] } as unknown as Session;
+    const svc = new DeliveryService({ store, session: (id) => (id === f.id ? session : undefined), tasks: () => [], changed: () => {} });
+    writeFileSync(path.join(f.m.dir, "a.txt"), "a");
+    await svc.commit(f.id, "app", "a");
+    await svc.push(f.id, "app");
+    expect((await svc.sessionItems(f.id))[0]).toMatchObject({ state: "pushed", remote: "origin" });
+    const url = await svc.pullRequest(f.id, "app", "A", "");
+    expect((await svc.sessionItems(f.id))[0]).toMatchObject({ state: "pr", prUrl: url, remote: "origin" });
+    await expect(svc.pullRequest(f.id, "app", "again", "")).rejects.toThrow("already open");
+    await svc.merge(f.id, "app", "Merge a");
+    expect((await svc.sessionItems(f.id))[0]).toMatchObject({ state: "merged", mergedInto: "main", prUrl: url });
+  });
+});
+
 describe("unsavedWork", () => {
   test("counts uncommitted files, and commits no other branch or remote holds; pushed or merged work is saved", async () => {
     const { m } = await fixture();

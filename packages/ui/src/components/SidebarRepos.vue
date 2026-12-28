@@ -196,7 +196,7 @@ const isCurrent = (id: string, path: string) => {
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
 
-    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 pb-1.5 pl-4 pr-2 text-[0.6875rem] max-md:pt-2 text-muted-foreground" :title="t('explorer.worktreeTitle')">
+    <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 pb-1.5 pl-4 pr-3.5 text-[0.6875rem] max-md:pt-2 text-muted-foreground" :title="t('explorer.worktreeTitle')">
       <span class="inline-flex shrink-0 items-center gap-1 rounded border px-1"><GitBranch class="size-3" /> {{ t("explorer.worktree", store.selected.mounts.length) }}</span>
       <span class="truncate">{{ store.selected.mounts.map((m) => m.name).join(", ") }} · {{ store.selected.mounts[0]?.branch }}</span>
       <button type="button" class="ml-auto shrink-0 rounded p-0.5 hover:bg-accent" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
@@ -218,7 +218,7 @@ const isCurrent = (id: string, path: string) => {
             role="treeitem"
             :aria-expanded="row.node.dir ? row.open : undefined"
             :title="row.node.path"
-            :class="cn('relative flex h-[1.375rem] w-full items-center gap-1.5 pr-3 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent hover:bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
+            :class="cn('relative flex h-[1.375rem] w-full items-center gap-1.5 pr-4 text-left text-[0.8125rem] hover:bg-accent/40', isCurrentSession(row.node.path) && 'bg-accent hover:bg-accent', sCursor === row.node.path && 'ring-1 ring-inset ring-ring/60')"
             :style="{ paddingLeft: `${row.depth * 14 + 16}px` }"
             @click="activateSession(row)"
             @contextmenu="sessionMenu($event, row)"

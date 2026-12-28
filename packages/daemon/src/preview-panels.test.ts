@@ -20,6 +20,11 @@ describe("preview panels", () => {
     expect(previewState([ev("ext:android:android", "hide")], true, nothing).useful).not.toContain("ext:android:android");
   });
 
+  test("says how many services run", () => {
+    expect(previewState([], true, nothing, 3).running).toBe(3);
+    expect(previewState([], false, nothing).running).toBe(0);
+  });
+
   test("the agent's latest word wins", () => {
     const s = previewState([ev("web", "show", "http://127.0.0.1:1/"), ev("ext:android:android", "hide"), ev("web", "show", "http://127.0.0.1:2/")], false, nothing);
     expect(s.shown).toEqual(["web"]);

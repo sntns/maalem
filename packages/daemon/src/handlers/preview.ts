@@ -13,8 +13,10 @@ export const previewHandlers: Handlers<"preview_scan" | "preview_state" | "docke
   async preview_state(_m, { app, s, reply }) {
     const dirs = app.sessionDirs(s);
     const [ports, docker, relevant] = await Promise.all([listeningPorts(), dockerContainers(dirs), app.previewRelevance(dirs)]);
-    const serving = attributePorts(ports, dirs, [app.port]).mine.length > 0 || (docker.ok && docker.containers.some((c) => c.mine));
-    reply({ t: "preview_state", session: s.id, ...previewState(s.events, serving, relevant) });
+    const servers = attributePorts(ports, dirs, [app.port]).mine.length;
+    const containers = docker.ok ? docker.containers.filter((c) => c.mine) : [];
+    const running = servers + containers.filter((c) => c.state === "running").length;
+    reply({ t: "preview_state", session: s.id, ...previewState(s.events, servers > 0 || containers.length > 0, relevant, running) });
   },
   async docker_logs(m, { app, s, reply }) {
     reply({ t: "container_logs", session: s.id, container: m.container, text: await dockerAct(m.container, "logs", app.sessionDirs(s)) });

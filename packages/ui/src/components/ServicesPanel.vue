@@ -39,7 +39,7 @@ const running = (s: string) => s === "running";
     <section class="flex flex-col gap-2">
       <div class="flex items-center gap-2">
         <h3 class="text-sm font-medium">{{ t("services.sessionServers") }}</h3>
-        <Button size="icon" variant="ghost" class="ml-auto size-7" :title="t('services.rescan')" @click="store.scanPreview()"><RefreshCw class="size-3.5" /></Button>
+        <Button size="icon" variant="ghost" class="-mr-2 ml-auto size-7 text-muted-foreground" :title="t('services.rescan')" @click="store.scanPreview()"><RefreshCw class="size-3.5" /></Button>
       </div>
       <p class="text-xs text-muted-foreground">{{ t("services.sessionServersHint") }}</p>
       <p v-if="!pv" class="text-xs text-muted-foreground">{{ t("services.scanning") }}</p>

@@ -5,7 +5,7 @@ import { columnShown, navOpen } from "@/lib/layout";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
-/** The list page of a phone. The core ones are fixed; an extension's is `ext:<extension>:<id>`. A desktop has the left column and pages instead. */
+/** The list page of a phone. The core ones are fixed; an extension's is `ext:<extension>:<id>`. A desktop has the left column and the Overview instead. */
 export type CorePanel = "sessions" | "explorer" | "tasks" | "messages";
 // a phone lands on its list of sessions: "explorer" is the open session's files, reached from its chips
 const storedPanel = localStorage.getItem("maalem.activity.panel") || "sessions";
@@ -19,21 +19,21 @@ const read = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
-/** The reader's own order and hidden entries of the column's list, remembered. Ids not listed keep their natural place after the listed ones. */
+/** The reader's own order and hidden tabs of the Overview, remembered. Ids not listed keep their natural place after the listed ones. */
 export const activityOrder = ref<string[]>(read("maalem.activity.order", []));
 export const activityHidden = ref<string[]>(read("maalem.activity.hidden", []));
 watch(activityOrder, (v) => localStorage.setItem("maalem.activity.order", JSON.stringify(v)), { deep: true });
 watch(activityHidden, (v) => localStorage.setItem("maalem.activity.hidden", JSON.stringify(v)), { deep: true });
 
-/** The lists of the workspace that are a page on a desktop. `label` is read when needed so that it follows the language. */
+/** The lists of the workspace that are tabs of the Overview on a desktop. `label` is read when needed so that it follows the language. */
 export const CORE_ITEMS: { key: "messages" | "tasks"; readonly label: string }[] = [
   { key: "messages", get label() { return t("activity.messages"); } },
   { key: "tasks", get label() { return t("activity.tasks"); } },
 ];
 
-/** Every page of the column's list one can move or hide, in the order the reader chose (core ones first by default, then the extensions'). */
+/** Every tab of the Overview one can move or hide, in the order the reader chose (by default the extensions' first: Git, the pull requests). */
 export const allItems = computed(() => {
-  const natural = [...CORE_ITEMS.map((c) => ({ key: c.key as string, label: c.label })), ...activityItems.value.map((i) => ({ key: i.key, label: i.label }))];
+  const natural = [...activityItems.value.map((i) => ({ key: i.key, label: i.label })), ...CORE_ITEMS.map((c) => ({ key: c.key as string, label: c.label }))];
   const rank = (k: string) => {
     const at = activityOrder.value.indexOf(k);
     return at === -1 ? 1000 + natural.findIndex((n) => n.key === k) : at;
@@ -56,6 +56,13 @@ export function moveItem(key: string, before?: string) {
   activityOrder.value = keys;
 }
 
+/** The tabs of the Overview: the agents, always first, then the others (Tasks only where there is one). ⌘/Ctrl + 1…9 go through them. */
+export const overviewTabs = computed(() => [{ key: "overview", label: t("overview.agents") }, ...visibleItems.value.filter((i) => i.key !== "tasks" || useMaalem().wsTasks.length > 0)]);
+/** The others, named in its "More". */
+export const overviewMore = computed(() => allItems.value.filter((i) => !overviewTabs.value.some((x) => x.key === i.key)));
+/** The pages that are tabs of the Overview. A task's own page is under Tasks. */
+export const inOverview = (view: { kind: string }) => ["overview", "messages", "tasks", "task", "ext"].includes(view.kind);
+
 /** Whether the left column is on screen; every reader asks this rather than `navOpen`, which a maximized pane leaves as it was. */
 export const navShown = () => columnShown({ open: navOpen.value, view: useMaalem().view.kind, maximized: useEditor().view.maximized });
 
@@ -66,10 +73,10 @@ export function toggleNav() {
   navOpen.value = !shown;
 }
 
-/** Click (or shortcut) on an entry of the column's list: its page, in the main area. */
+/** Click (or shortcut) on a tab of the Overview. */
 export function activate(key: string) {
   const store = useMaalem();
-  store.view = key === "messages" || key === "tasks" ? { kind: key } : { kind: "ext", key };
+  store.view = key === "overview" || key === "messages" || key === "tasks" ? { kind: key } : { kind: "ext", key };
 }
 export const isActive = (key: string) => {
   const view = useMaalem().view;

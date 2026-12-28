@@ -218,14 +218,16 @@ export interface UiApi {
   setting<T extends boolean | number | string>(key: string): T | undefined;
   /** The repositories of the current workspace. A function so that it stays reactive when called from a component. */
   workspaceRepos(): { id: string; name: string }[];
-  /** Add a tab to the Preview view. */
-  previewTab(tab: { id: string; label: string; component: UiComponent; order?: number }): void;
   /**
-   * Add an entry (icon and label) to the left column's list. Clicking it shows `view` in the main area (the full page), or `panel` (a
-   * compact list) there when there is no `view`. On a phone it is in the "More" sheet, where `panel` comes first.
+   * Add a view of a session: a tab of the row under its title, when the workspace chose it, else in the row's "More". `adminOnly`: your
+   * daemon half refuses it to a member, so a member is not shown the tab. It only hides it: the refusal stays the daemon's.
+   */
+  previewTab(tab: { id: string; label: string; component: UiComponent; order?: number; adminOnly?: boolean }): void;
+  /**
+   * Add a tab to the Overview of the workspace. It shows `view`, or `panel` (a compact list) when there is no `view`. On a phone it is in the "More" sheet, where `panel` comes first.
    * `icon` is a name from the host's set (kebab-case: "git-branch", "git-pull-request", "git-merge", "smartphone", "package", "puzzle"…);
-   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the entry, nothing hides it. `when` is read
-   * reactively too: the entry is only there while it answers true (left out: always). Undefined = not known yet: a page already open
+   * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the tab, nothing hides it. `when` is read
+   * reactively too: the tab is only there while it answers true (left out: always). Undefined = not known yet: a page already open
    * stays; it is left once the answer is false.
    */
   activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined; when?: () => boolean | undefined }): void;

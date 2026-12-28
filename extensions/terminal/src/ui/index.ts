@@ -4,6 +4,6 @@ import TerminalPanel from "./TerminalPanel.vue";
 export default defineUiExtension({
   id: "terminal",
   activate(api) {
-    api.previewTab({ id: "terminal", label: "Terminal", component: TerminalPanel, order: 50 });
+    api.previewTab({ id: "terminal", label: "Terminal", component: TerminalPanel, order: 50, adminOnly: true });
   },
 });

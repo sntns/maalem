@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, Laptop, LayoutGrid, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, X, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, Laptop, LayoutGrid, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, SlidersHorizontal, X, type LucideIcon, Users } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
@@ -9,24 +9,28 @@ import { mobileDetail, mobileMore } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The bottom bar of the phone layout: the sessions, the Workspace page, tasks, messages between sessions, and a sheet for the rest (extensions, usage, team, settings). A session's files are a chip of the session. */
+/** The bottom bar of the phone layout: the sessions, the Overview (its agents), the messages between sessions, the Workspace page, and a sheet for the rest (tasks, extensions, usage, team, settings). A session's files are a chip of the session. */
 const store = useMaalem();
 const { t } = useI18n();
 const CORE: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "sessions", label: "nav.sessions", icon: MessagesSquare },
-  { key: "workspace", label: "nav.workspace", icon: LayoutGrid },
-  { key: "tasks", label: "nav.tasks", icon: ListChecks },
+  { key: "overview", label: "nav.overview", icon: LayoutGrid },
   { key: "messages", label: "nav.messages", icon: MessageCircleMore },
+  { key: "workspace", label: "nav.workspace", icon: SlidersHorizontal },
 ];
 const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.filter((h) => h.kind !== "message").length : key === "messages" ? store.pendingHandoffs.filter((h) => h.kind === "message").length : 0);
 const onList = computed(() => store.view.kind === "session" && !mobileDetail.value);
-const here = (key: string) => (key === "workspace" ? store.view.kind === "workspace" : onList.value && activePanel.value === key);
+const here = (key: string) => (key === "workspace" || key === "overview" ? store.view.kind === key : onList.value && activePanel.value === key);
 
 function go(key: string) {
   mobileMore.value = false;
   if (key === "workspace") {
     mobileDetail.value = false;
     return store.showWorkspace();
+  }
+  if (key === "overview") {
+    mobileDetail.value = false;
+    return store.showOverview();
   }
   activePanel.value = key;
   mobileDetail.value = false;
@@ -70,6 +74,7 @@ function page(fn: () => void) {
         <button type="button" class="rounded p-2 text-muted-foreground" :aria-label="t('common.close')" @click="mobileMore = false"><X class="size-5" /></button>
       </div>
       <div class="flex flex-col px-2 pb-3">
+        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="go('tasks')"><ListChecks class="size-5 text-muted-foreground" /><span class="flex-1">{{ t("nav.tasks") }}</span><span v-if="badge('tasks')" class="text-xs font-semibold text-amber-300">{{ t("overview.toDecide", { count: badge("tasks") }, badge("tasks")) }}</span></button>
         <button v-for="i in activityItems" :key="i.key" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="goExt(i.key)"><component :is="iconFor(i.icon)" class="size-5 text-muted-foreground" />{{ i.label }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'help' }))"><CircleHelp class="size-5 text-muted-foreground" />{{ t("nav.help") }}</button>
         <button v-if="store.isAdmin" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'history' }))"><History class="size-5 text-muted-foreground" />{{ t("nav.claudeSessions") }}</button>

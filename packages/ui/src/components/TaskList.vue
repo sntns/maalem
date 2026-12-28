@@ -38,7 +38,8 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
 
 <template>
   <div>
-    <PageSection v-for="g in groups" :key="g.key" :title="store.wsTasks.length ? t(`sessionSidebar.tasks.${g.key}`) : undefined" :empty="g.tasks.length || adding ? undefined : t('sessionSidebar.noTask')">
+    <PageSection v-for="(g, i) in groups" :key="g.key" :title="store.wsTasks.length ? t(`sessionSidebar.tasks.${g.key}`) : undefined" :empty="g.tasks.length || adding ? undefined : t('sessionSidebar.noTask')">
+      <template v-if="$slots.action && !i" #action><slot name="action" /></template>
       <template v-if="adding && g.key === 'open'" #form>
         <PageForm :submit="t('sessionSidebar.newTask')" :disabled="!newTask.trim()" @submit="addTask" @cancel="adding = false">
           <PageField :label="t('sessionSidebar.taskTitle')" wide><Input v-model="newTask" :placeholder="t('sessionSidebar.taskTitlePlaceholder')" class="bg-background text-[0.8125rem] dark:bg-background" /></PageField>

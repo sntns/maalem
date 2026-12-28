@@ -3,13 +3,10 @@ import type { miscFr } from "./misc.fr";
 /** English messages of the "misc" area: same shape as the French file. */
 export const miscEn: typeof miscFr = {
   preview: {
-    all: "Show all panels (+{n})",
-    useful: "Only useful panels",
     agentShows: "The agent opened the {panel} panel",
     open: "Open",
     noteShown: "Agent opened the {panel} preview {url}",
     noteHidden: "Agent hid the {panel} preview",
-    others: "Others",
   },
   services: {
     sessionServers: "Servers started by this session",
@@ -115,7 +112,7 @@ export const miscEn: typeof miscFr = {
     budgets: "Budgets",
     security: "Security",
     updates: "Updates",
-    preview: "Preview"
+    preview: "Session views"
   },
   settingDefs: {
     ui: {
@@ -162,21 +159,21 @@ export const miscEn: typeof miscFr = {
     },
     preview: {
       tabs: {
-        label: "Preview tabs",
-        description: "The tabs this workspace shows.",
+        label: "Session tabs",
+        description: "The views shown under the title of a session.",
       },
     },
     review: {
       tree: {
-        label: "Files of the Review",
+        label: "Files of the code to review",
         description: "What the tree shows at full width.",
         details: "\"Changed\": only what the session changed, in its folders. \"All\": the whole worktree, changes coloured (green added, amber modified, red deleted).",
         options: { changed: "Changed", all: "All" },
       },
       autoOpen: {
-        label: "Open the Review at the end of a turn",
+        label: "Open the code at the end of a turn",
         description: "Only if you are not writing.",
-        details: "When the agent hands back turns you have not read, the Review opens at the right of the Transcript on the first one. Never if the pane shows something else, nor on a phone: only the \"turns to review\" badge appears then.",
+        details: "When the agent hands back turns you have not read, the code opens at the right of the conversation on the first one. Never if the pane shows something else, nor on a phone: only \"to review\" then shows on the Code tab.",
       },
     },
     coordination: {

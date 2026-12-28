@@ -17,6 +17,7 @@ import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
 import SessionHeader from "@/components/SessionHeader.vue";
 import SessionPane from "@/components/SessionPane.vue";
+import SessionTabs from "@/components/SessionTabs.vue";
 import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
 import NavColumn from "@/components/NavColumn.vue";
@@ -27,7 +28,7 @@ import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
-import { activate, navShown, toggleNav, visibleItems } from "@/lib/activity";
+import { activate, navShown, overviewTabs, toggleNav } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane } from "@/lib/layout";
 import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
@@ -141,9 +142,9 @@ const regainPaneWidth = () => {
   }, 150);
 };
 const onKey = (e: KeyboardEvent) => {
-  // ⌘/Ctrl + 1…9: the n-th page of the column's list (messages, tasks, the extensions')
+  // ⌘/Ctrl + 1…9: the n-th tab of the Overview (the agents, the extensions' pages, messages, tasks)
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-    const item = visibleItems.value[Number(e.key) - 1];
+    const item = overviewTabs.value[Number(e.key) - 1];
     if (item) {
       e.preventDefault();
       activate(item.key);
@@ -226,8 +227,8 @@ onBeforeUnmount(() => {
           <MobileNav />
         </template>
       </template>
-      <!-- the Workspace page is a place of the bottom bar, like the lists: no "back" bar, the bar stays -->
-      <template v-else-if="store.view.kind === 'workspace' && !gated(store)">
+      <!-- the Overview and the Workspace page are places of the bottom bar, like the lists: no "back" bar, the bar stays -->
+      <template v-else-if="(store.view.kind === 'workspace' || store.view.kind === 'overview') && !gated(store)">
         <div class="min-h-0 flex-1"><PageContent /></div>
         <MobileNav />
       </template>
@@ -251,7 +252,7 @@ onBeforeUnmount(() => {
         <PageContent v-if="store.view.kind !== 'session'" />
         <WorkspaceGate v-else-if="gated(store)" />
         <main v-else class="flex h-full min-h-0 flex-col">
-          <SessionHeader v-if="store.selected" />
+          <template v-if="store.selected"><SessionHeader /><SessionTabs /></template>
           <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { LoaderCircle, Plus } from "@lucide/vue";
 import { onActivated, onDeactivated, ref, watch } from "vue";
+import ChecksPanel from "./ChecksPanel.vue";
+import DeliveryPanel from "./DeliveryPanel.vue";
 import DiffView from "./DiffView.vue";
 import NewSessionView from "./NewSessionView.vue";
 import PreviewView from "./PreviewView.vue";
@@ -44,5 +46,7 @@ watch(
   <DiffView v-else-if="panel === 'review'" />
   <!-- the session's files: a tab of the pane on a desktop (a phone has its own list page) -->
   <div v-else-if="panel === 'files'" class="flex h-full min-h-0 flex-col pt-3"><SidebarRepos only="session" /></div>
+  <div v-else-if="panel === 'checks'" class="h-full overflow-y-auto px-4 pb-8 pt-3"><ChecksPanel /></div>
+  <div v-else-if="panel === 'delivery'" class="h-full overflow-y-auto px-4 pb-8 pt-3"><DeliveryPanel :key="store.selected.id" :session="store.selected.id" :task-title="store.selected.title" /></div>
   <PreviewView v-else :key="store.selectedId ?? undefined" />
 </template>

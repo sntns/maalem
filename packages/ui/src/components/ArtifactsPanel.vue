@@ -30,7 +30,7 @@ const open = (path: string) => store.selectedId && editor.openDocument(store.sel
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 p-3 text-sm">
+  <div class="flex flex-col gap-4 px-4 py-3 text-sm">
     <p v-if="!files.length && !calls.length" class="text-muted-foreground">{{ t("artifacts.none") }}</p>
     <section v-if="files.length">
       <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ t("artifacts.files") }}</h3>

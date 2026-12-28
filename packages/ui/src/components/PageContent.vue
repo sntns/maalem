@@ -2,10 +2,12 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AgentHistory from "./AgentHistory.vue";
+import AgentsPanel from "./AgentsPanel.vue";
 import AuditView from "./AuditView.vue";
 import ExternalSession from "./ExternalSession.vue";
 import GettingStarted from "./GettingStarted.vue";
 import MessagesPanel from "./MessagesPanel.vue";
+import OverviewView from "./OverviewView.vue";
 import PageShell from "./PageShell.vue";
 import RaceView from "./RaceView.vue";
 import SettingsView from "./SettingsView.vue";
@@ -17,7 +19,9 @@ import WorkspaceGate from "./WorkspaceGate.vue";
 import WorkspaceView from "./WorkspaceView.vue";
 import { Button } from "@/components/ui/button";
 import { openItem } from "@/extensions/host";
+import { inOverview } from "@/lib/activity";
 import { gated } from "@/lib/gate";
+import { isMobile } from "@/lib/mobile";
 import { useMaalem } from "@/stores/maalem";
 
 /** Every page that is not a session, for the desktop and the phone alike. A new page is added here, once. */
@@ -28,10 +32,13 @@ const extView = computed(() => (extItem.value === "gone" ? undefined : extItem.v
 // the page of an extension that has no place in this workspace (no repository on its forge): back to the sessions
 watch(extItem, (i) => i === "gone" && (store.view = { kind: "session" }), { immediate: true });
 const addingTask = ref(false);
+/** On a desktop the pages of the workspace are the tabs of its Overview; a phone has its bottom bar for them. */
+const framed = computed(() => !isMobile.value && inOverview(store.view) && !gated(store));
 </script>
 
 <template>
-  <component :is="extView.view" v-if="extView?.view" :key="extView.key" :api="extView.api" />
+  <OverviewView v-if="framed && (store.view.kind !== 'ext' || extView)" :item="extView" />
+  <component :is="extView.view" v-else-if="extView?.view" :key="extView.key" :api="extView.api" />
   <!-- an extension's list (a phone shows it as one of its list pages) -->
   <PageShell v-else-if="extView?.panel" :title="extView.label"><component :is="extView.panel" :key="extView.key" :api="extView.api" /></PageShell>
   <!-- the settings stay reachable with no workspace -->
@@ -41,6 +48,7 @@ const addingTask = ref(false);
   <AgentHistory v-else-if="store.view.kind === 'history'" />
   <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
   <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
+  <PageShell v-else-if="store.view.kind === 'overview'" fill :title="t('overview.title')"><div class="-mx-4 min-h-0 flex-1 overflow-y-auto"><AgentsPanel /></div></PageShell>
   <PageShell v-else-if="store.view.kind === 'messages'" fill :title="t('activity.messages')"><MessagesPanel /></PageShell>
   <PageShell v-else-if="store.view.kind === 'tasks'" :title="t('activity.tasks')">
     <template #actions><Button size="sm" variant="outline" @click="addingTask = !addingTask">{{ t("sessionSidebar.newTask") }}</Button></template>

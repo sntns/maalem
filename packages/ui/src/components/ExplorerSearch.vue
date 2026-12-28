@@ -110,7 +110,7 @@ defineExpose({ clear: () => (query.value = ""), active });
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <div :class="cn('shrink-0 space-y-1 pb-1.5 pr-3 max-md:pl-3 max-md:pt-1.5', mode === 'session' ? 'pl-4' : 'pl-[26px]')">
+    <div :class="cn('shrink-0 space-y-1 pb-1.5 max-md:pl-3 max-md:pt-1.5', mode === 'session' ? 'pl-4 pr-4 max-md:pr-3' : 'pl-[26px] pr-3')">
       <div class="relative">
         <input
           v-model="query"

@@ -213,9 +213,9 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 - Tests: `filetree.test.ts` (tree building, merging, change counts, flatten/ancestors, scoring and ranking, highlight runs) and one more check in `multirepo-e2e.ts` for the A/M report with qualified paths.
 - Not done: file-content search (grep), opening a file at a diff line from the Review tab, a "previous/next changed file" shortcut, virtualised rendering for trees of tens of thousands of files.
 
-## Preview panel (Aperçu tab)
+## Services, Web and API
 
-Three sub-tabs, all per session.
+Three views of a session, each a tab of the row under its title.
 - **Services**: the local servers the session started (listening TCP sockets whose process working directory is inside the session's worktrees, read with `lsof`, refreshed every 5 s;
   Maalem's own port is hidden, other local ports are listed apart) and **Docker containers** (through the user's own `docker` CLI). A container is attributed to the session when its compose
   project folder, or a bind mount, lies in the session's worktrees. Only those can have their logs read or be started/stopped/restarted from here (container id validated, re-checked server-side);

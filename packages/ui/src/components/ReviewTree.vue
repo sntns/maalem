@@ -79,7 +79,7 @@ const letter = (path: string) => STATUS_LETTER[statusOf(path) ?? "modified"];
 
 <template>
   <div class="flex h-full min-h-0 flex-col text-[0.8125rem]">
-    <div class="flex shrink-0 items-center gap-1 border-b px-2 py-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
+    <div class="flex shrink-0 items-center gap-1 border-b py-1.5 pl-4 pr-2 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <span class="mr-auto" :title="capped ? t('reviewTree.capped') : undefined">{{ mode === "all" ? t("reviewTree.all") : turn ? t("reviewTree.turnFiles", { n: turn }) : t("reviewTree.changed") }}</span>
       <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'changed' && 'bg-accent text-foreground')" :title="t('reviewTree.changedOnly')" @click="setMode('changed')"><ListTree class="size-3.5" /></button>
       <button type="button" :class="cn('rounded p-1 hover:bg-accent', mode === 'all' && 'bg-accent text-foreground')" :title="t('reviewTree.allColoured')" @click="setMode('all')"><Files class="size-3.5" /></button>

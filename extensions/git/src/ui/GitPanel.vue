@@ -188,7 +188,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
 <template>
   <div class="flex h-full min-h-0 flex-col text-sm">
     <!-- repository, remote, refresh -->
-    <div class="window-bar flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div class="window-bar flex flex-wrap items-center gap-2 border-b py-2 pl-5 pr-3">
       <GitBranch class="size-4 text-muted-foreground" />
       <SelectMenu v-model="repoId" class="h-7" :options="repos.map((r) => ({ value: r.id, label: r.name }))" />
       <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[0.6875rem] text-muted-foreground" :title="u">{{ u }}</span>
@@ -197,18 +197,18 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
       <Button size="sm" variant="ghost" :title="t('gitPanel.refresh')" class="h-7 px-2" @click="reload"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
 
-    <div v-if="!repos.length" class="p-4 text-xs text-muted-foreground">{{ t("gitPanel.noRepo") }}</div>
-    <div v-else-if="error" class="p-4 text-xs text-red-400">{{ error }}</div>
+    <div v-if="!repos.length" class="px-5 py-4 text-xs text-muted-foreground">{{ t("gitPanel.noRepo") }}</div>
+    <div v-else-if="error" class="px-5 py-4 text-xs text-red-400">{{ error }}</div>
 
     <template v-else>
       <!-- graph -->
       <div class="min-h-24 flex-[2] overflow-auto border-b" style="min-height: 7rem">
-        <div v-if="!commits.length && !loading" class="p-4 text-xs text-muted-foreground">{{ t("gitPanel.noCommit") }}</div>
+        <div v-if="!commits.length && !loading" class="px-5 py-4 text-xs text-muted-foreground">{{ t("gitPanel.noCommit") }}</div>
         <ul>
           <li
             v-for="(c, i) in commits"
             :key="c.hash"
-            :class="cn('flex cursor-pointer items-center gap-2 pr-3 hover:bg-muted/50', c.hash === selected && 'bg-primary/15 hover:bg-primary/15')"
+            :class="cn('flex cursor-pointer items-center gap-2 pl-4 pr-3 hover:bg-muted/50', c.hash === selected && 'bg-primary/15 hover:bg-primary/15')"
             :style="{ height: ROW + 'px' }"
             @click="select(c.hash)"
           >
@@ -228,9 +228,9 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
 
       <!-- selected commit -->
       <div class="flex min-h-0 flex-[3] flex-col">
-        <div v-if="!selected" class="p-4 text-xs text-muted-foreground">{{ t("gitPanel.pickCommit") }}</div>
+        <div v-if="!selected" class="px-5 py-4 text-xs text-muted-foreground">{{ t("gitPanel.pickCommit") }}</div>
         <template v-else>
-          <div class="border-b px-3 py-2">
+          <div class="border-b px-5 py-2">
             <div class="flex items-start gap-2">
               <GitCommitHorizontal class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div class="min-w-0 flex-1">
@@ -255,8 +255,8 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
           <div class="flex min-h-0 flex-1">
             <!-- changed files -->
             <ul v-if="mode === 'diff'" class="max-h-full w-56 shrink-0 overflow-y-auto border-r text-xs">
-              <li :class="cn('cursor-pointer px-2 py-1 hover:bg-muted/50', activeFile === null && 'bg-primary/15 hover:bg-primary/15')" @click="pickFile(null)">{{ t("gitPanel.allFilesCount", { count: detail?.files.length ?? "…" }) }}</li>
-              <li v-for="f in detail?.files ?? []" :key="f.path" :class="cn('flex cursor-pointer items-center gap-1 px-2 py-1 hover:bg-muted/50', activeFile === f.path && 'bg-primary/15 hover:bg-primary/15')" :title="f.path" @click="pickFile(f.path)">
+              <li :class="cn('cursor-pointer py-1 pl-5 pr-2 hover:bg-muted/50', activeFile === null && 'bg-primary/15 hover:bg-primary/15')" @click="pickFile(null)">{{ t("gitPanel.allFilesCount", { count: detail?.files.length ?? "…" }) }}</li>
+              <li v-for="f in detail?.files ?? []" :key="f.path" :class="cn('flex cursor-pointer items-center gap-1 py-1 pl-5 pr-2 hover:bg-muted/50', activeFile === f.path && 'bg-primary/15 hover:bg-primary/15')" :title="f.path" @click="pickFile(f.path)">
                 <span class="min-w-0 flex-1 truncate font-mono">{{ f.path }}</span>
                 <span v-if="f.adds !== null" class="text-emerald-400">+{{ f.adds }}</span>
                 <span v-if="f.dels !== null" class="text-red-400">−{{ f.dels }}</span>

@@ -184,7 +184,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
 
 <template>
   <div class="flex h-full min-h-0 flex-col text-sm">
-    <div class="window-bar flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div class="window-bar flex flex-wrap items-center gap-2 border-b py-2 pl-5 pr-3">
       <GitPullRequest class="size-4 text-muted-foreground" />
       <button v-for="r in repos" :key="r.id" type="button" :class="cn('h-7 rounded-md border px-2 text-xs', r.id === repoId ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="r.id === repoId" @click="choose(r.id)">{{ r.name }}<span v-if="counts[r.id] !== undefined" class="ml-1.5 tabular-nums">{{ counts[r.id] }}</span></button>
       <SelectMenu :model-value="state" class="h-7" :options="[{ value: 'open', label: t('forgePanel.filterOpen') }, { value: 'closed', label: t('forgePanel.filterClosed') }, { value: 'all', label: t('forgePanel.filterAll') }]" @update:model-value="state = $event as typeof state" />
@@ -192,14 +192,14 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
       <Button size="sm" variant="ghost" class="h-7 px-2" :title="t('forgePanel.refresh')" @click="loadList"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
 
-    <div v-if="!repos.length" class="p-4 text-xs text-muted-foreground">{{ t("forgePanel.noRepo") }}</div>
-    <div v-else-if="unavailable" class="p-4 text-xs text-amber-400">{{ t("forgePanel.unavailable", { reason: unavailable }) }}</div>
+    <div v-if="!repos.length" class="px-5 py-4 text-xs text-muted-foreground">{{ t("forgePanel.noRepo") }}</div>
+    <div v-else-if="unavailable" class="px-5 py-4 text-xs text-amber-400">{{ t("forgePanel.unavailable", { reason: unavailable }) }}</div>
     <template v-else>
       <!-- list -->
       <div class="flex-[2] overflow-auto border-b" style="min-height: 6rem">
-        <div v-if="listed && !prs.length && !loading" class="p-4 text-xs text-muted-foreground">{{ t("forgePanel.noPr") }}</div>
+        <div v-if="listed && !prs.length && !loading" class="px-5 py-4 text-xs text-muted-foreground">{{ t("forgePanel.noPr") }}</div>
         <ul>
-          <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15 hover:bg-primary/15')" @click="open(p.number)">
+          <li v-for="p in prs" :key="p.number" :class="cn('flex cursor-pointer items-center gap-2 px-5 py-1.5 hover:bg-muted/50', p.number === selected && 'bg-primary/15 hover:bg-primary/15')" @click="open(p.number)">
             <span :class="cn('shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', STATE_CLASS[p.state])">{{ p.draft ? t("forgePanel.draft") : stateLabel(p.state) }}</span>
             <span class="min-w-0 flex-1 truncate">{{ p.title }} <span class="font-mono text-[0.6875rem] text-muted-foreground">#{{ p.number }}</span></span>
             <span class="hidden min-w-0 max-w-[28%] truncate font-mono text-[0.6875rem] text-muted-foreground lg:inline" :title="`${p.head} → ${p.base}`">{{ p.head }} → {{ p.base }}</span>
@@ -211,10 +211,10 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
 
       <!-- selected pull request -->
       <div class="flex min-h-0 flex-[3] flex-col">
-        <div v-if="!selected" class="p-4 text-xs text-muted-foreground">{{ t("forgePanel.pickPr") }}</div>
-        <div v-else-if="!pr" class="p-4 text-xs text-muted-foreground">{{ t("common.loading") }}</div>
+        <div v-if="!selected" class="px-5 py-4 text-xs text-muted-foreground">{{ t("forgePanel.pickPr") }}</div>
+        <div v-else-if="!pr" class="px-5 py-4 text-xs text-muted-foreground">{{ t("common.loading") }}</div>
         <template v-else>
-          <div class="border-b px-3 py-2">
+          <div class="border-b px-5 py-2">
             <div class="flex items-start gap-2">
               <span :class="cn('mt-0.5 shrink-0 rounded border px-1.5 text-[0.625rem] leading-4', STATE_CLASS[pr.state])">{{ pr.draft ? t("forgePanel.draft") : stateLabel(pr.state) }}</span>
               <div class="min-w-0 flex-1">
@@ -244,7 +244,7 @@ const lineTarget = (l: { type: string; oldNo?: number; newNo?: number }): { side
 
           <div class="min-h-0 flex-1 overflow-auto">
             <!-- conversation -->
-            <div v-if="tab === 'conversation'" class="flex flex-col gap-3 p-3">
+            <div v-if="tab === 'conversation'" class="flex flex-col gap-3 px-5 py-3">
               <div v-if="pr.body" class="rounded-lg border p-3 text-sm"><Markdown :text="pr.body" /></div>
               <div v-for="c in timeline" :key="c.id" class="rounded-lg border p-3">
                 <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

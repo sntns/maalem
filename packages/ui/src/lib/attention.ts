@@ -49,6 +49,10 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   return items.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
 
+/** The proposals and messages held for the person that `items` does not tell: their session is closed, or has a more urgent reason to be there. */
+export const heldBesides = (handoffs: HandoffInfo[], items: AttentionItem[]): HandoffInfo[] =>
+  handoffs.filter((h) => h.status === "pending" && !items.some((i) => i.kind === "handoff" && i.sessionId === h.from));
+
 /** One thing waiting where the page does not look: on another machine, or in another workspace. */
 export interface ElsewhereItem extends AttentionItem {
   daemon: string;

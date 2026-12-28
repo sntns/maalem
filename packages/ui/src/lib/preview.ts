@@ -5,19 +5,19 @@ import { t } from "@/i18n";
 import { previewTabs } from "@/extensions/host";
 import { imageCalls, viewableFiles } from "@/lib/artifacts";
 import { isMobile, mobileDetail } from "@/lib/mobile";
-import { CHOSEN_KEY, keepChosen, offeredPreview, readChosen, usefulPreviewKeys } from "@/lib/previewpanels";
-import { enabledPreviewKeys } from "@/lib/previewtabs";
+import { askedPanels, CHOSEN_KEY, keepChosen, readChosen, usefulPreviewKeys, viewToShow } from "@/lib/previewpanels";
+import { rowOfViews } from "@/lib/previewtabs";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** The sub-view each session was left on, chosen by the person or by its agent; remembered by this browser (`lib/previewpanels.ts`). */
 const chosen = ref<Record<string, string>>(readChosen(localStorage));
 /**
- * The sub-view of the Aperçu shown for the selected session: the one chosen for it while it can be opened, else the first that has
- * something to show. Setting it is choosing it.
+ * The view shown for the selected session when its pane is on one of them: the one chosen for it, else the first that has something to
+ * show. Setting it is choosing it.
  */
 export const previewSub = computed<string>({
-  get: () => offered.value.sub,
+  get: () => viewToShow({ ...cut.value, useful: usefulKeys.value, choice: chosen.value[useMaalem().selectedId ?? ""] }),
   set: (key) => choose(useMaalem().selectedId ?? "", key),
 });
 function choose(session: string, key: string | undefined) {
@@ -25,21 +25,27 @@ function choose(session: string, key: string | undefined) {
   chosen.value = keepChosen(chosen.value, session, key);
   localStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen.value));
 }
-/** The human wants every panel, the ones with nothing to show included. */
-export const showAllPreviews = ref(false);
-/** Every sub-view that exists, whatever the workspace shows. */
-export const allPreviewEntries = computed<{ key: string; label: string }[]>(() => [
-  { key: "artifacts", label: t("artifacts.title") },
-  { key: "services", label: "Services" },
+/** Every view of a session beside the code, whatever the workspace shows, in the order of the row. */
+export const allPreviewEntries = computed<{ key: string; label: string; adminOnly?: boolean }[]>(() => [
   { key: "web", label: "Web" },
   { key: "api", label: "API" },
-  ...previewTabs.value.map((p) => ({ key: `ext:${p.ext}:${p.id}`, label: p.label })),
+  { key: "services", label: "Services" },
+  ...previewTabs.value.map((p) => ({ key: `ext:${p.ext}:${p.id}`, label: p.label, adminOnly: p.adminOnly })),
+  { key: "artifacts", label: t("artifacts.title") },
 ]);
-/** The sub-views this workspace allows (a phone app: the simulator; a web app: the web view; …). */
-const allowedEntries = computed(() => {
-  const keep = enabledPreviewKeys(useMaalem().setting<string>("preview.tabs"), allPreviewEntries.value.map((e) => e.key));
-  return allPreviewEntries.value.filter((e) => keep.includes(e.key));
+/** Those this person may use: a member is not shown what the daemon refuses them. */
+const myEntries = computed(() => allPreviewEntries.value.filter((e) => !e.adminOnly || useMaalem().isAdmin));
+const keysOf = (list: { key: string }[]) => list.map((e) => e.key);
+const cut = computed(() => {
+  const store = useMaalem();
+  return rowOfViews({ setting: store.setting<string>("preview.tabs"), all: keysOf(allPreviewEntries.value), mine: keysOf(myEntries.value), asked: askedPanels(store.events[store.selectedId ?? ""] ?? []) });
 });
+const entriesOf = (keys: string[]) => myEntries.value.filter((e) => keys.includes(e.key));
+/** The views in the row of tabs of the selected session: the workspace's choice, plus what the session's agent asked for (`addedPreviewKeys`). */
+export const rowPreviewEntries = computed(() => entriesOf(cut.value.row));
+export const addedPreviewKeys = computed(() => cut.value.added);
+/** The others, named in the row's "More". */
+export const morePreviewEntries = computed(() => entriesOf(cut.value.more));
 
 /** The panel a person is looking at is never taken away from under them. */
 const onScreen = () => {
@@ -52,15 +58,8 @@ const usefulKeys = computed(() => {
   const store = useMaalem();
   const id = store.selectedId ?? "";
   const hasArtifacts = () => viewableFiles(store.changedFiles[id] ?? {}).length > 0 || imageCalls(store.transcript).length > 0;
-  return usefulPreviewKeys(allowedEntries.value.map((e) => e.key), store.previewStates[id], hasArtifacts);
+  return usefulPreviewKeys(keysOf(myEntries.value), store.previewStates[id], hasArtifacts);
 });
-const offered = computed(() => offeredPreview(allowedEntries.value.map((e) => e.key), usefulKeys.value, chosen.value[useMaalem().selectedId ?? ""]));
-/** The sub-views offered for the selected session: those with something to show, asked for by its agent, or opened by hand. */
-export const previewEntries = computed(() => (showAllPreviews.value ? allowedEntries.value : allowedEntries.value.filter((e) => offered.value.keys.includes(e.key))));
-/** The others: "Others" on the Preview's line, or the "show all" button of a phone. */
-export const hiddenPreviewEntries = computed(() => allowedEntries.value.filter((e) => !previewEntries.value.includes(e)));
-/** How many the "show all" button would add. */
-export const hiddenPreviewCount = computed(() => allowedEntries.value.filter((e) => !offered.value.keys.includes(e.key)).length);
 
 function showForAgent(key: string, label: string) {
   const store = useMaalem();
@@ -88,7 +87,7 @@ export function watchPreviewEntries() {
   };
   const visible = () => document.visibilityState === "visible" && ask();
   document.addEventListener("visibilitychange", visible);
-  watch(() => [store.selectedId, store.connected], () => ((showAllPreviews.value = false), ask()), { immediate: true });
+  watch(() => [store.selectedId, store.connected], ask, { immediate: true });
   setInterval(visible, 10_000); // servers, emulators and machines come and go
 
   watch(() => store.agentPreview, (a) => {
@@ -102,7 +101,7 @@ export function watchPreviewEntries() {
     // the next time that session's Aperçu opens, it is on what its agent showed; what the agent hides is no longer the choice
     if (a.action === "show") choose(a.session, a.panel);
     else if (chosen.value[a.session] === a.panel && !(a.session === store.selectedId && onScreen())) choose(a.session, undefined);
-    const entry = allowedEntries.value.find((e) => e.key === a.panel);
+    const entry = myEntries.value.find((e) => e.key === a.panel);
     if (a.action === "show" && entry && a.session === store.selectedId) showForAgent(entry.key, entry.label);
   });
 }

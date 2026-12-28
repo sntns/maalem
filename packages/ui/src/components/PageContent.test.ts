@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+
+// the layout is remembered: read as soon as its modules load
+vi.hoisted(() => vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} }));
+import { isMobile } from "@/lib/mobile";
 import { wizardOpen } from "@/lib/onboarding";
 import { activityItems, sync } from "@/extensions/host";
 import PageContent from "./PageContent.vue";
@@ -19,6 +23,9 @@ vi.mock("./GettingStarted.vue", () => page("help"));
 vi.mock("./PageShell.vue", () => ({ default: { props: ["title"], render() { return `page:shell ${(this as unknown as { title: string }).title}`; } } }));
 vi.mock("./RaceView.vue", () => page("race"));
 vi.mock("./SettingsView.vue", () => page("settings"));
+// the Overview stands for the page of its open tab
+vi.mock("./OverviewView.vue", () => ({ default: { props: ["item"], render() { const item = (this as unknown as { item?: { key: string } }).item; return `page:overview ${item?.key ?? store.view.kind}`; } } }));
+vi.mock("./AgentsPanel.vue", () => page("agents"));
 vi.mock("./MessagesPanel.vue", () => page("messages"));
 vi.mock("./TaskList.vue", () => page("tasks"));
 vi.mock("./TaskView.vue", () => page("task"));
@@ -34,13 +41,26 @@ const shown = async (view: Record<string, unknown>) => {
 
 describe("PageContent", () => {
   it("draws the page of each view", async () => {
-    for (const kind of ["settings", "history", "external", "workspace", "task", "usage", "team", "race", "audit"]) expect(await shown({ kind })).toBe(`page:${kind}`);
+    for (const kind of ["settings", "history", "external", "workspace", "usage", "team", "race", "audit"]) expect(await shown({ kind })).toBe(`page:${kind}`);
   });
-  it("draws the help and the workspace's lists in the shared frame, under their own title", async () => {
-    for (const [kind, title] of [["help", "Premiers pas"], ["messages", "Messages"], ["tasks", "Tâches"]] as const) {
+  it("draws the help in the shared frame, under its own title", async () => {
+    store.view = { kind: "help" };
+    expect(await render(PageContent)).toContain("page:shell Premiers pas");
+  });
+  it("draws the workspace's lists as tabs of the Overview, wherever one was sent to them from", async () => {
+    for (const kind of ["overview", "messages", "tasks", "task"]) {
+      store.view = { kind };
+      expect(await render(PageContent)).toContain(`page:overview ${kind}`);
+    }
+  });
+  it("gives a phone each of them as a page of its own", async () => {
+    isMobile.value = true;
+    for (const [kind, title] of [["overview", "Vue d&#39;ensemble"], ["messages", "Messages"], ["tasks", "Tâches"]] as const) {
       store.view = { kind };
       expect(await render(PageContent)).toContain(`page:shell ${title}`);
     }
+    expect(await shown({ kind: "task" })).toBe("page:task");
+    isMobile.value = false;
   });
   it("draws the gate while there is no workspace to show, except for the settings", async () => {
     store.workspaces = [];
@@ -56,7 +76,8 @@ describe("PageContent", () => {
     expect(await shown(view)).toBeUndefined(); // the extensions are not there yet
     expect(store.view).toEqual(view);
     await sync([{ id: "forge", name: "Forge", builtin: true } as never]);
-    expect(await shown(view)).toBe("page:forge");
+    store.view = view;
+    expect(await render(PageContent)).toContain("page:overview ext:forge:prs");
     expect(activityItems.value).toEqual([]); // the column does not offer it before the answer
     expect(store.view).toEqual(view);
     forge.hosted = false;

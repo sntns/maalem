@@ -189,7 +189,7 @@ html.titlebar .window-below { padding-top: var(--window-bar); }
 .window-nav-title { padding-right: 2.25rem; }
 html.titlebar .window-nav { padding-top: calc(var(--window-bar) - 0.125rem); }
 html.titlebar .window-nav-hide { top: calc((var(--window-bar) - 1.75rem) / 2); }
-html.titlebar .window-nav-title { padding-right: 0.625rem; }
+html.titlebar .window-nav-title { padding-right: 0; }
 :is(.window-start, .window-main) .window-bar { min-height: var(--window-bar); padding-block: 0.25rem; }
 /* the first bar of the page only: a second one beside it is already clear of the edge */
 .window-start > .window-bar,

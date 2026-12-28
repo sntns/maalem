@@ -1,6 +1,6 @@
 import type { HandoffInfo, SessionSummary } from "@maalem/protocol";
 import { describe, expect, it, test } from "vitest";
-import { TONE_CLASS, attentionItems, elsewhereItems, paletteSections, quickAnswers, railSessions, sessionSaid, sessionTone, stateTone, workspaceCounts, ATTENTION_LABEL } from "./attention";
+import { TONE_CLASS, attentionItems, elsewhereItems, heldBesides, paletteSections, quickAnswers, railSessions, sessionSaid, sessionTone, stateTone, workspaceCounts, ATTENTION_LABEL } from "./attention";
 
 const sess = (o: Partial<SessionSummary> & { id: string }): SessionSummary => ({ title: o.id, state: "idle", agent: "a", mounts: [], cwd: "", createdAt: 1, pendingApprovals: 0, queued: 0, inboxPending: 0, lastSeq: 0, resumable: false, ...o });
 const ho = (o: Partial<HandoffInfo>): HandoffInfo => ({ id: "h", taskId: "t", kind: "message", from: "s1", text: "", summary: "", status: "pending", createdAt: 5, ...o });
@@ -24,6 +24,11 @@ describe("attentionItems", () => {
     const items = attentionItems({ ...base, sessions: [sess({ id: "a", state: "waiting-approval", pendingApprovals: 1 })], handoffs: [ho({ from: "a" })], lastTurnEnd: { a: 300 } });
     expect(items).toHaveLength(1);
     expect(items[0]!.kind).toBe("approval");
+  });
+  test("what is held is never lost behind a closed session or a more urgent reason", () => {
+    const sessions = [sess({ id: "gone", state: "closed" }), sess({ id: "asks", state: "waiting-approval", pendingApprovals: 1 }), sess({ id: "plain" })];
+    const handoffs = [ho({ id: "1", from: "gone" }), ho({ id: "2", from: "asks" }), ho({ id: "3", from: "plain" }), ho({ id: "4", from: "gone", status: "approved" })];
+    expect(heldBesides(handoffs, attentionItems({ ...base, sessions, handoffs })).map((h) => h.id)).toEqual(["1", "2"]);
   });
   test("looking at a session clears 'done'; a later turn brings it back", () => {
     const s = [sess({ id: "a" })];

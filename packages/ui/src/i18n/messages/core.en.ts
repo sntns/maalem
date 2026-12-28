@@ -10,6 +10,7 @@ export const coreEn: typeof coreFr = {
   },
   page: { more: "more", less: "less", read: "Read", actions: "Actions", none: "None", all: "All", colon: ":" },
   nav: {
+    overview: "Overview",
     workspace: "Workspace",
     team: "Team",
     label: "Navigation",
@@ -27,8 +28,6 @@ export const coreEn: typeof coreFr = {
     backToList: "Back to the list",
     untitled: "New session",
     transcript: "Transcript",
-    review: "Review",
-    preview: "Preview",
     files: "Files",
   },
   composer: {

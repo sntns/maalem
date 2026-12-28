@@ -1,6 +1,6 @@
 # Extensions
 
-Maalem is customised through extensions. Claude Code (an agent) and the Android emulator (a Preview tab) are
+Maalem is customised through extensions. Claude Code (an agent) and the Android emulator (a view of a session) are
 extensions themselves: they use the same API as any third-party one.
 
 ## Layout
@@ -10,9 +10,9 @@ extensions/
   api/          @maalem/ext-api: the types an extension is written against
   claude-code/  agent: Claude Code through its ACP adapter
   acp-custom/   agents: any ACP-speaking CLI, declared in config.json
-  android/      Preview tab: adb + emulator (daemon half and UI half)
-  vm/           Preview tab: screen (VNC) and serial consoles of running QEMU machines (admins only)
-  terminal/     Preview tab: a shell (pty) in the session's worktree, xterm.js (admins only, not confined)
+  android/      session view: adb + emulator (daemon half and UI half)
+  vm/           session view: screen (VNC) and serial consoles of running QEMU machines (admins only)
+  terminal/     session view: a shell (pty) in the session's worktree, xterm.js (admins only, not confined)
   git/          Left column entry: commit graph of the workspace repositories, messages, diffs, blame
   forge/        shared library (not an extension): pull request model, daemon handlers, the panel
   github/       Left column entry (*Pull requests*): pull requests through the `gh` CLI
@@ -22,7 +22,7 @@ extensions/
 An extension has up to two halves:
 
 - **daemon half** (`DaemonExtension`): runs inside the daemon process. Contributes agents, message handlers and HTTP routes.
-- **UI half** (`UiExtension`): runs in the browser. Contributes Preview tabs, talks to its daemon half.
+- **UI half** (`UiExtension`): runs in the browser. Contributes views of a session and tabs of the Overview, talks to its daemon half.
 
 ## Contribution points
 
@@ -33,9 +33,9 @@ An extension has up to two halves:
 | daemon | messages | `handlers: { type: (data, req) => … }`, answered with `req.reply(type, data)` |
 | daemon | scope | in a handler, `req.repos()` and `req.sessionDirs(id)` return only the page's workspace (`req.workspaceId`); `req.delivery(repoId, branch)` applies the checks gate and writes the audit entry when an action lands a branch |
 | daemon | HTTP | `routes: { name: (req, res, user) => … }` served at `GET /api/ext/<id>/<name>` (authenticated) |
-| UI | Preview tab | `api.previewTab({ id, label, component, order })`: for what belongs to the selected session |
-| Daemon | Preview tab relevance | `previews: { <tab id>: (dirs) => boolean }`: a tab with nothing to show for the session is hidden, unless its agent asks for it; a tab without a detector, or whose detector throws (logged), waits in the "…" menu until the person opens it |
-| UI | Left column entry | `api.activityItem({ id, label, icon, order, panel, view, badge })`: an icon and its label in the list of the left column, for what belongs to the workspace. `view` (full page) shows in the main area; with only a `panel` (compact list) that is what shows there. On a phone the "More" sheet lists it, `panel` first. `icon` is a name from the host's set (`git-branch`, `git-pull-request`, `git-merge`, `smartphone`, `package`, `puzzle`…), `badge` a reactive number. `api.openView()` opens the view from the panel. The reader can reorder (drag), hide (right-click) and jump with ⌘/Ctrl+1…9 |
+| UI | View of a session | `api.previewTab({ id, label, component, order, adminOnly })`: a view of the selected session, a tab of the row under its title (the workspace chooses which are in the row; the others are named in "More"). `adminOnly: true` when your daemon half refuses its messages to a member: a member is not shown the tab |
+| Daemon | View relevance | `previews: { <tab id>: (dirs) => boolean }`: tells which view to open first when none was chosen; it never shows or hides a tab; a tab without a detector, or whose detector throws (logged), is never the one picked |
+| UI | Tab of the Overview | `api.activityItem({ id, label, icon, order, panel, view, badge })`: a tab of the Overview, for what belongs to the workspace. `view` (full page) shows in the main area; with only a `panel` (compact list) that is what shows there. On a phone the "More" sheet lists it, `panel` first. `icon` is a name from the host's set (`git-branch`, `git-pull-request`, `git-merge`, `smartphone`, `package`, `puzzle`…), `badge` a reactive number. `api.openView()` opens the view from the panel. The reader can reorder (drag), hide (right-click) and jump with ⌘/Ctrl+1…9 |
 | UI | channel | `api.send(type, data)` / `api.on(type, handler)` |
 
 The UI never talks to an extension other than through the generic `{ t: "ext", ext, type, data }` message, so the

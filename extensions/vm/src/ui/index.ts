@@ -4,6 +4,6 @@ import VmPanel from "./VmPanel.vue";
 export default defineUiExtension({
   id: "vm",
   activate(api) {
-    api.previewTab({ id: "vm", label: "QEMU", component: VmPanel, order: 45 });
+    api.previewTab({ id: "vm", label: "QEMU", component: VmPanel, order: 45, adminOnly: true });
   },
 });

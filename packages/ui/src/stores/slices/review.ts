@@ -48,5 +48,7 @@ export function createReview(d: { send: (m: ClientMessage) => void; selectedId: 
   const scopes = ref<Record<string, { scope: ReviewScope; seq?: number }>>({});
   const defaultReviewTarget = computed(() => defaultTarget(turns(), seenTurns.value, turnsSeenFrom.value));
   const reviewScope = computed<{ scope: ReviewScope; seq?: number }>(() => scopes.value[selectedId.value ?? ""] ?? defaultReviewTarget.value);
-  return { seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
+  /** What the Review was left on in the selected session, if it was opened there. */
+  const reviewLeft = computed(() => scopes.value[selectedId.value ?? ""]);
+  return { reviewLeft, seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, reviewScope, setReviewScope, comments, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments };
 }

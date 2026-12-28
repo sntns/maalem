@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, ChevronDown, Laptop, X } from "@lucide/vue";
+import { AppWindow, ChevronDown, Laptop, Plus, SlidersHorizontal, X } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { toast } from "vue-sonner";
@@ -11,7 +11,7 @@ import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
 /**
- * The workspace of this window, as the title of the left column (of the page on a phone): its menu changes workspace, saying what waits in each.
+ * The workspace of this window, as the title of the left column (of the page on a phone): its menu changes workspace, saying what waits in each, and opens the settings of this one.
  * Through the hosted service it also lists the workspaces of the person's other daemons. On a phone, which has no status
  * bar, it says how the daemon is reached too.
  */
@@ -80,7 +80,9 @@ const lines = () => [
     }),
   ]),
   { separator: true as const },
-  store.isAdmin && { label: t("workspaceSelect.new"), action: askName },
+  // a phone has the Workspace page in its bottom bar
+  !isMobile.value && !!store.workspace && { label: t("activityBar.workspaceSettings"), icon: SlidersHorizontal, action: () => store.showWorkspace() },
+  store.isAdmin && { label: t("workspaceSelect.new"), icon: Plus, action: askName },
 ];
 function menu(e: MouseEvent) {
   void lookForWindows();

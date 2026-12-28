@@ -3,9 +3,7 @@ import { DEFAULT_AGENT } from "@maalem/protocol";
 import { Bot, ChevronDown, MessageSquarePlus, Send } from "@lucide/vue";
 import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import ChecksPanel from "./ChecksPanel.vue";
 import Counts from "./Counts.vue";
-import DeliveryPanel from "./DeliveryPanel.vue";
 import ReviewBar from "./ReviewBar.vue";
 import ReviewFiles from "./ReviewFiles.vue";
 import ReviewTree from "./ReviewTree.vue";
@@ -117,9 +115,6 @@ const pick = (path: string, l: DiffLine) => {
   const a = anchorOf(path, l);
   if (a) startDraft(a);
 };
-// delivering reads the repositories: only once asked for
-const delivering = ref(false);
-watch(() => store.selectedId, () => (delivering.value = false));
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
 // on a turn, its own deleted lines' comments are placed (lib/review.ts); elsewhere they are listed with their turn
@@ -135,9 +130,7 @@ const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === sto
 const reviewAgent = ref("");
 const usableAgents = computed(() => store.agents.filter((a) => a.available));
 watch(usableAgents, (l) => { if (!l.some((a) => a.id === reviewAgent.value)) reviewAgent.value = l.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? l.find((a) => a.id === DEFAULT_AGENT)?.id ?? l[0]?.id ?? ""; }, { immediate: true });
-const showChecks = ref(false);
 const showCommits = ref(false);
-const failingChecks = computed(() => store.checkResults.filter((r) => r.status !== "running" && r.status !== "passed" && !r.stale).length);
 const shownTurn = computed(() => store.turns.find((x) => x.seq === seq.value));
 const reviewing = computed(() => reviewers.value.some((s) => s.state === "working" || s.state === "starting"));
 const canReview = computed(() => !!store.selected && !store.selected.reviewOf && (store.selected.state === "idle" || store.selected.state === "suspended") && !reviewing.value);
@@ -219,14 +212,12 @@ watch(
 </script>
 
 <template>
-  <div class="flex h-full min-h-0">
+  <div class="flex h-full min-h-0 flex-col">
+  <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" @commits="showCommits = !showCommits" @review="store.startReview(reviewAgent)" />
   <SideColumn name="review">
   <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" :touched-by="byFile.byFile" :capped="byFile.capped" :turn="scope === 'turn' ? shownTurn?.n : undefined" @goto="goto" @turn="goToTurn" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
-    <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" :failing-checks="failingChecks" class="sticky top-0 z-30 bg-background" @toggle="(w) => (w === 'checks' ? (showChecks = !showChecks) : w === 'delivery' ? (delivering = !delivering) : (showCommits = !showCommits))" @review="store.startReview(reviewAgent)" />
     <TurnStrip v-if="wide && !isMobile && scope === 'turn' && store.turns.some((x) => x.n !== undefined)" :seq="seq" :file="lookedAt" :touched-by="byFile.byFile" />
-    <div v-if="showChecks && store.wsChecks.length" class="border-b px-4 py-3"><ChecksPanel /></div>
-    <DeliveryPanel v-if="delivering && store.selected && !store.selected.reviewOf" class="border-b px-4 py-3" :session="store.selected.id" :task-title="store.selected.title" />
     <ul v-if="showCommits && commits.length" class="max-h-56 overflow-auto border-b px-4 py-2 text-xs">
       <li v-for="c in commits" :key="c.mount + c.hash" class="flex items-center gap-2 py-0.5" :class="c.onMain && 'text-muted-foreground'">
         <span class="shrink-0 font-mono text-muted-foreground">{{ c.hash.slice(0, 7) }}</span>
@@ -251,7 +242,7 @@ watch(
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
       </div>
-      <div v-if="store.sessionComments.length" class="sticky top-11 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+      <div v-if="store.sessionComments.length" class="sticky top-2 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquarePlus class="size-4 text-amber-400" />
           <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ t("diffView.proposedByAgent", { count: store.proposedComments.length }) }} <button type="button" class="underline" @click="acceptAll">{{ t("diffView.acceptAll") }}</button></span>
@@ -278,7 +269,7 @@ watch(
       <template v-for="(f, at) in files" :key="`${narrowKey}:${f.path}`">
       <p v-if="heads.has(f.path)" class="flex gap-2 border-t px-4 pb-1 pt-3 text-xs text-muted-foreground"><span class="min-w-0 truncate">{{ heads.get(f.path)!.label || t("reviewTree.root") }}</span><span class="ml-auto shrink-0">{{ t("turnStrip.files", { count: heads.get(f.path)!.files.length }, heads.get(f.path)!.files.length) }}</span></p>
       <Collapsible :id="`diff-${f.path}`" :default-open="!isMobile || files.length === 1" :class="at > 0 && 'border-t'">
-        <CollapsibleTrigger class="group/file sticky top-9 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
+        <CollapsibleTrigger class="group/file sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
           <span class="min-w-0 shrink truncate font-medium" :title="f.path">{{ fileName(f.path) }}</span>
           <span v-if="!isMobile && folderOf.get(f.path)" class="min-w-0 shrink-[4] truncate font-sans text-muted-foreground">{{ folderOf.get(f.path) }}</span>

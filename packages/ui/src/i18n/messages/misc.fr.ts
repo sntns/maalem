@@ -2,13 +2,10 @@
  *  `settingDefs.<setting key>` mirrors CORE_SETTINGS (packages/protocol/src/settings.ts): a unit test keeps the two equal. */
 export const miscFr = {
   preview: {
-    all: "Tous les panneaux (+{n})",
-    useful: "Panneaux utiles seulement",
     agentShows: "L'agent a ouvert le panneau {panel}",
     open: "Ouvrir",
     noteShown: "L'agent a ouvert l'aperçu {panel} {url}",
     noteHidden: "L'agent a masqué l'aperçu {panel}",
-    others: "Autres",
   },
   services: {
     sessionServers: "Serveurs lancés par cette session",
@@ -114,7 +111,7 @@ export const miscFr = {
     budgets: "Budgets",
     security: "Sécurité",
     updates: "Mises à jour",
-    preview: "Aperçu"
+    preview: "Vues des sessions"
   },
   settingDefs: {
     ui: {
@@ -161,21 +158,21 @@ export const miscFr = {
     },
     preview: {
       tabs: {
-        label: "Onglets de l'Aperçu",
-        description: "Les onglets que ce workspace affiche.",
+        label: "Onglets des sessions",
+        description: "Les vues montrées sous le titre d'une session.",
       },
     },
     review: {
       tree: {
-        label: "Fichiers de la Review",
+        label: "Fichiers du code à relire",
         description: "Ce que montre l'arborescence en pleine largeur.",
         details: "« Modifiés » : seulement ce que la session a changé, dans ses dossiers. « Tous » : tout le worktree, les changements en couleur (vert ajouté, orange modifié, rouge supprimé).",
         options: { changed: "Modifiés", all: "Tous" },
       },
       autoOpen: {
-        label: "Ouvrir la Review à la fin d'un tour",
+        label: "Ouvrir le code à la fin d'un tour",
         description: "Seulement si vous n'êtes pas en train d'écrire.",
-        details: "Quand l'agent rend la main avec des tours que vous n'avez pas relus, la Review s'ouvre à droite du Transcript sur le premier. Jamais si le panneau montre autre chose, ni sur téléphone : seule la pastille « tours à relire » apparaît alors.",
+        details: "Quand l'agent rend la main avec des tours que vous n'avez pas relus, le code s'ouvre à droite de la conversation sur le premier. Jamais si le panneau montre autre chose, ni sur téléphone : seul « à relire » apparaît alors sur l'onglet Code.",
       },
     },
     coordination: {

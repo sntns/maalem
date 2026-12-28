@@ -4,6 +4,6 @@ import AndroidPanel from "./AndroidPanel.vue";
 export default defineUiExtension({
   id: "android",
   activate(api) {
-    api.previewTab({ id: "android", label: "Android", component: AndroidPanel, order: 40 });
+    api.previewTab({ id: "android", label: "Android", component: AndroidPanel, order: 40, adminOnly: true });
   },
 });

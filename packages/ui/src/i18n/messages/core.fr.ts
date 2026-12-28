@@ -9,6 +9,7 @@ export const coreFr = {
   },
   page: { more: "En savoir plus", less: "Réduire", read: "Lire", actions: "Actions", none: "Aucun", all: "Tous", colon: " :" },
   nav: {
+    overview: "Ensemble",
     workspace: "Workspace",
     team: "Équipe",
     label: "Navigation",
@@ -26,8 +27,6 @@ export const coreFr = {
     backToList: "Retour à la liste",
     untitled: "Nouvelle session",
     transcript: "Transcript",
-    review: "Review",
-    preview: "Aperçu",
     files: "Fichiers",
   },
   composer: {

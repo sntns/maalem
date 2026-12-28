@@ -184,15 +184,7 @@ export class DeliveryService {
           s.mounts.map(async (m) => {
             const info = await inspectMount(m).catch(() => undefined);
             if (!info) return undefined;
-            const d = this.host.store.sessions.getDelivery(s.id, m.name);
-            const item: DeliveryItem = {
-              session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank: ranks.get(s.id) ?? 0,
-              dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable,
-              remotes: info.remotes, state: d.state, blockedBy: [], busy: s.state === "working" || s.state === "waiting-approval",
-              ...(d.remote ? { remote: d.remote } : {}), ...(d.prUrl ? { prUrl: d.prUrl } : {}), ...(d.mergedInto ? { mergedInto: d.mergedInto } : {}),
-              ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}),
-            };
-            return item;
+            return this.facts(s, m, info, ranks.get(s.id) ?? 0);
           }),
         );
         flat.push(...(results.filter(Boolean) as DeliveryItem[]));
@@ -230,9 +222,19 @@ export class DeliveryService {
     if (it) return it;
     // not in a task: no ordering, but the same facts
     const m = s.mounts.find((x) => x.name === mountName)!;
-    const info = await inspectMount(m);
+    return this.facts(s, m, await inspectMount(m), 0);
+  }
+
+  /** What is known of one repository of a session: its worktree as inspected, and what was recorded of its delivery. */
+  private facts(s: Session, m: Session["mounts"][number], info: Inspection, rank: number): DeliveryItem {
     const d = this.host.store.sessions.getDelivery(s.id, m.name);
-    return { session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank: 0, dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable, remotes: info.remotes, state: d.state, blockedBy: [], busy: false, ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}) };
+    return {
+      session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank,
+      dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable,
+      remotes: info.remotes, state: d.state, blockedBy: [], busy: s.state === "working" || s.state === "waiting-approval",
+      ...(d.remote ? { remote: d.remote } : {}), ...(d.prUrl ? { prUrl: d.prUrl } : {}), ...(d.mergedInto ? { mergedInto: d.mergedInto } : {}),
+      ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}),
+    };
   }
 
   private done(s: Session) {

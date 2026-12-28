@@ -1,9 +1,9 @@
 /**
- * The session pane: the Transcript is the centre of the session page, and everything else (Review, Files, the
- * Aperçu, open files) opens as tabs of one pane at its right. Pure functions so they can be tested without Vue.
+ * The session pane: the Transcript is the centre of the session page, and everything else (the code to review, files, checks,
+ * the pull request, the workspace's views) opens in one pane at its right, chosen in the row of tabs under the title. Pure functions so they can be tested without Vue.
  */
 
-export type Panel = "transcript" | "review" | "files" | "preview";
+export type Panel = "transcript" | "review" | "files" | "checks" | "delivery" | "preview";
 export type Tab =
   | { id: string; kind: "panel"; panel: Panel }
   /** a file of a repository's checkout (scope "repo") or of a session's worktree (scope "session") */
@@ -37,6 +37,8 @@ export type PaneState = {
 };
 
 export const REVIEW = tabKey({ kind: "panel", panel: "review" });
+const FILES = tabKey({ kind: "panel", panel: "files" });
+const DELIVERY = tabKey({ kind: "panel", panel: "delivery" });
 
 export const defaultPane = (): PaneState => ({ tabs: [], active: null, open: false, maximized: false });
 
@@ -65,14 +67,18 @@ export function closePane(p: PaneState) {
 /** Whether a tab is drawn under this session: files of another session's worktree are kept but not shown. */
 const visibleTo = (sessionId: string | null) => (t: Tab) => t.kind !== "file" || t.scope !== "session" || t.owner === sessionId;
 
-/** Close a tab; a visible neighbour takes its place, and the pane closes with the last tab this session can see. */
+/** What a file that goes away leaves: another file, else the tree if it was open (the row of tabs stays on Files), else whatever is `near`. */
+const afterFile = (shown: Tab[], near?: Tab) => (near?.kind === "file" ? near : (shown.find((t) => t.kind === "file") ?? shown.find((t) => t.id === FILES) ?? near));
+
+/** Close a tab; a visible neighbour takes its place (a file's is within Files), and the pane closes with the last tab this session can see. */
 export function closePaneTab(p: PaneState, tabId: string, sessionId: string | null) {
   const shown = p.tabs.filter(visibleTo(sessionId));
   const i = shown.findIndex((t) => t.id === tabId);
   p.tabs = p.tabs.filter((t) => t.id !== tabId);
   if (i < 0) return;
-  shown.splice(i, 1);
-  if (p.active === tabId) p.active = (shown[i] ?? shown[i - 1])?.id ?? null;
+  const [closed] = shown.splice(i, 1);
+  const near = shown[i] ?? shown[i - 1];
+  if (p.active === tabId) p.active = (closed!.kind === "file" ? afterFile(shown, near) : near)?.id ?? null;
   if (!shown.length) closePane(p);
 }
 
@@ -83,6 +89,9 @@ export function closeOtherPaneTabs(p: PaneState, tabId: string, sessionId: strin
   if (p.tabs.some((t) => t.id === tabId)) p.active = tabId;
 }
 
+/** What the Files tab opens: the file left last, while it is still open for this session, else the tree. */
+export const filesTab = (p: PaneState, sessionId: string | null, last: string | null): string | null => p.tabs.find((t) => t.kind === "file" && t.id === last && visibleTo(sessionId)(t))?.id ?? null;
+
 /** Only an open pane with something in it can take the whole width. */
 export function setMaximized(p: PaneState, on: boolean) {
   p.maximized = on && p.open && p.active !== null;
@@ -90,17 +99,18 @@ export function setMaximized(p: PaneState, on: boolean) {
 
 /**
  * What to draw for the selected session: its tabs (see `visibleTo`), the active one, and whether the pane is
- * open or maximized, which it never is with nothing to show.
+ * open or maximized, which it never is with nothing to show. `delivers`: false for a reviewer's session, which has no pull request.
  */
-export function paneView(p: PaneState, sessionId: string | null): PaneState {
-  const tabs = p.tabs.filter(visibleTo(sessionId));
-  const active = tabs.some((t) => t.id === p.active) ? p.active : (tabs[0]?.id ?? null);
+export function paneView(p: PaneState, sessionId: string | null, { delivers = true } = {}): PaneState {
+  const visible = visibleTo(sessionId);
+  const tabs = p.tabs.filter((t) => visible(t) && (delivers || t.id !== DELIVERY));
+  const active = tabs.some((t) => t.id === p.active) ? p.active : (((p.active?.startsWith("file:") && tabs.find((t) => t.id === FILES)) || tabs[0])?.id ?? null);
   const open = p.open && active !== null;
   return { tabs, active, open, maximized: open && p.maximized };
 }
 
-/** The views the pane always offers, in the order of its strip; files come after them. */
-export const PANE_PANELS = ["review", "files", "preview"] as const satisfies PanePanel[];
+/** The views the pane can show; open files belong to "files". */
+export const PANE_PANELS = ["review", "files", "checks", "delivery", "preview"] as const satisfies PanePanel[];
 /** A stored tab rebuilt from its parts (its id included), or null when it no longer means anything. */
 function paneTab(raw: unknown): Tab | null {
   const t = raw as Record<string, unknown> | null;

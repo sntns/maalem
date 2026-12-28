@@ -154,9 +154,19 @@ export function turnNav(turns: Turn[], seq: number | undefined, unread: Readonly
   return { current: turns.find((t) => t.seq === seq), index, total: numbered.length, prev, next, nextUnread };
 }
 
-/** What the session header offers for the Review: the turns left to read, else the session's totals (which open what main lacks). */
+/** What the Code tab says: the turns left to read, else the session's totals. */
 export function reviewEntry(o: { unread: number; reviewer: boolean; adds: number; dels: number }): { kind: "unread"; count: number } | { kind: "changes"; adds: number; dels: number } {
   return o.unread > 0 && !o.reviewer ? { kind: "unread", count: o.unread } : { kind: "changes", adds: o.adds, dels: o.dels };
+}
+
+/**
+ * What the Code tab opens on: the first turn to read when there are some ("unread"), unless it was left on one of them; else where it was
+ * left ("keep"); else what the default branch lacks ("changes").
+ */
+export function codeTarget(o: { unread: number[]; reviewer: boolean; left?: { scope: string; seq?: number } }): "unread" | "keep" | "changes" {
+  const reading = o.left?.scope === "turn" && o.left.seq !== undefined && o.unread.includes(o.left.seq);
+  if (o.unread.length && !o.reviewer && !reading) return "unread";
+  return o.left ? "keep" : "changes";
 }
 
 /**

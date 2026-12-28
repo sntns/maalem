@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { keepChosen, offeredPreview, readChosen, usefulPreviewKeys } from "./previewpanels";
+import { askedPanels, keepChosen, readChosen, usefulPreviewKeys, viewToShow } from "./previewpanels";
 
 const keys = ["services", "web", "artifacts", "ext:terminal:terminal"];
 
@@ -26,14 +26,20 @@ describe("useful preview panels", () => {
 });
 
 describe("what the preview shows for a session", () => {
-  test("the first useful panel without a choice, the services when none is", () => {
-    expect(offeredPreview(keys, ["web", "artifacts"], undefined)).toEqual({ keys: ["web", "artifacts"], sub: "web" });
-    expect(offeredPreview(keys, [], undefined)).toEqual({ keys: ["services"], sub: "services" });
-    expect(offeredPreview(["web"], [], undefined).sub).toBe("web");
+  test("the first view with something to show without a choice, the first of the row when none has", () => {
+    expect(viewToShow({ row: keys, more: [], useful: ["web", "artifacts"], choice: undefined })).toBe("web");
+    expect(viewToShow({ row: ["api"], more: keys, useful: ["web"], choice: undefined })).toBe("web");
+    expect(viewToShow({ row: ["web", "services"], more: [], useful: [], choice: undefined })).toBe("web");
+    expect(viewToShow({ row: [], more: [], useful: [], choice: undefined })).toBe("services");
   });
-  test("the panel chosen stays offered and shown, useful or not, unless the workspace does not have it", () => {
-    expect(offeredPreview(keys, ["web"], "ext:terminal:terminal")).toEqual({ keys: ["web", "ext:terminal:terminal"], sub: "ext:terminal:terminal" });
-    expect(offeredPreview(["services", "web"], ["web"], "ext:vm:vm")).toEqual({ keys: ["web"], sub: "web" });
+  test("the view chosen, useful or not, in the row or in More, unless the person has no such view", () => {
+    expect(viewToShow({ row: ["web"], more: ["ext:terminal:terminal"], useful: ["web"], choice: "ext:terminal:terminal" })).toBe("ext:terminal:terminal");
+    expect(viewToShow({ row: ["services", "web"], more: [], useful: ["web"], choice: "ext:vm:vm" })).toBe("web");
+  });
+  test("what the agent asked for is read from the log, the last word on each view winning", () => {
+    const ev = (seq: number, panel: string, action: string) => ({ seq, ts: 1, kind: "preview", data: { panel, action } });
+    expect(askedPanels([ev(1, "web", "show"), ev(2, "api", "show"), ev(3, "web", "hide"), { seq: 4, ts: 1, kind: "turn_end", data: null }])).toEqual(["api"]);
+    expect(askedPanels([ev(1, "web", "hide"), ev(2, "web", "show")])).toEqual(["web"]);
   });
   test("the choices are kept per session, the oldest leave first, and what cannot be read is no choice", () => {
     let all: Record<string, string> = {};

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { GitCompareArrows, Plus, Search, SquareTerminal } from "@lucide/vue";
+import { GitCompareArrows, LayoutGrid, Plus, Search, SlidersHorizontal, SquareTerminal } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
+import { activate, overviewMore, overviewTabs } from "@/lib/activity";
 import { ATTENTION_LABEL, TONE_CLASS, fold, paletteSections, sessionTone, type SessionTone } from "@/lib/attention";
 import FileIcon from "@/components/FileIcon.vue";
 import { askNewSession } from "@/lib/newsession";
 import { outsideSessions } from "@/lib/history";
 import { paletteAsked, paletteKey, previousSession, rankFiles } from "@/lib/palette";
-import { openTurn } from "@/lib/sessionviews";
+import { moreViews, openTurn, openView, rowViews } from "@/lib/sessionviews";
 import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -59,6 +60,14 @@ const rows = computed<Row[]>(() => {
         ]
       : []),
   ];
+  // the pages of the workspace, and the views of the open session: found by typing their name, not listed before
+  if (q) {
+    actions.push(
+      ...[...overviewTabs.value, ...overviewMore.value].map((x, n): Row => ({ key: `p:${x.key}`, section: "actions", label: x.key === "overview" ? t("overview.title") : x.label, hint: x.key === "overview" ? "" : t("overview.title"), icon: LayoutGrid, ...(n < Math.min(9, overviewTabs.value.length) ? { shortcut: `${modKey}${n + 1}` } : {}), run: () => activate(x.key) })),
+      { key: "p:workspace", section: "actions", label: t("activityBar.workspaceSettings"), icon: SlidersHorizontal, run: () => store.showWorkspace() },
+      ...(id ? [...rowViews.value, ...moreViews.value].filter((v) => v.panel !== "review").map((v): Row => ({ key: `v:${v.key}`, section: "actions", label: v.label, hint: t("palette.current"), icon: v.icon, run: () => (toSession(), openView(v)) })) : []),
+    );
+  }
   // closed sessions are no longer in the left column: here they can be opened again (resumed, renamed, removed from their page)
   const closed: Row[] = store.wsSessions
     .filter((s) => s.state === "closed" && !s.reviewOf && fold(s.title).includes(q))

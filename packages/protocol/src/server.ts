@@ -31,6 +31,8 @@ export interface PreviewState {
   hidden: string[];
   shown: string[];
   useful?: string[];
+  /** How many servers and containers of the session run right now (an older daemon does not say). */
+  running?: number;
   /** Addresses the agent last showed in the Web and API panels. */
   web?: string;
   api?: string;

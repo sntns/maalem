@@ -8,8 +8,8 @@ import { useMaalem } from "@/stores/maalem";
 
 /**
  * What waits on the person: the sessions of this workspace, then those of the other workspaces and machines, with what happened
- * since they left and the approvals answerable in place. On a desktop it stays at
- * the foot of the left column (`column`), where the dots of the sessions already tell the turns that ended here.
+ * since they left and the approvals answerable in place. At the foot of a desktop's left column (`column`) only the others are listed:
+ * what waits here is said by the sessions above and by the Overview.
  */
 const props = defineProps<{ column?: boolean }>();
 const store = useMaalem();
@@ -17,7 +17,7 @@ const { t } = useI18n();
 const emit = defineEmits<{ picked: [id: string] }>();
 
 type Row = AttentionItem & Partial<Pick<ElsewhereItem, "daemon" | "place" | "workspaceId">>;
-const rows = computed<Row[]>(() => [...(props.column ? store.attention.filter((i) => i.kind !== "done") : store.attention), ...store.elsewhere]);
+const rows = computed<Row[]>(() => [...(props.column ? [] : store.attention), ...store.elsewhere]);
 const summary = computed(() => attentionCounts(rows.value).map(([kind, n]) => `${n} ${ATTENTION_LABEL[kind]}`).join(" · "));
 const open = (i: Row) => (i.daemon === undefined ? emit("picked", i.sessionId) : store.openElsewhere(i as ElsewhereItem));
 const answers = (i: Row) => (i.kind === "approval" ? quickAnswers(i.ask) : {});

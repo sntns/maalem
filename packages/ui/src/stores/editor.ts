@@ -4,7 +4,7 @@ import { isMobile, mobileDetail } from "@/lib/mobile";
 import * as L from "@/lib/editorlayout";
 import { useMaalem } from "@/stores/maalem";
 
-/** The session pane of this window (Review, the Aperçu, files beside the Transcript), remembered per workspace. */
+/** The session pane of this window (what is beside the Transcript), remembered per workspace. */
 export const useEditor = defineStore("editor", () => {
   const maalem = useMaalem();
   const state = ref<L.PaneState>(L.defaultPane());
@@ -36,7 +36,7 @@ export const useEditor = defineStore("editor", () => {
   );
 
   /** What the pane draws for the selected session (never open with nothing to show). */
-  const view = computed(() => L.paneView(state.value, maalem.selectedId));
+  const view = computed(() => L.paneView(state.value, maalem.selectedId, { delivers: !maalem.selected?.reviewOf }));
   /** The tab on screen in the pane, if the pane is. */
   const shownTab = computed(() => (view.value.open ? view.value.tabs.find((t) => t.id === view.value.active) : undefined));
 
@@ -53,6 +53,15 @@ export const useEditor = defineStore("editor", () => {
     else L.setMaximized(state.value, false);
   };
   const openPanel = (panel: L.Panel) => (panel === "transcript" ? showTranscript() : open({ kind: "panel", panel }));
+  /** The Files tab is left on a file or on the tree, and comes back to it. */
+  const lastFile = ref<string | null>(null);
+  watch(shownTab, (t) => { if (t && (t.kind === "file" || t.panel === "files")) lastFile.value = t.id; }, { immediate: true });
+  const openFiles = () => {
+    const file = L.filesTab(state.value, maalem.selectedId, lastFile.value);
+    if (!file) return void openPanel("files");
+    front();
+    L.activatePaneTab(state.value, file);
+  };
   /** A line to bring into view in a file tab (from a search hit). `n` makes asking twice for the same line work. */
   const reveal = ref<{ scope: "repo" | "session"; owner: string; path: string; line: number; n: number } | null>(null);
   let revealCount = 0;
@@ -87,6 +96,7 @@ export const useEditor = defineStore("editor", () => {
     shownTab,
     open,
     openPanel,
+    openFiles,
     showTranscript,
     reveal,
     openRepoFile,

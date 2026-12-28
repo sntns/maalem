@@ -33,6 +33,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "files":
     case "file":
     case "tool_images":
+    case "artifact_content":
       return visible(look.sessionWorkspace(msg.session)) ? msg : null;
     case "delivery":
     case "contract":

@@ -88,6 +88,11 @@ export interface AgentProvider {
    */
   toolMeta?(meta: unknown): { name?: string; parentId?: string | null };
   /**
+   * What a finished tool call published for people to look at (a page, a document): the file it sent and where it now is.
+   * Undefined for every other call. The daemon decides whether it takes the file.
+   */
+  published?(toolName: string, input: unknown, output: string): { file: string; url: string; title?: string } | undefined;
+  /**
    * The permission mode that picking this option of a permission request puts the agent in (Claude's "leave plan mode and
    * stop asking"). The daemon refuses such a choice to whoever may not use the mode; without this it cannot tell.
    */

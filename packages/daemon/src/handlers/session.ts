@@ -2,6 +2,7 @@ import { earlierBatches } from "../replay.js";
 import { toolImages } from "../tool-images.js";
 import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
+import { readArtifact } from "../artifacts.js";
 import { reviewDiff } from "../review-diff.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
@@ -18,7 +19,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -107,6 +108,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
+  },
+  artifact_open(m, { app, s, reply }) {
+    const found = readArtifact(app.store.dataDir, s.id, m.id);
+    if (!found) throw notFound("this page was not kept");
+    reply({ t: "artifact_content", session: s.id, id: m.id, ...found });
   },
   log_earlier(m, { s, reply }) {
     const batches = earlierBatches(s.events, m.before);

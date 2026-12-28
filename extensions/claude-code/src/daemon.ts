@@ -27,6 +27,13 @@ export const claudeCode: AgentProvider = {
     const c = (meta as { claudeCode?: { toolName?: unknown; parentToolUseId?: unknown } } | null | undefined)?.claudeCode;
     return { ...(typeof c?.toolName === "string" ? { name: c.toolName } : {}), parentId: typeof c?.parentToolUseId === "string" ? c.parentToolUseId : null };
   },
+  // Claude's artifacts: the `Artifact` tool, publishing (not listing or reading), and the address it answers with
+  published: (toolName, input, output) => {
+    const i = (input ?? {}) as { action?: unknown; file_path?: unknown; title?: unknown };
+    if (toolName !== "Artifact" || typeof i.file_path !== "string" || (i.action !== undefined && i.action !== "publish")) return undefined;
+    const url = /https:\/\/claude\.ai\/[A-Za-z0-9/_-]*artifacts?\/[A-Za-z0-9/_-]+/.exec(output)?.[0];
+    return url ? { file: i.file_path, url, ...(typeof i.title === "string" ? { title: i.title } : {}) } : undefined;
+  },
   // the adapter's "leave plan mode" answers switch the mode along with the approval
   permissionOptionMode: (optionId) => ({ "exit-plan-bypass": "bypassPermissions", "exit-plan-auto": "auto", "exit-plan-accept-edits": "acceptEdits", "exit-plan-default": "default" })[optionId],
   // quota/status and quota/status_update are unstable ACP methods of this adapter

@@ -223,6 +223,8 @@ Three sub-tabs, all per session.
 - Not done: **Android emulator and native webviews** (they need a screen-streaming layer, e.g. scrcpy/WebRTC, a project of its own), a reverse proxy on a separate origin so previews work remotely without a port forward,
   WebSocket/SSE in the API client, collections shared between members, environments/variables, importing Postman collections, `docker compose up` from the UI, container shells, non-Linux/macOS hosts without `lsof`.
 
+Pages an agent publishes (Claude's artifacts) are copied by the daemon when the tool call completes and drawn in a `sandbox="allow-scripts"` frame behind a policy that only lets the two artifact CDNs be loaded (no `fetch`, no storage, no reach into Maalem's page). Limits of that isolation: the frame can still navigate itself, so a page could send away what it shows or what is typed into it, and WebRTC is not covered by the policy. Verified with the scripted agent and a hand-written page in a browser, not with a real agent publishing.
+
 ## Workspaces
 
 A **workspace** is a named set of repositories (migration v7: `workspaces`, `workspace_repos`, `workspace_id` on sessions and tasks). The UI opens on "create a workspace", then

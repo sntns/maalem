@@ -59,6 +59,17 @@ const app = acp
       await say(`reviewed: ${good} | ${bad}`);
       return { stopReason: "end_turn" as const };
     }
+    // "publish <file>": writes a page and reports it the way Claude's adapter reports its Artifact tool
+    const pub = /^publish (\S+)$/.exec(asked.trim());
+    if (pub) {
+      writeFileSync(`${cwds.get(params.sessionId)}/${pub[1]}`, "<title>Scripted page</title><p>published</p>\n");
+      const toolCallId = `t${++n}`;
+      const send = (update: Record<string, unknown>) => (client as any).notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: { ...update, toolCallId, _meta: { claudeCode: { toolName: "Artifact" } } } });
+      await send({ sessionUpdate: "tool_call", title: "Artifact", kind: "other", status: "pending", rawInput: {} });
+      await send({ sessionUpdate: "tool_call_update", rawInput: { file_path: `${cwds.get(params.sessionId)}/${pub[1]}` } });
+      await send({ sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: "Published at https://claude.ai/artifact/abc123XYZ" } }] });
+      return { stopReason: "end_turn" as const };
+    }
     // "message <session id> <text>": writes to another session through Maalem's send_message tool
     const msg = /^message (\S+) (.+)$/s.exec(asked.trim());
     if (msg) {

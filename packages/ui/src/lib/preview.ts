@@ -38,7 +38,7 @@ const onScreen = () => {
 const usefulKeys = computed(() => {
   const store = useMaalem();
   const id = store.selectedId ?? "";
-  const hasArtifacts = () => viewableFiles(store.changedFiles[id] ?? {}).length > 0 || imageCalls(store.transcript).length > 0;
+  const hasArtifacts = () => viewableFiles(store.changedFiles[id] ?? {}).length > 0 || imageCalls(store.transcript).length > 0 || (store.events[id] ?? []).some((e) => e.kind === "artifact");
   return usefulPreviewKeys(allowedEntries.value.map((e) => e.key), store.previewStates[id], hasArtifacts);
 });
 /** The sub-views offered for the selected session: those with something to show, or asked for by its agent. */

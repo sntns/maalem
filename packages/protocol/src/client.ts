@@ -240,6 +240,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** The conversation a first load left out, before `before` (the `from` of its `events`). */
   z.object({ t: z.literal("log_earlier"), session: sessionId, before: z.number().int().positive() }),
   z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
+  /** The kept copy of a page the session published (`artifact` event). */
+  z.object({ t: z.literal("artifact_open"), session: sessionId, id: z.string().min(1).max(40) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({
     t: z.literal("comment_add"),

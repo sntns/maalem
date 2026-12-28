@@ -378,6 +378,7 @@ export const shellEn: typeof shellFr = {
     label: "What there is to check in this session",
     code: "Code",
     checksTitle: "Checks",
+    pullRequests: "Pull requests",
     pullRequest: "Pull request",
     more: "More",
     moreTitle: "The other views",

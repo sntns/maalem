@@ -15,7 +15,7 @@ import { sessionMenu } from "@/lib/sessionmenu";
 import { doing, lastAsked, sessionLine } from "@/lib/sessionnow";
 import { parentOf, sessionTree } from "@/lib/sessiontree";
 import { mergeAsked, requestSaid } from "@/lib/requests";
-import { currentPull, pullSaid } from "@/lib/pullrequests";
+import { currentPull, openPulls, pullSaid } from "@/lib/pullrequests";
 import { checksSaid } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/stores/editor";
@@ -39,7 +39,10 @@ const proposal = (i: AttentionItem) => ((h) => (h ? requestSaid(h) : ""))(handof
 /** Where it is dealt with: a pull request in its tab, the rest where the store says. */
 function see(i: AttentionItem) {
   if (i.kind !== "pull" && !mergeOf(i)) return store.openAttention(i.sessionId);
-  store.select(i.sessionId);
+  openPull(i.sessionId);
+}
+function openPull(session: string) {
+  store.select(session);
   useEditor().openPanel("delivery");
 }
 /** Maalem's question about a green pull request says it all: answered here. What an agent asks is read first, in its conversation. */
@@ -72,7 +75,7 @@ const rows = computed(() =>
       changes, nothing: !!changes && !changes.adds && !changes.dels,
       read: !unread && hasTurns(s.id, events),
       checks: checksSaid(store.checkStateOf(s)),
-      pull: currentPull(s),
+      pull: currentPull(s), morePulls: Math.max(0, openPulls(s).length - 1),
     };
   }),
 );
@@ -121,7 +124,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-semibold">{{ r.s.title }}</span>
             <span :class="cn('block truncate text-[0.8125rem]', NOW[r.tone])">{{ r.now }}</span>
-            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span><span v-if="r.pull" :class="CHECK[pullSaid(r.pull).tone]">#{{ r.pull.number }} {{ pullSaid(r.pull).text }}</span></span>
+            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span><span v-if="r.pull" :class="CHECK[pullSaid(r.pull).tone]">#{{ r.pull.number }} {{ pullSaid(r.pull).text }}<template v-if="r.morePulls"> +{{ r.morePulls }}</template></span></span>
           </span>
         </button>
       </template>
@@ -152,7 +155,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
             <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-else class="text-muted-foreground">{{ r.nothing ? t("overview.noChange") : "–" }}</span></td>
             <td :class="TD"><b v-if="r.unread" class="font-semibold text-sky-400">{{ t("overview.turns", { count: r.unread }, r.unread) }}</b><span v-else class="text-muted-foreground">{{ r.read ? t("overview.allRead") : "–" }}</span></td>
             <td :class="TD"><span v-if="r.checks" :class="cn('inline-block first-letter:uppercase', CHECK[r.checks.tone])">{{ r.checks.text }}</span><span v-else class="text-muted-foreground">–</span></td>
-            <td v-if="hasPulls" :class="TD"><a v-if="r.pull" :href="r.pull.url" target="_blank" rel="noopener noreferrer" class="hover:underline" :title="r.pull.url" @click.stop>#{{ r.pull.number }} <span :class="CHECK[pullSaid(r.pull).tone]">{{ pullSaid(r.pull).text }}</span></a><span v-else class="text-muted-foreground">–</span></td>
+            <td v-if="hasPulls" :class="TD"><button v-if="r.pull" type="button" class="max-w-full truncate hover:underline" :title="r.pull.title ?? r.pull.url" @click.stop="openPull(r.s.id)">#{{ r.pull.number }} <span :class="CHECK[pullSaid(r.pull).tone]">{{ pullSaid(r.pull).text }}</span><span v-if="r.morePulls" class="ml-1.5 text-muted-foreground">+{{ r.morePulls }}</span></button><span v-else class="text-muted-foreground">–</span></td>
           </tr>
         </tbody>
       </table>

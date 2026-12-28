@@ -160,6 +160,7 @@ export interface ExtRequest {
 /** Where a pull request stands, as a merge decision needs it. */
 export interface PullRequestStatus {
   number: number;
+  title?: string;
   url: string;
   state: "open" | "closed" | "merged";
   draft: boolean;
@@ -180,7 +181,7 @@ export interface PullRequestStatus {
 }
 
 /** What can be asked often: how a pull request stands, without its files nor its reviews. `mergeable` is false for a conflict only, not for a rule to meet. */
-export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable" | "headSha" | "mergeState">;
+export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable" | "headSha" | "mergeState" | "title">;
 
 /** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
 export interface PullRequestAccess {

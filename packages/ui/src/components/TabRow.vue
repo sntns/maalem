@@ -3,6 +3,7 @@ import { ChevronDown } from "@lucide/vue";
 import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
+import CiIcon from "./CiIcon.vue";
 import Counts from "./Counts.vue";
 import { openMenuUnder, type MenuItem } from "@/lib/contextmenu";
 import { TAB_TONE, type TabState } from "@/lib/sessionviews";
@@ -57,9 +58,9 @@ function measure() {
 onMounted(measure);
 useResizeObserver(row, measure);
 useResizeObserver(ruler, measure); // the font, the zoom or the language changed
-watch(() => [props.tabs, props.more].map((l) => l?.map((x) => `${x.key}${x.keep}`).join()).join("|"), () => nextTick(measure));
+watch(() => [props.tabs, props.more].map((l) => l?.map((x) => `${x.key}${x.keep}${x.label}${x.state?.mark ? x.state.text : ""}`).join()).join("|"), () => nextTick(measure));
 
-const others = (e: MouseEvent) => openMenuUnder(e, hidden.value.map((x) => ({ label: x.label, ...(x.icon ? { icon: x.icon } : {}), ...(x.state ? { hint: x.state.text, waits: x.state.tone === "wait" } : {}), ...(x.key === props.active ? { current: true } : {}), action: () => emit("pick", x.key) } as MenuItem)).concat(props.also?.length ? [{ separator: true }, ...props.also] : []), true);
+const others = (e: MouseEvent) => openMenuUnder(e, hidden.value.map((x) => ({ label: x.label, ...(x.icon ? { icon: x.icon } : {}), ...(x.state ? { hint: x.state.title ?? x.state.text, waits: x.state.tone === "wait" } : {}), ...(x.key === props.active ? { current: true } : {}), action: () => emit("pick", x.key) } as MenuItem)).concat(props.also?.length ? [{ separator: true }, ...props.also] : []), true);
 
 const dragging = ref(""), over = ref("");
 function drop(before: string) {
@@ -93,7 +94,7 @@ const look = (on: boolean) => cn(TAB, on ? "font-semibold text-foreground shadow
         >
           <!-- the bold name keeps its room: the tabs do not move when one is chosen -->
           <span class="grid"><span class="col-start-1 row-start-1">{{ x.label }}</span><span class="invisible col-start-1 row-start-1 font-semibold" aria-hidden="true">{{ x.label }}</span></span>
-          <span v-if="x.state" :class="cn(STATE, TAB_TONE[x.state.tone])">{{ x.state.text }}</span>
+          <span v-if="x.state" :class="cn(STATE, 'flex items-center gap-1', TAB_TONE[x.state.tone])" :title="x.state.title">{{ x.state.text }}<CiIcon v-if="x.state.mark" :state="x.state.mark" class="size-3.5" /></span>
           <Counts v-else-if="x.counts" class="text-xs font-medium" :adds="x.counts.adds" :dels="x.counts.dels" />
         </button>
       </template>
@@ -101,7 +102,7 @@ const look = (on: boolean) => cn(TAB, on ? "font-semibold text-foreground shadow
     <button v-if="hidden.length || also?.length" type="button" data-more :class="cn(look(!!opened), !opened && 'text-muted-foreground')" aria-haspopup="menu" :title="opened ? t('sessionTabs.moreTitle') : undefined" @click="others">{{ opened?.label ?? t("sessionTabs.more") }}<ChevronDown class="size-3.5" /></button>
     <!-- every name at its widest, never seen: what the row's room is measured with -->
     <div ref="ruler" class="pointer-events-none invisible absolute left-0 top-0 flex h-0" aria-hidden="true">
-      <span v-for="x in tabs" :key="x.key" data-tab :class="cn(TAB, 'font-semibold')">{{ x.label }}<span v-if="x.longest" :class="cn(STATE, 'grid')"><span v-for="l in x.longest" :key="l" class="col-start-1 row-start-1">{{ l }}</span></span></span>
+      <span v-for="x in tabs" :key="x.key" data-tab :class="cn(TAB, 'font-semibold')">{{ x.label }}<span v-if="x.state?.mark" class="size-3.5" /><span v-if="x.state?.mark && x.state.text" :class="STATE">{{ x.state.text }}</span><span v-if="x.longest" :class="cn(STATE, 'grid')"><span v-for="l in x.longest" :key="l" class="col-start-1 row-start-1">{{ l }}</span></span></span>
       <span v-for="x in names" :key="`more ${x}`" data-more :class="cn(TAB, 'font-semibold')">{{ x }}<span class="size-3.5" /></span>
     </div>
   </div>

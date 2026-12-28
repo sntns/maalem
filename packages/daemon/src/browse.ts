@@ -36,6 +36,9 @@ export async function listCheckout(dir: string, base = "HEAD", qualify: (f: stri
   return { files: [...files].sort(), changed };
 }
 
+/** The branch a checkout is on, or nothing on a detached commit. */
+export const branchOf = (dir: string) => git(dir, ["symbolic-ref", "--short", "-q", "HEAD"]).then((b) => b.trim() || undefined, () => undefined);
+
 /** Read-only file access. Refuses anything that resolves outside `dir` (symlinks included) and anything that is not a regular file. */
 /** Files a page can show but not read as text: sent whole, base64, with their type. */
 const VIEWABLE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", pdf: "application/pdf" };

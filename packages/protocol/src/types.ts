@@ -283,6 +283,8 @@ export interface SessionPullRequest {
   conflict?: true;
   /** What its checks on the forge come to (`none`: it has none, or none counted). */
   ci: "running" | "passed" | "failed" | "none";
+  /** A person has to look: its CI keeps failing, the forge refused the merge, or it waits for a rule to be met (`rules`: a review, a branch to update, a conflict). */
+  stopped?: "ci" | "merge" | "rules";
 }
 
 /** Something the agent started that goes on without it: a subagent, a watch on something, a wake-up it set, a command. */

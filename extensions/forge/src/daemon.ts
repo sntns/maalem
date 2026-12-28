@@ -1,4 +1,4 @@
-import { defineExtension, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
+import { defineExtension, type CiAccess, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 import { run } from "./exec.js";
 import type { ForgeAdapter, PrCheck } from "./model.js";
@@ -52,11 +52,19 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     },
     async glance(dir, number) { // polled: a forge that is not signed in says so by failing
       const pr = await (adapter.glance ?? adapter.detail).call(adapter, dir, number);
-      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, checks: checksOf(pr.checks), mergeable: pr.mergeable };
+      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, checks: checksOf(pr.checks), mergeable: pr.mergeable, ...(pr.headSha ? { headSha: pr.headSha } : {}), ...(pr.mergeState ? { mergeState: pr.mergeState } : {}) };
     },
     async merge(dir, number, method, sha) {
       if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
       await adapter.merge(dir, number, method, sha);
+    },
+    ...(adapter.allowedMethods ? { allowedMethods: (dir: string) => adapter.allowedMethods!(dir) } : {}),
+  };
+  const ci: CiAccess | undefined = adapter.ci && {
+    ...adapter.ci,
+    async place(dir) {
+      const at = parseRemote(await remoteUrl(dir).catch(() => "")); // no origin: on no forge
+      return at && opts.ownsHost(at.host) ? `${at.host}/${at.path}`.toLowerCase() : undefined;
     },
   };
   const admin = (req: ExtRequest, what: string) => {
@@ -70,6 +78,7 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     activate(ctx) {
       return {
         pullRequests,
+        ...(ci ? { ci } : {}),
         ...(adapter.issues ? { issues: (dir: string, label: string) => adapter.issues!(dir, label) } : {}),
         settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Entre deux relectures des demandes, tant que l'onglet est visible.", details: "Chaque relecture compte dans les limites de débit de l'API : un intervalle trop court les épuise.", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600, unit: "s" }],
         handlers: {

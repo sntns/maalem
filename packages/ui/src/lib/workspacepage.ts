@@ -12,7 +12,7 @@ export const WORKSPACE_SECTIONS = {
   recipes: { tab: "general", settings: [] },
   preview: { tab: "general", settings: ["preview.tabs"] },
   workspace: { tab: "general", settings: [] },
-  messages: { tab: "autonomy", settings: ["coordination.delivery", "agents.confinement"] },
+  messages: { tab: "autonomy", settings: ["ci.follow", "coordination.delivery", "agents.confinement"] },
   rules: { tab: "autonomy", settings: [] },
   checks: { tab: "checks", settings: [] },
   when: { tab: "checks", settings: ["checks.runOnTurnEnd", "checks.requireForMerge"] },

@@ -15,7 +15,7 @@ import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
 import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
-import { setHookGuard, repoRootOf } from "./git.js";
+import { git, setHookGuard, repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -29,9 +29,11 @@ import { Session, type SessionServices } from "./session.js";
 import { kickOff, planStart, startSessions, type PlanDeps, type StartPlan } from "./start-sessions.js";
 import { SpawnSlots, checkRemovable, sessionNodes } from "./agent-actions.js";
 import { AgentControl } from "./agent-control.js";
+import { Ci } from "./ci.js";
 import { branchFacts, unsavedWork } from "./delivery.js";
 import type { AgentVia } from "./session.js";
 import { lastActivity } from "./session-rules.js";
+import { CiFollow, type FollowMode } from "./ci-follow.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { REPLAY_RECENT, replayBatches } from "./replay.js";
 import { slimEvent } from "./slim.js";
@@ -50,6 +52,9 @@ export interface App {
   sessionServices: SessionServices;
   /** The workspace's rules about checks (run on turn end, gate before landing a branch). */
   checksPolicy: ChecksPolicy;
+  ci: Ci;
+  /** The open session that opened this pull request. */
+  sessionOfPull(url: string): Session | undefined;
   /** The link to a hosted service (sign-in with GitHub, reaching this daemon from a phone). Off until an admin pairs it. */
   relay: RelayClient;
   /** The network layer says how a page arriving through the service is served (set by `main.ts`). */
@@ -144,6 +149,8 @@ export interface StartOptions {
   via?: AgentVia;
 }
 
+/** Failed jobs quoted to the agent: the first ones say enough. */
+const FAILED_JOBS = 3;
 /** At most this many sessions are brought back at start (each one is an agent process). */
 const RESUME_MAX = 8;
 /** How often the kept copies of outside sessions are brought up to date. */
@@ -212,20 +219,60 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   };
   const prSession = (s: Session) => ({ id: s.id, events: s.events, recorded: s.mounts.flatMap((m) => store.sessions.getDelivery(s.id, m.name).prUrl ?? []), dirs: [...new Set(s.mounts.map((m) => m.repoRoot))] });
   const pullRequests = new PullRequests({
-    sessions: () => [...sessions.values()].filter((s) => s.state !== "closed" && !s.reviewOf).map(prSession),
+    sessions: () => (store.closed ? [] : [...sessions.values()].filter((s) => s.state !== "closed" && !s.reviewOf).map(prSession)), // the timer may fire while the daemon stops
     forge: (url) => {
       const found = extHost.pullRequest(url);
       return found && { number: found.number, glance: (dir) => (found.access.glance ?? found.access.status).call(found.access, dir, found.number) };
     },
     record: (id, url) => void sessions.get(id)?.note("pull_request", { url }),
-    watched: () => !store.closed && clients.size > 0,
+    watched: (id) => !store.closed && (clients.size > 0 || ciFollow.follows(id)),
+    looked: (id, pr, look) => void ciFollow.see(id, pr, look),
     changed: () => { if (!store.closed) broadcast({ t: "sessions", list: listSessions() }); }, // the forge may answer while the daemon stops
     log: (m) => console.warn(`maalem: ${m}`),
     now: () => Date.now(),
   });
+  const ci = new Ci({ forges: () => extHost.ci(), now: () => Date.now() });
+  const ciFollow: CiFollow = new CiFollow({
+    session: (id) => {
+      const s = store.closed ? undefined : sessions.get(id);
+      return s && {
+        id, events: s.events, state: s.state, busy: s.busy, hasNext: s.hasNext,
+        submit: (text, accepted) => s.submit(text, undefined, [], undefined, accepted),
+        note: (data) => s.note("ci_followed", data),
+      };
+    },
+    mode: (id) => workspaceSetting<FollowMode>(sessions.get(id)?.workspaceId, "ci.follow") ?? "off",
+    own: async (id, look) => {
+      if (sessions.get(id)?.mounts.some((m) => m.branch === look.head)) return true;
+      // a branch the agent made itself: its work was pushed from here
+      return (await git(look.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${look.head}`]).catch(() => "")).trim() === look.sha;
+    },
+    overBudget: (id) => !!budgets.block(sessions.get(id)!),
+    failure: async (_id, pr, look) => {
+      const at = { dirs: [look.dir], number: pr.number, url: pr.url };
+      const run = await ci.run(at);
+      const failed = run.jobs.filter((j) => j.state === "failed").slice(0, FAILED_JOBS);
+      return Promise.all(failed.map(async (j) => {
+        const step = j.steps?.find((x) => x.state === "failed")?.name;
+        return { name: j.name, step, notes: j.notes ?? [], log: j.log && (await ci.log(at, j.id, step).catch(() => undefined)) };
+      }));
+    },
+    land: async (id, pr, look) => {
+      const did = await agentControl.landFollowed(sessions.get(id)!, { url: pr.url, ...look });
+      if (did.did === "merged") {
+        pullRequests.due(id);
+        setTimeout(() => void pullRequests.tick(), 0); // once this look is over: the page shows it merged
+      }
+      return did;
+    },
+    withdraw: (id, url, sha) => ((s) => s && agentControl.withdrawFollowed(s, url, sha))(sessions.get(id)),
+    log: (m) => console.warn(`maalem: ${m}`),
+    now: () => Date.now(),
+  });
+  const sessionOfPull = (url: string) => [...sessions.values()].find((s) => s.state !== "closed" && pullRequests.of(prSession(s)).some((p) => p.url === url));
   const listSessions = () =>
     [...sessions.values()].map((s) => {
-      const prs = s.state === "closed" ? [] : pullRequests.of(prSession(s));
+      const prs = s.state === "closed" ? [] : pullRequests.of(prSession(s)).map((p) => ((stopped) => (stopped ? { ...p, stopped } : p))(ciFollow.stopped(s, p)));
       return { ...s.summary(), ...(prs.length ? { pullRequests: prs } : {}) };
     });
   const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
@@ -538,6 +585,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     if (remove) {
       sessions.delete(s.id);
       coordinator.forget(s.id);
+      ciFollow.forget(s.id);
       pushHandoffs();
       pushLinks();
       if (s.taskId) void pushDelivery(s.taskId);
@@ -561,7 +609,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     budgetBlock: (s) => budgets.block(s),
     start: async (req, me, o) => startPlanned(await planStart(req, me, planDeps()), me, { ...o, fail: (e) => console.warn(`maalem: first prompt of a sub-session: ${e instanceof Error ? e.message : e}`) }),
     closeSession: (s, remove) => closeSession(s, remove),
-    unsavedWork: (s) => Promise.all(s.mounts.map(async (m) => ({ mount: m.name, ...(await unsavedWork(m)) }))),
+    unsavedWork: (s) => Promise.all(s.mounts.map(async (m) => ({ mount: m.name, ...(await unsavedWork(m, s.mounts.map((x) => x.branch))) }))),
     branchFacts: (_s, m) => branchFacts(m),
     checkCommands: (workspaceId) => store.governance.listChecks().filter((c) => c.workspaceId === workspaceId).map((c) => c.command),
     delivery,
@@ -591,7 +639,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   });
   const app: App = {
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
-    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, ci, sessionOfPull, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, planDeps, agentControl,

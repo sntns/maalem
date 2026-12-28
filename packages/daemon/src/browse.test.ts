@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listCheckout } from "./browse.js";
+import { branchOf, listCheckout } from "./browse.js";
 import type { Call } from "./handlers/index.js";
 import { sessionHandlers } from "./handlers/session.js";
 
@@ -32,6 +32,13 @@ test("what is on disk: changed and new files told apart, deleted, ignored and le
   git("sparse-checkout", "set", "src");
   expect((await listCheckout(root)).files).toEqual([".gitignore", "a.ts", "b.ts", "new é.ts", "src/c.ts"]);
   git("sparse-checkout", "disable");
+});
+
+test("the branch a folder is on, none on a detached commit", async () => {
+  expect(await branchOf(root)).toBe("main");
+  git("checkout", "-q", "--detach");
+  expect(await branchOf(root)).toBeUndefined();
+  git("switch", "-q", "main");
 });
 
 test("a file git is told to ignore the changes of is still listed", async () => {

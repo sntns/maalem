@@ -172,8 +172,8 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
     const fail = (err: unknown) => send(ws, { t: "error", message: String(err instanceof Error ? err.message : err), ...(errorCode(err) ? { code: errorCode(err)! } : {}) });
     // a socket that only watches what waits may answer it, and nothing else: it is not shown anything, so it asks for nothing
     if (app.watchers.has(ws) && !["watch", "ping", "permission"].includes(m.t)) return send(ws, { t: "error", message: `"${m.t}" is not accepted on a watching connection`, code: "forbidden" });
-    const s = "session" in m ? app.sessions.get(m.session) : undefined;
-    if ("session" in m && !s) return send(ws, { t: "error", message: `unknown session ${m.session}`, code: "not_found" });
+    const s = "session" in m && m.session !== undefined ? app.sessions.get(m.session) : undefined;
+    if ("session" in m && m.session !== undefined && !s) return send(ws, { t: "error", message: `unknown session ${m.session}`, code: "not_found" });
     try {
       const call: Call = { app, ws, me, s: s!, fail, reply: (msg) => send(ws, msg) };
       await (handlers[m.t] as (m: unknown, c: Call) => unknown)(m, call);

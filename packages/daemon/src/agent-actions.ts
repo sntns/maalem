@@ -286,6 +286,13 @@ export function prMergeBlockers(f: PrMergeFacts): string[] {
   return out;
 }
 
+/** Each blocker of a pull request as a stable word, for the page to say in the person's language. */
+const BLOCKER_CODES: [string, RegExp][] = [
+  ["ciConfig", /^it changes CI/], ["checks", /^(no check passed|checks not passed)/], ["forge", /^the forge/], ["files", /^not all its files/],
+  ["workspaceChecks", /^the workspace's checks/], ["branch", /^it comes from/], ["unsaved", /^(the session holds|what the session holds)/], ["draft", /^it is a draft/],
+];
+export const blockerCodes = (blockers: readonly string[]): string[] => [...new Set(blockers.flatMap((b) => BLOCKER_CODES.find(([, re]) => re.test(b))?.[0] ?? []))];
+
 /**
  * Why an agent may not merge a branch into the source repository without a person (empty: it may, if unattended). The workspace must
  * require its checks and they must be green, and the branch must change neither CI configuration nor a file the checks run from.

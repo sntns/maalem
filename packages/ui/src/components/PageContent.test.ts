@@ -32,6 +32,8 @@ vi.mock("./TaskView.vue", () => page("task"));
 vi.mock("./TeamView.vue", () => page("team"));
 vi.mock("./UsageView.vue", () => page("usage"));
 vi.mock("./WorkspaceGate.vue", () => page("gate"));
+vi.mock("./WorkspaceCi.vue", () => page("ci"));
+vi.mock("./WorkspaceRepos.vue", () => page("repos"));
 vi.mock("./WorkspaceView.vue", () => page("workspace"));
 
 const shown = async (view: Record<string, unknown>) => {
@@ -48,7 +50,7 @@ describe("PageContent", () => {
     expect(await render(PageContent)).toContain("page:shell Premiers pas");
   });
   it("draws the workspace's lists as tabs of the Overview, wherever one was sent to them from", async () => {
-    for (const kind of ["overview", "messages", "tasks", "task"]) {
+    for (const kind of ["overview", "repos", "ci", "messages", "tasks", "task"]) {
       store.view = { kind };
       expect(await render(PageContent)).toContain(`page:overview ${kind}`);
     }
@@ -60,6 +62,8 @@ describe("PageContent", () => {
       expect(await render(PageContent)).toContain(`page:shell ${title}`);
     }
     expect(await shown({ kind: "task" })).toBe("page:task");
+    expect(await shown({ kind: "repos" })).toBe("page:repos");
+    expect(await shown({ kind: "ci" })).toBe("page:ci");
     isMobile.value = false;
   });
   it("draws the gate while there is no workspace to show, except for the settings", async () => {

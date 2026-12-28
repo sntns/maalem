@@ -31,6 +31,7 @@ import { lightbox } from "@/lib/lightbox";
 import { activate, navShown, overviewTabs, toggleNav } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane } from "@/lib/layout";
 import { watchAgentOptions } from "@/lib/newsession";
+import { watchCi } from "@/lib/ciwatch";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
@@ -45,6 +46,7 @@ import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
 watchPreviewEntries();
+watchCi();
 watchAgentOptions();
 watchTurnReview();
 const { t } = useI18n();
@@ -201,6 +203,13 @@ onBeforeUnmount(() => {
   document.removeEventListener("keydown", onEscape, true);
   removeEventListener("pointerup", dragOver);
 });
+/** The "back" bar of a phone's page: from a repository's file to the tree, from a run of the CI to the list, else to the sessions. */
+function leavePage() {
+  if (store.view.kind === "repos" && store.view.path) return void (store.view = { kind: "repos" });
+  if (store.view.kind === "ci" && store.view.repo) return void (store.view = { kind: "ci" });
+  store.view = { kind: "session" };
+  mobileDetail.value = false;
+}
 </script>
 
 <template>
@@ -237,7 +246,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-else>
         <header class="flex shrink-0 items-center border-b px-1 py-1">
-          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
+          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="leavePage"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
         </header>
         <div class="min-h-0 flex-1 overflow-y-auto"><PageContent /></div>
       </template>

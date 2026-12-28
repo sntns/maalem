@@ -128,6 +128,7 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
         <p v-if="store.creating" role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
         <template v-else>
           <p class="text-sm text-muted-foreground">{{ race ? t("newSession.startRace", { count: racers.length }) : t("newSession.hint") }}</p>
+          <button v-if="store.wsRepos.length" type="button" class="text-[0.8125rem] text-muted-foreground underline underline-offset-2 hover:text-foreground" @click="store.view = { kind: 'repos' }">{{ t("newSession.readCode") }}</button>
           <p v-if="task" class="text-xs text-muted-foreground">{{ t("newSession.hintFor", { task: task.title }) }}</p>
         </template>
         <p v-if="recipe && (recipe.description || recipe.prompt)" class="rounded border bg-muted/30 px-2 py-1 text-[0.6875rem] text-muted-foreground">{{ recipe.description }}<template v-if="recipe.prompt"> « {{ recipe.prompt }} »</template></p>

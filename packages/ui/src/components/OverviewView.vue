@@ -7,17 +7,20 @@ import PageShell from "./PageShell.vue";
 import TabRow, { type RowTab } from "./TabRow.vue";
 import TaskList from "./TaskList.vue";
 import TaskView from "./TaskView.vue";
+import WorkspaceCi from "./WorkspaceCi.vue";
+import WorkspaceRepos from "./WorkspaceRepos.vue";
 import { Button } from "@/components/ui/button";
 import { activityItems, type ActivityItem } from "@/extensions/host";
 import { activate, hiddenItems, hideItem, isActive, moveItem, overviewMore, overviewTabs, showItem } from "@/lib/activity";
 import { atWork, railSessions } from "@/lib/attention";
+import { redRuns } from "@/lib/ci";
 import { openMenu } from "@/lib/contextmenu";
 import type { TabState } from "@/lib/sessionviews";
 import { useMaalem } from "@/stores/maalem";
 
 /**
  * The workspace as a whole, on a desktop: what its agents do and what waits on the person first, then the pages that are not one session's
- * (Git, the pull requests, the messages between sessions, the tasks) as its other tabs. `item`: the extension's page shown, if it is one.
+ * (the CI, the repositories' code, Git, the pull requests, the messages between sessions, the tasks) as its other tabs. `item`: the extension's page shown, if it is one.
  */
 const props = defineProps<{ item?: ActivityItem }>();
 provide("overview", true);
@@ -29,13 +32,15 @@ const addingTask = ref(false);
 
 /** What waits behind a tab: messages to let through, a contract to decide on its task's page, or the number an extension gives. */
 function stateOf(key: string): TabState | undefined {
+  const red = key === "ci" ? redRuns(store.ciRepos ?? []) : 0;
+  if (red) return { text: t("ci.red", { count: red }, red), tone: "bad" };
   const waiting = store.pendingHandoffs.filter((h) => (key === "messages" ? h.kind === "message" : key === "tasks" && !!h.taskId && h.kind !== "message")).length;
   if (waiting) return { text: t(key === "messages" ? "overview.toApprove" : "overview.toDecide", { count: waiting }, waiting), tone: "wait" };
   const n = activityItems.value.find((i) => i.key === key)?.badge?.();
   return n ? { text: String(n), tone: "quiet" } : undefined;
 }
 /** The room a tab keeps for its state, so that the row does not move when one appears. */
-const longest: Record<string, () => string> = { messages: () => t("overview.toApprove", { count: 88 }, 88), tasks: () => t("overview.toDecide", { count: 88 }, 88) };
+const longest: Record<string, () => string> = { ci: () => t("ci.red", { count: 88 }, 88), messages: () => t("overview.toApprove", { count: 88 }, 88), tasks: () => t("overview.toDecide", { count: 88 }, 88) };
 const asTab = ({ key, label }: { key: string; label: string }): RowTab => {
   const state = stateOf(key);
   return { key, label, fixed: key === "overview", ...(state ? { state } : {}), ...(longest[key] ? { longest: [longest[key]()] } : activityItems.value.find((i) => i.key === key)?.badge ? { longest: ["888"] } : {}) };
@@ -59,6 +64,8 @@ const view = computed(() => props.item?.view ?? props.item?.panel);
     <TabRow movable :tabs="tabs" :more="more" :active="active" :label="t('overview.title')" @pick="activate" @menu="tabMenu" @move="moveItem" />
     <div class="min-h-0 flex-1 overflow-y-auto">
       <component :is="view" v-if="item && view" :key="item.key" :api="item.api" />
+      <WorkspaceCi v-else-if="store.view.kind === 'ci'" />
+      <WorkspaceRepos v-else-if="store.view.kind === 'repos'" />
       <PageShell v-else-if="store.view.kind === 'messages'" fill><MessagesPanel /></PageShell>
       <PageShell v-else-if="store.view.kind === 'tasks'">
         <TaskList v-model:adding="addingTask" class="[&>section:first-child]:mt-0">

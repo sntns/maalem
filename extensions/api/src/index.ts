@@ -10,9 +10,11 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { BackgroundTask, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
+import type { BackgroundTask, CiRepo, CiRun, CiStep, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
 
 export type { BackgroundTask, QuotaPoolInfo, SettingDef, UserInfo };
+export { ciStateOf } from "@maalem/protocol";
+export type { CiJob, CiNote, CiRepo, CiRun, CiState, CiStep } from "@maalem/protocol";
 
 // ---------------------------------------------------------------------------------------------
 // Daemon half
@@ -178,7 +180,7 @@ export interface PullRequestStatus {
 }
 
 /** What can be asked often: how a pull request stands, without its files nor its reviews. `mergeable` is false for a conflict only, not for a rule to meet. */
-export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable">;
+export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable" | "headSha" | "mergeState">;
 
 /** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
 export interface PullRequestAccess {
@@ -191,6 +193,22 @@ export interface PullRequestAccess {
   /** `sha`: only if the branch still points there. */
   merge(dir: string, number: number, method: "merge" | "squash" | "rebase", sha?: string): Promise<void>;
   mergeMethods: readonly ("merge" | "squash" | "rebase")[];
+  /** Those of them this repository lets one use, when the forge tells. */
+  allowedMethods?(dir: string): Promise<("merge" | "squash" | "rebase")[]>;
+}
+
+/** What a forge runs on the commits of a repository. Every call runs for the repository whose checkout is `dir`. */
+export interface CiAccess {
+  /** Which repository of this forge `dir` is a checkout of (two checkouts of one give the same); undefined when it is none of its. */
+  place(dir: string): Promise<string | undefined>;
+  /** Its open pull requests and its default branch, with their jobs but not their steps: one request, it is polled. */
+  repo(dir: string): Promise<Omit<CiRepo, "repos">>;
+  /** One of them with the steps of its jobs and what the failed ones say; without `number`, the default branch. */
+  run(dir: string, number?: number): Promise<CiRun>;
+  /** What a job wrote, or one of its steps. */
+  log(dir: string, job: string, step?: CiStep): Promise<string>;
+  /** Runs the failed jobs again. Acts with the machine's account. */
+  rerun(dir: string, number?: number): Promise<void>;
 }
 
 /** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */
@@ -205,6 +223,8 @@ export interface DaemonContributions {
   agents?: AgentProvider[];
   /** A forge's pull requests, for the daemon's own checks before an agent merges (who may act is the daemon's to decide). */
   pullRequests?: PullRequestAccess;
+  /** What runs on a repository's branches and pull requests, for the CI views. */
+  ci?: CiAccess;
   /**
    * The open issues carrying `label` of the repository checked out in `dir`; an empty list when the repository is not on this
    * forge. Recipes started by an issue ask every extension that has this.

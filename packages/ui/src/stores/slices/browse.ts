@@ -13,7 +13,7 @@ export function createBrowse(d: { send: (m: ClientMessage) => void; selectedId: 
   const apiSpecs = ref<Record<string, { source: string; spec: ApiSpec }>>({});
   // browsing a registered repository (no session needed)
   const dirListing = ref<Extract<ServerMessage, { t: "dir_list" }> | null>(null);
-  const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M"> }>>({});
+  const repoFiles = ref<Record<string, { files: string[]; changed: Record<string, "A" | "M">; branch?: string }>>({});
   const repoContent = ref<Record<string, FileContent>>({});
   const changedFiles = ref<Record<string, Record<string, "A" | "M">>>({});
   const fileContent = ref<Record<string, FileContent>>({});

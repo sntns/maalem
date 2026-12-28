@@ -3,7 +3,7 @@ import type { BackgroundTask, HandoffInfo, PendingAsk, SessionSummary } from "@m
 import { sessionTree } from "./sessiontree";
 
 /** Why a session needs the human, most urgent first. */
-export type AttentionKind = "approval" | "error" | "handoff" | "done";
+export type AttentionKind = "approval" | "error" | "pull" | "handoff" | "done";
 
 export interface AttentionItem {
   sessionId: string;
@@ -17,7 +17,7 @@ export interface AttentionItem {
   since: number;
 }
 
-const ORDER: Record<AttentionKind, number> = { approval: 0, error: 1, handoff: 2, done: 3 };
+const ORDER: Record<AttentionKind, number> = { approval: 0, error: 1, pull: 2, handoff: 3, done: 4 };
 
 export interface AttentionInput {
   sessions: SessionSummary[];
@@ -62,6 +62,7 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
     const unseen = turnEnd > (i.seenAt[s.id] ?? i.lastVisit);
     if (s.pendingApprovals > 0 || s.state === "waiting-approval") items.push({ sessionId: s.id, kind: "approval", title: s.title, count: Math.max(1, s.pendingApprovals), ...(s.ask ? { ask: s.ask } : {}), since: turnEnd || s.createdAt });
     else if (s.state === "failed") items.push({ sessionId: s.id, kind: "error", title: s.title, count: 1, since: turnEnd || s.createdAt });
+    else if (s.pullRequests?.some((p) => p.stopped)) items.push({ sessionId: s.id, kind: "pull", title: s.title, count: 1, since: turnEnd || s.createdAt });
     else if (pendingHandoffs.length) items.push({ sessionId: s.id, kind: "handoff", title: s.title, count: pendingHandoffs.length, since: Math.min(...pendingHandoffs.map((h) => h.createdAt)) });
     else if (unseen && (s.state === "idle" || s.state === "suspended") && !atWork(s) && !awaited(s).length) items.push({ sessionId: s.id, kind: "done", title: s.title, count: 1, since: turnEnd });
   }
@@ -125,6 +126,9 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
   get error() {
     return t("attention.error");
   },
+  get pull() {
+    return t("attention.pull");
+  },
   get handoff() {
     return t("attention.handoff");
   },
@@ -153,7 +157,7 @@ export function stateTone(s: Doing): SessionTone {
 
 /** A session's tone; `item` is its entry in `attentionItems`, if it has one. */
 export function sessionTone(s: SessionSummary, item?: AttentionItem): SessionTone {
-  if (item?.kind === "approval" || item?.kind === "handoff" || s.state === "waiting-approval" || s.pendingApprovals > 0) return "waiting";
+  if (item?.kind === "approval" || item?.kind === "handoff" || item?.kind === "pull" || s.state === "waiting-approval" || s.pendingApprovals > 0) return "waiting";
   if (item?.kind === "error") return "error";
   const tone = stateTone(s);
   return tone === "idle" && item?.kind === "done" ? "done" : tone;

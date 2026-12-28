@@ -70,11 +70,15 @@ export const useEditor = defineStore("editor", () => {
     const r = reveal.value;
     if (r?.scope === scope && r.owner === owner && r.path === path) reveal.value = null;
   };
+  /** Where a repository's file is to be shown from: a line, or its start. */
+  const showRepoLine = (repoId: string, path: string, line?: number) => {
+    if (line) reveal.value = { scope: "repo", owner: repoId, path, line, n: ++revealCount };
+    else forget("repo", repoId, path);
+  };
   const openRepoFile = (repoId: string, path: string, line?: number) => {
     mobileDetail.value = true; // a phone shows the list or the file, not both
     open({ kind: "file", scope: "repo", owner: repoId, path });
-    if (line) reveal.value = { scope: "repo", owner: repoId, path, line, n: ++revealCount };
-    else forget("repo", repoId, path);
+    showRepoLine(repoId, path, line);
   };
   /** A document to show as it reads rather than its changes: opened from the list of documents. */
   const reading = ref<{ owner: string; path: string } | null>(null);
@@ -97,6 +101,7 @@ export const useEditor = defineStore("editor", () => {
     open,
     openPanel,
     openFiles,
+    showRepoLine,
     showTranscript,
     reveal,
     openRepoFile,

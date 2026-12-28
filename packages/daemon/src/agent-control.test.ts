@@ -47,7 +47,7 @@ class Page {
   }
   async ask(raw: object): Promise<void> {
     const m = ClientMessage.parse(raw);
-    const s = "session" in m ? app.sessions.get(m.session) : undefined;
+    const s = "session" in m && m.session !== undefined ? app.sessions.get(m.session) : undefined;
     await (handlers[m.t] as (m: unknown, c: Call) => unknown)(m, { app, ws: this.ws, me: this.user, s: s!, fail: (e) => { throw e; }, reply: (x) => app.send(this.ws, x) });
   }
 }
@@ -431,6 +431,106 @@ describe("pull requests", () => {
     } finally {
       await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: null });
     }
+  });
+
+  describe("a session's own, once its CI passed", () => {
+    /** A session with a pull request of its own; `mode`: granted by the admin. */
+    async function own(o: Fake = {}, mode?: string) {
+      app.extHost.pullRequest = (url) => (access.numberOf(url) ? { extension: "fake", number: access.numberOf(url)!, access: { ...access, allowedMethods: async () => ["rebase"], merge: async (_d, number, m, sha) => void forge.merged.push({ number, sha: `${m} ${sha}` }) } } : undefined);
+      const s = await top(admin, mode);
+      const n = next++;
+      setPr(s, n, o);
+      forge.merged.length = 0;
+      const m = s.mounts[0]!;
+      git(m.dir, "push", "-q", "origin", `HEAD:${m.branch}`);
+      return { s, n, m, land: (sha = "sha1") => app.agentControl.landFollowed(s, { url: URL_OF(n), sha, dir: m.repoRoot, head: o.head ?? m.branch }) };
+    }
+
+    test("it merges alone in a mode that acts without asking, by the method the repository allows", async () => {
+      const { s, n, land } = await own({}, "bypassPermissions");
+      expect((await land()).did).toBe("merged");
+      expect(forge.merged).toEqual([{ number: n, sha: "rebase sha1" }]);
+      expect(kinds(s, "delivery").at(-1)).toMatchObject({ action: "merge", by: admin.user.id });
+    });
+
+    test("otherwise a person is asked, and only their yes merges; the agent is not woken up for it", async () => {
+      const { s, n, land } = await own();
+      expect((await land()).did).toBe("asked");
+      const h = pendingOf(s).at(-1)!;
+      expect(JSON.parse(h.text)).toMatchObject({ followed: URL_OF(n), number: n, why: ["mode"] });
+      expect(forge.merged).toEqual([]);
+      const prompts = kinds(s, "user_prompt").length;
+      await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+      await waitFor(() => handoff(h.id).outcome !== undefined);
+      expect(handoff(h.id).outcome).toBe("executed");
+      expect(forge.merged).toEqual([{ number: n, sha: "rebase sha1" }]);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(kinds(s, "user_prompt")).toHaveLength(prompts);
+    });
+
+    test("in any mode a person is asked when it changes the CI, comes from another branch, or leaves work out", async () => {
+      const ci = await own({ files: [".github/workflows/ci.yml"] }, "bypassPermissions");
+      expect((await ci.land()).did).toBe("asked");
+      const other = await own({ head: "someone-else" }, "bypassPermissions");
+      expect((await other.land()).did).toBe("asked");
+      const dirty = await own({}, "bypassPermissions");
+      writeFileSync(path.join(dirty.m.dir, "left.txt"), "x");
+      expect((await dirty.land()).did).toBe("asked");
+      expect([ci, other, dirty].map((x) => JSON.parse(pendingOf(x.s).at(-1)!.text).why)).toEqual([["ciConfig"], ["branch"], ["unsaved"]]);
+      expect(forge.merged).toEqual([]);
+    });
+
+    test("it is not decided on another commit, and the question goes when the branch moves", async () => {
+      const { s, n, land } = await own();
+      await expect(land("sha0")).rejects.toThrow("moved");
+      await land();
+      app.agentControl.withdrawFollowed(s, URL_OF(n), "sha1");
+      expect(pendingOf(s)).toHaveLength(1);
+      app.agentControl.withdrawFollowed(s, URL_OF(n), "sha2");
+      expect(pendingOf(s)).toEqual([]);
+    });
+
+    test("a yes to the question is not a yes to a check that failed since, nor to work that came up since", async () => {
+      const files = [".github/workflows/ci.yml"];
+      const red = await own({ files }, "bypassPermissions");
+      await red.land();
+      setPr(red.s, red.n, { files, checks: [{ name: "ci", status: "failure" }] });
+      const left = await own({ files }, "bypassPermissions");
+      await left.land();
+      writeFileSync(path.join(left.m.dir, "late.txt"), "x");
+      for (const { s } of [red, left]) {
+        const h = pendingOf(s).at(-1)!;
+        await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+        await waitFor(() => handoff(h.id).outcome !== undefined);
+        expect(handoff(h.id)).toMatchObject({ outcome: "failed", result: expect.stringContaining("facts changed") });
+      }
+      expect(forge.merged).toEqual([]);
+    });
+
+    test("the same question is asked once, and never for a session archived meanwhile", async () => {
+      const { s, land } = await own();
+      await land();
+      await land();
+      expect(pendingOf(s)).toHaveLength(1);
+      const gone = await own();
+      const found = app.extHost.pullRequest;
+      app.extHost.pullRequest = (url) => {
+        const p = found(url)!;
+        return { ...p, access: { ...p.access, status: async (d, n) => ((gone.s as { state: string }).state = "closed", p.access.status(d, n)) } };
+      };
+      try {
+        await expect(gone.land()).rejects.toThrow("the session is closed");
+      } finally {
+        (gone.s as { state: string }).state = "idle";
+      }
+      expect(pendingOf(gone.s)).toEqual([]);
+    });
+
+    test("an agent cannot ask it for itself, whatever it adds to its call", async () => {
+      const { s, n, m } = await own({}, "bypassPermissions");
+      await expect(call(s, "pr_merge", { id: s.id, mount: m.name, followed: URL_OF(n) })).rejects.toThrow("cannot act on itself");
+      expect(forge.merged).toEqual([]);
+    });
   });
 });
 

@@ -41,7 +41,7 @@ function asTyped(e: Ev): TypedEvent | undefined {
 const str = (v: unknown, max = 400) => (typeof v === "string" ? (v.length > max ? `${v.slice(0, max)}…` : v) : undefined);
 const user = (id: unknown): AuditActor => (typeof id === "string" && id.startsWith("agent:") ? { kind: "agent" } : typeof id === "string" && id ? { kind: "user", id } : { kind: "system" });
 const toolTitle = (tc: unknown) => str((tc as { title?: string; kind?: string } | undefined)?.title ?? (tc as { kind?: string } | undefined)?.kind, 120);
-const DELIVERY = ["commit", "push", "pr", "merge"];
+const DELIVERY = ["commit", "push", "pr", "merge", "rerun"];
 
 /**
  * The story of a session as a list of who-did-what, from its event log (the log stays the source of truth: nothing is stored for this).

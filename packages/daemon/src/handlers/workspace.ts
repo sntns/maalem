@@ -2,7 +2,7 @@ import { conflict, forbidden, invalid, limit, notFound, triggerProblem, type Cli
 import type { App } from "../app.js";
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
-import { listCheckout, listDirs, readConfined } from "../browse.js";
+import { branchOf, listCheckout, listDirs, readConfined } from "../browse.js";
 import { checkAgent } from "../agentcheck.js";
 import { cloneRepo } from "../clone.js";
 import { searchCheckout } from "../search.js";
@@ -33,7 +33,8 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
   },
   async repo_files(m, { app, reply }) {
     const r = app.repoById(m.repo);
-    reply({ t: "repo_files", repo: r.id, ...(await listCheckout(r.path)) });
+    const [list, branch] = await Promise.all([listCheckout(r.path), branchOf(r.path)]);
+    reply({ t: "repo_files", repo: r.id, ...list, ...(branch ? { branch } : {}) });
   },
   async repo_search(m, { app, reply }) {
     const r = app.repoById(m.repo);

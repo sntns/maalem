@@ -21,7 +21,7 @@ import { WorktreeFiles, type Mount } from "./worktree-files.js";
 import { runCommand } from "./checks.js";
 import { baseOf } from "./folder-changes.js";
 import { carryPending, refuseTooLarge } from "./carry.js";
-import { commitOf, createWorktree, removeWorktree } from "./git.js";
+import { commitOf, createWorktree, gitDirOf, removeWorktree } from "./git.js";
 import { dropTrees } from "./snapshots.js";
 import { startPoints } from "./start-point.js";
 import { attachmentBlocks, attachmentsDir, removeAttachments, saveAttachments } from "./attachments.js";
@@ -251,10 +251,16 @@ export class Session {
     };
     let carried = 0;
     const left: string[] = [];
+    const branched = new Set<string>();
     try {
-      for (const r of repos) {
+      for (const [i, r] of repos.entries()) {
         const start = starts?.get(r.id);
-        const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined, start?.commit);
+        // two registered folders can be one git repository (a checkout and a worktree of it, on another branch): one branch each
+        const gitDir = await gitDirOf(r.path);
+        let label = branched.has(gitDir) ? r.name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || String(i + 1) : undefined;
+        if (label && made.some((m) => m.branch === `maalem/${id}-${label}`)) label += `-${i + 1}`; // "app next" and "app-next"
+        branched.add(gitDir);
+        const wt = await createWorktree(r.path, id, multi ? path.join(sessionDir, r.name) : undefined, start?.commit, label);
         made.push({ ...wt, name: r.name, repoId: r.id });
         if (!adopt || !start) continue;
         // an adopted session comes with work its branch already holds: its review starts where the branch left the default one. Only the
@@ -470,6 +476,11 @@ export class Session {
   /** Its files may change under whoever touches them: a turn runs, or the agent works by itself. */
   get busy(): boolean {
     return this.state === "working" || this.state === "waiting-approval" || this.worksAlone;
+  }
+
+  /** Something will make it work again by itself: a prompt that waits, an answer to give, or what the agent started and comes back to. */
+  get hasNext(): boolean {
+    return this.turnClaimed || this.queued.length > 0 || this.approvals.size > 0 || (this.background.summary().background ?? []).some((b) => b.returns);
   }
 
   /** Its state as another agent should read it: "idle" does not say that it is still at work, or waits for something. */
@@ -788,8 +799,9 @@ export class Session {
     this.approvals.drop("session closed");
     this.setState("closed");
     if (removeTree) {
-      // one repository each, so they can go at the same time; wait for all before saying that one failed
-      const gone = await Promise.allSettled(this.mounts.map((m) => removeWorktree(m)));
+      // one after the other: two of them may be of one git repository, which locks; all are tried before saying that one failed
+      const gone: PromiseSettledResult<void>[] = [];
+      for (const m of this.mounts) gone.push(...(await Promise.allSettled([removeWorktree(m)])));
       const failed = gone.find((g) => g.status === "rejected");
       if (failed) throw failed.reason;
       if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty

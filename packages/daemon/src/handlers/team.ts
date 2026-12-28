@@ -2,6 +2,7 @@ import { forbidden, notFound, validateSetting } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { turnsSeenFrom } from "../review-service.js";
 import type { Handlers } from "./types.js";
+import { gitPlace } from "../git-place.js";
 
 /** People, settings, and the hand-over to extensions. */
 export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate" | "user_revoke" | "account_hint" | "setting_set" | "ext"> = {
@@ -60,8 +61,10 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
       },
       delivery: (repoId, branch) => {
         // whatever workspace the page shows: the rules of a branch are those of the session that made it, wherever it lives
-        const owner = [...app.sessions.values()].find((s) => s.mounts.some((x) => x.repoId === repoId && x.branch === branch));
-        const mount = owner?.mounts.find((x) => x.repoId === repoId && x.branch === branch);
+        // (another registered folder of the same git repository lists the same pull requests)
+        const all = [...app.sessions.values()].flatMap((s) => s.mounts.filter((x) => x.branch === branch).map((mount) => ({ owner: s, mount })));
+        const common = () => gitPlace(app.repoById(repoId).path)?.common;
+        const { owner, mount } = all.find((x) => x.mount.repoId === repoId) ?? all.find((x) => { const at = common(); return !!at && gitPlace(x.mount.repoRoot)?.common === at; }) ?? {};
         return {
           check() {
             app.checksPolicy.admitForgeLanding(owner, mount?.name ?? "");

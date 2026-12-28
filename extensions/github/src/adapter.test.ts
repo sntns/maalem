@@ -150,3 +150,8 @@ describe("github issues", () => {
     await expect(failing("HTTP 401: Bad credentials").issues!("/r", "x")).rejects.toThrow("401");
   });
 });
+
+it("the merge methods a repository allows", async () => {
+  const a = githubAdapter(async () => JSON.stringify({ allow_merge_commit: false, allow_squash_merge: false, allow_rebase_merge: true }));
+  expect(await a.allowedMethods!("/d")).toEqual(["rebase"]);
+});

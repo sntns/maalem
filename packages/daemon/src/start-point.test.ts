@@ -70,6 +70,17 @@ test("a folder nobody can place: its branch counts for the only repository, not 
   expect(await commits(past)).toEqual([other, web]);
   expect((await startPoints(repos.slice(0, 1), past, false)).get("api")!.commit).toBe(feat);
 });
+test("two registered folders of one git repository: each its own; the branch is the one's the session was in", async () => {
+  const both = [repos[0]!, { id: "wt", name: "wt", path: dir("api-wt"), createdAt: 1 }];
+  const start = async (past: Parameters<typeof startPoints>[1], carry = false) => { const m = await startPoints(both, past, carry); return ["api", "wt"].map((id) => m.get(id)!); };
+  const idle = { commit: other, used: false };
+  expect(await start({ places: [dir("api-wt")], cwd: dir("api-wt"), branch: "feat" })).toEqual([idle, { commit: feat, used: true }]);
+  expect(await start({ places: [dir("api-wt")], cwd: dir("api-wt"), branch: "wt" }, true)).toEqual([idle, { commit: worktree, checkout: dir("api-wt"), used: true }]);
+  // both used: neither stands for the other
+  expect((await start({ places: [dir("api"), dir("api-wt")], cwd: dir("api-wt"), branch: "wt" }, true)).map((s) => s.checkout)).toEqual([dir("api"), dir("api-wt")]);
+  // in a worktree nobody registered: the first stands for it
+  expect(await start({ places: [], cwd: dir("removed"), branch: "HEAD" })).toEqual([idle, { commit: worktree, used: false }]);
+});
 test("a checkout on no branch: its commit, with or without the uncommitted work", async () => {
   git("api", "switch", "-q", "--detach", feat);
   const past = { places: [dir("api")], cwd: dir("api"), branch: "HEAD" };

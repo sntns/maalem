@@ -29,6 +29,9 @@ const recipeFields = {
     .optional(),
 };
 
+/** One run of a forge's CI: in a repository, or (`session`, with the address of its pull request) in those of a session. */
+const ciTarget = { repo: z.string().max(100).optional(), session: sessionId.optional(), url: z.string().max(500).optional(), number: z.number().int().min(1).max(10_000_000).optional() };
+
 /** What a text search asks for (as in VS Code's search view). `include`/`exclude`: comma-separated globs, relative to the repository. */
 const searchOptions = {
   id: z.string().min(1).max(100),
@@ -105,6 +108,14 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** Browse a registered repository as it is on disk (its own checkout), without any session. Read-only. */
   z.object({ t: z.literal("repo_files"), repo: z.string() }),
   /** Search a repository's checkout (see `searchOptions`). The answer is a `search_result` carrying the same `id`. */
+  /** What the forges run on a workspace's repositories. Answered with `ci_list`. */
+  z.object({ t: z.literal("ci_list"), id: z.string().min(1).max(100), workspaceId: z.string().max(100) }),
+  /** One of them in full: a pull request, or the default branch (no `number`), of a repository or of those of a session. Answered with `ci_run`. */
+  z.object({ t: z.literal("ci_run"), id: z.string().min(1).max(100), ...ciTarget }),
+  /** What one of its jobs wrote, or the step called `step` of it. Answered with `ci_log`. */
+  z.object({ t: z.literal("ci_log"), id: z.string().min(1).max(100), job: z.string().regex(/^\d{1,20}$/), step: z.string().max(500).optional(), ...ciTarget }),
+  /** Run its failed jobs again (admin: it acts with the machine's account, and a job can deploy). Answered with `ci_run`. */
+  z.object({ t: z.literal("ci_rerun"), id: z.string().min(1).max(100), ...ciTarget }),
   z.object({ t: z.literal("repo_search"), repo: z.string(), ...searchOptions }),
   /** Folder picker for registering a repository (admin): sub-folders of a path on the daemon machine. */
   z.object({ t: z.literal("dir_list"), path: z.string().optional() }),

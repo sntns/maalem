@@ -16,8 +16,8 @@ const { t } = useI18n();
 const store = useMaalem();
 const editor = useEditor();
 // Two sources, each in its place (`only`): the open session's worktree (what the agent sees) in the pane's Files tab (a phone: its Files page),
-// the registered repositories' own folders on the Workspace page. `pick`: where a repository file goes instead of the pane.
-const props = defineProps<{ only: "repos" | "session"; pick?: (repoId: string, path: string) => void }>();
+// the registered repositories' own folders, each with its branch, in the Overview's Repositories. `pick`: where a repository file goes instead of the pane.
+const props = defineProps<{ only: "repos" | "session"; pick?: (repoId: string, path: string, line?: number) => void }>();
 const mode = computed(() => props.only);
 // what a terminal or an editor changed says nothing to the page: read again each time the tree is opened
 watch(mode, (m) => { if (m === "session") store.loadFiles(); }, { immediate: true });
@@ -188,6 +188,7 @@ function repoMenu(e: MouseEvent, id: string) {
 const changes = (id: string) => Object.keys(store.repoFiles[id]?.changed ?? {}).length;
 // the file shown in the pane
 const isCurrent = (id: string, path: string) => {
+  if (store.view.kind === "repos") return store.view.repo === id && store.view.path === path;
   const t = editor.shownTab;
   return store.view.kind === "session" && t?.kind === "file" && t.scope === "repo" && t.owner === id && t.path === path;
 };
@@ -243,10 +244,12 @@ const isCurrent = (id: string, path: string) => {
           <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 pl-[26px] text-left text-[0.8125rem]" @click="toggleRepo(r.id)">
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', repoOpen(r.id) && 'rotate-90')" />
             <span class="truncate">{{ r.name }}</span>
+            <span v-if="store.repoFiles[r.id]?.branch" class="min-w-0 truncate text-xs text-muted-foreground">{{ store.repoFiles[r.id]!.branch }}</span>
           </button>
           <button type="button" class="mr-1 hidden rounded p-0.5 text-muted-foreground hover:bg-accent group-hover:block" :title="t('explorer.refresh')" @click="store.refreshRepo(r.id)"><RefreshCw class="size-3" /></button>
           <span v-if="changes(r.id)" class="mr-2 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500/25 px-1 text-[0.625rem] text-amber-200" :title="t('explorer.uncommitted', { count: changes(r.id) })">{{ changes(r.id) }}</span>
         </div>
+        <p v-else-if="store.repoFiles[r.id]?.branch" class="flex min-w-0 items-center gap-1.5 pb-1 pl-[26px] pr-3 text-xs text-muted-foreground"><GitBranch class="size-3 shrink-0" /><span class="truncate">{{ r.name }}, {{ store.repoFiles[r.id]!.branch }}</span></p>
         <div v-if="repoOpen(r.id)" class="outline-none" tabindex="0" role="tree" @keydown="onKey($event, r.id)">
           <p v-if="!store.repoFiles[r.id]" class="py-0.5 pl-[26px] text-xs text-muted-foreground">{{ t("explorer.reading") }}</p>
           <p v-else-if="!store.repoFiles[r.id]!.files.length" class="py-0.5 pl-[26px] text-xs text-muted-foreground">{{ t("explorer.emptyRepo") }}</p>

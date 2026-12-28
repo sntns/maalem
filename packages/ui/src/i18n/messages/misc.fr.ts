@@ -184,6 +184,14 @@ export const miscFr = {
       },
       remote: { label: "Messages entre machines", description: "Avec les sessions de vos autres machines.", details: "Les sessions de cette machine et celles de vos autres daemons appairés au même compte du service peuvent se lister et s'écrire. Un message venu d'une autre machine attend toujours votre accord, quel que soit le réglage « Messages entre sessions ». Désactivé : cette machine n'en envoie ni n'en reçoit." },
     },
+    ci: {
+      follow: {
+        label: "Suivi des pull requests",
+        description: "Ce que Maalem fait quand la CI d'une session est terminée.",
+        details: "En échec : l'erreur est envoyée à l'agent, qui corrige ; au troisième échec de suite, Maalem s'arrête et vous prévient. Réussie : fusionnée seule si la session est dans un mode qui agit sans demander, sinon Maalem vous demande. Une pull request qui touche à la CI, ou un travail pas encore poussé, attend toujours votre accord. Un brouillon n'est jamais fusionné. GitHub seulement pour l'instant.",
+        options: { merge: "Corriger et fusionner", fix: "Corriger seulement", off: "Ne rien faire" },
+      },
+    },
     checks: {
       runOnTurnEnd: {
         label: "Lancer à la fin de chaque tour",

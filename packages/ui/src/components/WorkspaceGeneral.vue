@@ -3,7 +3,6 @@ import { Copy, FolderOpen, FolderSearch, GitCompareArrows, Pencil, X } from "@lu
 import { recipeAsksInput, type Recipe } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import FileTab from "./FileTab.vue";
 import FolderPicker from "./FolderPicker.vue";
 import PageField from "./PageField.vue";
 import PageForm from "./PageForm.vue";
@@ -11,11 +10,11 @@ import PageRow from "./PageRow.vue";
 import RecipeForm from "./RecipeForm.vue";
 import PageSection from "./PageSection.vue";
 import SettingRow from "./SettingRow.vue";
-import SidebarRepos from "./SidebarRepos.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { copyText, type MenuItem } from "@/lib/contextmenu";
+import { openRepos } from "@/lib/explorerstate";
 import { shortHome } from "@/lib/history";
 import { allPreviewEntries } from "@/lib/preview";
 import { enabledPreviewKeys } from "@/lib/previewtabs";
@@ -48,19 +47,20 @@ function addRepo(what: { path: string } | { repoId: string }) {
   path.value = "";
   addingRepo.value = picking.value = false;
 }
+/** Its files, in the Overview: the only place that shows the repositories' own folders. */
+function browse(repoId: string) {
+  openRepos.value = new Set([...openRepos.value, repoId]);
+  store.view = { kind: "repos" };
+}
 function repoMenu(r: (typeof store.wsRepos)[number]): (MenuItem | false)[] {
   return [
-    { label: t("workspacePage.browse"), icon: FolderSearch, action: () => (browsing.value = true) },
+    { label: t("workspacePage.browse"), icon: FolderSearch, action: () => browse(r.id) },
     store.isAdmin && { label: t("workspacePage.folderChanges"), icon: GitCompareArrows, action: () => store.showExternal(store.historyAgent) },
     { label: t("workspacePage.copyPath"), icon: Copy, action: () => copyText(r.path) },
     { separator: true },
     store.isAdmin && { label: t("workspaceView.removeRepo"), icon: X, danger: true, disabled: sessionsOn(r.id) > 0, ...(sessionsOn(r.id) ? { hint: t("workspaceView.usedBySession") } : {}), action: () => store.removeWorkspaceRepo(ws.value.id, r.id) },
   ];
 }
-/** Browsing the repositories' own folders, read-only: the tree and the file picked, in place. */
-const browsing = ref(false);
-const browsed = ref<{ repoId: string; path: string } | null>(null);
-const pickFile = (repoId: string, file: string) => (browsed.value = { repoId, path: file });
 
 // ---- recipes
 const addingRecipe = ref(false);
@@ -122,13 +122,6 @@ const others = computed(() => otherSettings(store.settingSchema));
       <template #hint><span class="block truncate" :title="r.path">{{ shortHome(r.path) }}</span></template>
       <span class="max-w-40 text-right text-[0.8125rem] text-muted-foreground md:max-w-none">{{ repoState(r.id) }}</span>
     </PageRow>
-  </PageSection>
-  <PageSection v-if="browsing" :title="t('workspacePage.browse')" bare :hint="t('workspacePage.pickAFile')">
-    <template #action><Button size="sm" variant="ghost" @click="browsing = false">{{ t("common.close") }}</Button></template>
-    <div class="grid h-[32rem] min-h-0 grid-cols-1 grid-rows-[1fr_1fr] overflow-hidden rounded-xl border md:grid-cols-[15rem_1fr] md:grid-rows-1">
-      <div class="flex min-h-0 flex-col border-b md:border-b-0 md:border-r"><SidebarRepos only="repos" :pick="pickFile" /></div>
-      <div class="min-h-0 min-w-0"><FileTab v-if="browsed" :key="`${browsed.repoId}:${browsed.path}`" scope="repo" :owner="browsed.repoId" :path="browsed.path" :pick="pickFile" /></div>
-    </div>
   </PageSection>
 
   <PageSection :title="t('workspacePage.sections.start')" place="start">

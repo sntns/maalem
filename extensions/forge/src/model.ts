@@ -1,4 +1,4 @@
-import type { Issue } from "@maalem/ext-api";
+import type { CiAccess, Issue } from "@maalem/ext-api";
 /** What every forge (GitHub, GitLab…) is reduced to: the same pull request model and the same operations. */
 
 export type PrState = "open" | "closed" | "merged";
@@ -72,6 +72,9 @@ export interface Capabilities {
   mergeMethods: MergeMethod[];
 }
 
+/** What an adapter reads of its forge's CI; which repositories are its own is told by their `origin`. */
+export type ForgeCi = Omit<CiAccess, "place">;
+
 /** One forge's access to its pull requests. Every call runs for the repository whose checkout is `dir`. */
 export interface ForgeAdapter {
   readonly capabilities: Capabilities;
@@ -82,7 +85,7 @@ export interface ForgeAdapter {
   issues?(dir: string, label: string): Promise<Issue[]>;
   detail(dir: string, number: number): Promise<PrDetail>;
   /** Its state and checks only, in as few requests as the forge allows (left out: `detail` is asked). Throws when the checks cannot be read. */
-  glance?(dir: string, number: number): Promise<PrSummary & Pick<PrDetail, "checks" | "mergeable">>;
+  glance?(dir: string, number: number): Promise<PrSummary & Pick<PrDetail, "checks" | "mergeable" | "headSha" | "mergeState">>;
   /** Unified diff (`diff --git …`) of the whole pull request. */
   diff(dir: string, number: number): Promise<string>;
   comment(dir: string, number: number, body: string): Promise<void>;
@@ -91,5 +94,8 @@ export interface ForgeAdapter {
   review(dir: string, number: number, r: { verdict: Verdict; body: string }): Promise<void>;
   /** `sha`: merge only if the branch still points there (the forge refuses otherwise). */
   merge(dir: string, number: number, method: MergeMethod, sha?: string): Promise<void>;
+  /** The merge methods this repository allows, when the forge can tell. */
+  allowedMethods?(dir: string): Promise<MergeMethod[]>;
   close(dir: string, number: number): Promise<void>;
+  ci?: ForgeCi;
 }

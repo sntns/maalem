@@ -14,6 +14,7 @@ export const transcriptFr = {
       contractChanged: "Nouvelle version du contrat partagé",
       refused: "Demande de l'agent refusée",
       approved: "Demande de l'agent approuvée",
+      ciFailed: "CI en échec : erreur envoyée à l'agent",
     },
     messageTo: "Message à « {title} »",
     messageHeld: "attend votre accord",
@@ -202,6 +203,7 @@ export const transcriptFr = {
     reject: "Refuser",
     approval: "attend votre approbation",
     error: "en erreur",
+    pull: "pull request bloquée",
     handoff: "proposition à valider",
     done: "a terminé",
   },
@@ -255,6 +257,7 @@ export const transcriptFr = {
     approved: "Approuvé par {name} : {what}",
     failed: "N'a pas pu {what} : {message}",
     refused: "Refusé : {what}",
+    withdrawn: "Plus d'actualité : {what}",
     open: "Ouvrir",
     action: {
       create: "démarrer une sous-session",

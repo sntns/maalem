@@ -60,12 +60,13 @@ export async function inspectMount(m: GitMount): Promise<Inspection> {
 /**
  * What removing this worktree would lose: every file not committed (each untracked file counted), and commits of its branch or of its
  * HEAD (a detached one too) that no other local branch and no remote-tracking branch of a configured remote holds (pushed or merged
- * work is saved; a stray ref under refs/remotes proves nothing). Throws when the worktree cannot be read.
+ * work is saved; a stray ref under refs/remotes proves nothing). `leaving`: the branches that go with it, which save nothing either (two
+ * worktrees of a session can be of one repository). Throws when the worktree cannot be read.
  */
-export async function unsavedWork(m: GitMount): Promise<{ unpushed: number; uncommitted: number }> {
+export async function unsavedWork(m: GitMount, leaving: string[] = []): Promise<{ unpushed: number; uncommitted: number }> {
   const [status, remotes] = await Promise.all([git(m.dir, ["status", "--porcelain=v1", "-uall"]), git(m.dir, ["remote"])]);
   const trusted = remotes.split("\n").map((r) => r.trim()).filter(Boolean).map((r) => `--remotes=${r}/*`);
-  const unpushed = await git(m.dir, ["rev-list", "--count", "--ignore-missing", "HEAD", `refs/heads/${m.branch}`, "--not", `--exclude=${m.branch}`, "--branches", ...trusted]);
+  const unpushed = await git(m.dir, ["rev-list", "--count", "--ignore-missing", "HEAD", `refs/heads/${m.branch}`, "--not", ...new Set([m.branch, ...leaving].map((b) => `--exclude=${b}`)), "--branches", ...trusted]);
   return { unpushed: Number(unpushed.trim()) || 0, uncommitted: status.trim() ? status.trim().split("\n").length : 0 };
 }
 

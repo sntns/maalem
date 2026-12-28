@@ -11,7 +11,7 @@ export interface Place {
 
 const KEY = "maalem.place";
 /** The pages that can be opened again from what is kept; the others need what only the moment had. */
-const KEPT = new Set(["session", "overview", "task", "tasks", "messages", "workspace", "settings", "usage", "team", "help", "ext"]);
+const KEPT = new Set(["session", "overview", "task", "tasks", "messages", "repos", "ci", "workspace", "settings", "usage", "team", "help", "ext"]);
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 export function readPlace(tab: Store, device: Store): Place {

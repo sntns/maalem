@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, Laptop, LayoutGrid, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, SlidersHorizontal, X, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, CirclePlay, Ellipsis, FolderGit2, History, Laptop, LayoutGrid, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, SlidersHorizontal, X, type LucideIcon, Users } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
 import { activePanel } from "@/lib/activity";
+import { redRuns } from "@/lib/ci";
 import { iconFor } from "@/lib/icons";
 import { mobileDetail, mobileMore } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The bottom bar of the phone layout: the sessions, the Overview (its agents), the messages between sessions, the Workspace page, and a sheet for the rest (tasks, extensions, usage, team, settings). A session's files are a chip of the session. */
+/** The bottom bar of the phone layout: the sessions, the Overview (its agents), the messages between sessions, the Workspace page, and a sheet for the rest (tasks, the repositories' code, extensions, usage, team, settings). A session's files are a chip of the session. */
 const store = useMaalem();
 const { t } = useI18n();
 const CORE: { key: string; label: string; icon: LucideIcon }[] = [
@@ -75,6 +76,8 @@ function page(fn: () => void) {
       </div>
       <div class="flex flex-col px-2 pb-3">
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="go('tasks')"><ListChecks class="size-5 text-muted-foreground" /><span class="flex-1">{{ t("nav.tasks") }}</span><span v-if="badge('tasks')" class="text-xs font-semibold text-amber-300">{{ t("overview.toDecide", { count: badge("tasks") }, badge("tasks")) }}</span></button>
+        <button v-if="store.ciRepos?.length" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'ci' }))"><CirclePlay class="size-5 text-muted-foreground" /><span class="flex-1">{{ t("activity.ci") }}</span><span v-if="redRuns(store.ciRepos)" class="text-red-400">{{ t("ci.red", { count: redRuns(store.ciRepos) }, redRuns(store.ciRepos)) }}</span></button>
+        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'repos' }))"><FolderGit2 class="size-5 text-muted-foreground" />{{ t("activity.repos") }}</button>
         <button v-for="i in activityItems" :key="i.key" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="goExt(i.key)"><component :is="iconFor(i.icon)" class="size-5 text-muted-foreground" />{{ i.label }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'help' }))"><CircleHelp class="size-5 text-muted-foreground" />{{ t("nav.help") }}</button>
         <button v-if="store.isAdmin" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'history' }))"><History class="size-5 text-muted-foreground" />{{ t("nav.claudeSessions") }}</button>

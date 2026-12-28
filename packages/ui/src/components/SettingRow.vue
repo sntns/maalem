@@ -3,6 +3,7 @@ import { Copy, RotateCcw } from "@lucide/vue";
 import { DEFAULT_AGENT, isUnattendedMode, settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { toast } from "vue-sonner";
 import AgentSelect from "./AgentSelect.vue";
 import PageRow from "./PageRow.vue";
 import RowMenu from "./RowMenu.vue";
@@ -55,7 +56,10 @@ function commit(raw: unknown) {
   let v = raw as SettingValue;
   if (d.value.type === "number") {
     v = Number(raw);
-    if (!Number.isFinite(v) || v < d.value.min || v > d.value.max) return void again.value++;
+    if (!Number.isFinite(v) || v < d.value.min || v > d.value.max) {
+      toast.error(t("settingsView.outOfRange", { min: d.value.min, max: d.value.max }));
+      return void again.value++;
+    }
   }
   if (v !== shown.value) store.setSetting(props.scope, d.value.key, v);
 }

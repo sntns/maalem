@@ -19,6 +19,6 @@ const label = computed(() => props.title || undefined);
       <p v-if="empty" class="flex min-h-15 items-center px-4 py-3 text-[0.8125rem] text-muted-foreground">{{ empty }}</p>
       <slot v-else />
     </div>
-    <p v-if="hint || $slots.hint" class="mt-2.5 text-[0.78125rem] leading-normal text-muted-foreground"><slot name="hint"><MoreText :text="hint!" :details="details" /></slot></p>
+    <p v-if="hint || $slots.hint" class="mt-2.5 text-[0.78125rem] leading-normal text-muted-foreground"><slot name="hint"><MoreText :text="hint!" :details="details"><template v-if="$slots.details" #default><slot name="details" /></template></MoreText></slot></p>
   </section>
 </template>

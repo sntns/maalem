@@ -20,7 +20,8 @@ const asked = computed(() => (store.view.kind === "workspace" ? store.view.secti
 const at = computed(() => placeOf(asked.value));
 const tab = computed({ get: () => at.value.tab, set: (key) => store.showWorkspace(key) });
 const tabs = computed(() => WORKSPACE_TABS.map((key) => ({ key, label: t(`workspacePage.tabs.${key}`) })));
-const context = computed(() => `${t("workspacePage.repos", { count: store.wsRepos.length }, store.wsRepos.length)}, ${t("workspacePage.openSessions", { count: store.wsSessions.length }, store.wsSessions.length)}`);
+const open = computed(() => store.wsSessions.filter((s) => s.state !== "closed").length);
+const context = computed(() => `${t("workspacePage.repos", { count: store.wsRepos.length }, store.wsRepos.length)}, ${t("workspacePage.openSessions", { count: open.value }, open.value)}`);
 
 // a link to a section or to a setting (`showWorkspace("rules")`, a search of the settings) brings it into view
 const body = ref<HTMLElement>();

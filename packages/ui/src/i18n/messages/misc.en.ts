@@ -71,6 +71,7 @@ export const miscEn: typeof miscFr = {
     footer: "The preview loads the server from your browser: when remote, forward the port (e.g. {code}). If the page refuses to be framed, use \"Open in a tab\"."
   },
   settingsView: {
+    outOfRange: "Between {min} and {max}.",
     title: "Settings",
     tabs: {
       user: { label: "My preferences", hint: "Yours, in every workspace and on all your devices." },
@@ -226,8 +227,8 @@ export const miscEn: typeof miscFr = {
     agents: {
       confinement: {
         label: "File access",
-        description: "What agents can read and write on the machine.",
-        details: "\"Worktrees only\": a session's agent can only write in the session's worktrees (and its own working folders), and cannot read your secrets (~/.ssh, ~/.aws, tokens…), Maalem's data or other sessions' worktrees. The network stays open. Applies the next time the agent starts. If the machine cannot confine (macOS: sandbox-exec; Linux: bubblewrap), the session refuses to start rather than run unprotected. Your checks are not confined.",
+        description: "Where agents can write, and whether they can read your secrets.",
+        details: "\"Worktrees only\": a session's agent can only write in the session's worktrees (and its own working folders), and cannot read your secrets (~/.ssh, ~/.aws, tokens…), Maalem's data or other sessions' worktrees. The rest of the disk stays readable, and the network open. Applies the next time the agent starts. If the machine cannot confine (macOS: sandbox-exec; Linux: bubblewrap), the session refuses to start rather than run unprotected. Your checks are not confined.",
         options: { off: "Whole machine", files: "Worktrees only" },
       },
     },

@@ -70,6 +70,7 @@ export const miscFr = {
     footer: "L'aperçu charge le serveur depuis votre navigateur : à distance, redirigez le port (ex. {code}). Si la page refuse d'être encadrée, utilisez « Ouvrir dans un onglet »."
   },
   settingsView: {
+    outOfRange: "Entre {min} et {max}.",
     title: "Réglages",
     tabs: {
       user: { label: "Mes préférences", hint: "Les vôtres, dans tous les workspaces et sur tous vos appareils." },
@@ -225,8 +226,8 @@ export const miscFr = {
     agents: {
       confinement: {
         label: "Accès aux fichiers",
-        description: "Ce que les agents peuvent lire et écrire sur la machine.",
-        details: "« Worktrees seulement » : l'agent d'une session ne peut écrire que dans les worktrees de la session (et ses propres dossiers de travail), ni lire vos secrets (~/.ssh, ~/.aws, jetons…), les données de Maalem ou les worktrees des autres sessions. Le réseau reste ouvert. S'applique au prochain démarrage de l'agent. Si la machine ne sait pas confiner (macOS : sandbox-exec ; Linux : bubblewrap), la session refuse de démarrer plutôt que de tourner sans protection. Vos vérifications, elles, ne sont pas confinées.",
+        description: "Où les agents peuvent écrire, et s'ils peuvent lire vos secrets.",
+        details: "« Worktrees seulement » : l'agent d'une session ne peut écrire que dans les worktrees de la session (et ses propres dossiers de travail), ni lire vos secrets (~/.ssh, ~/.aws, jetons…), les données de Maalem ou les worktrees des autres sessions. Le reste du disque reste lisible, et le réseau ouvert. S'applique au prochain démarrage de l'agent. Si la machine ne sait pas confiner (macOS : sandbox-exec ; Linux : bubblewrap), la session refuse de démarrer plutôt que de tourner sans protection. Vos vérifications, elles, ne sont pas confinées.",
         options: { off: "Toute la machine", files: "Worktrees seulement" },
       },
     },

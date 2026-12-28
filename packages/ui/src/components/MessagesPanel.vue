@@ -92,7 +92,7 @@ watch(
   <section class="flex min-h-0 flex-1 flex-col" :aria-label="t('activity.messages')">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3 pt-1">
       <p class="min-w-0 flex-1 basis-56 text-[0.84375rem] text-muted-foreground">
-        {{ t(`messagesPanel.modes.${mode}`) }} <button type="button" class="underline decoration-dotted underline-offset-2 hover:text-foreground" @click="store.showWorkspace('coordination.delivery')">{{ t("messagesPanel.change") }}</button>
+        {{ t(`messagesPanel.modes.${mode}`) }} <button v-if="store.isAdmin" type="button" class="underline decoration-dotted underline-offset-2 hover:text-foreground" @click="store.showWorkspace('coordination.delivery')">{{ t("messagesPanel.change") }}</button>
       </p>
       <SelectMenu v-if="people.length > 1" v-model="filter" class="w-48 rounded-lg text-[0.8125rem] max-md:w-full" :label="t('messagesPanel.filter')" :options="sessionChoices" />
     </div>

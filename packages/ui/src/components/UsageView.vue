@@ -50,7 +50,7 @@ const budgets = computed(() => [
   { label: t("usageView.bySession"), used: Math.max(0, ...usages.value.map((x) => x.u.cost)), limit: store.setting<number>("budget.session.cost") ?? 0, hint: t("usageView.mostExpensive") },
 ].filter((b) => b.limit > 0));
 const mode = computed(() => store.setting<string>("budget.mode") ?? "stop");
-const context = computed(() => `${store.workspace?.name ?? ""} · ${money(total.value.cost)}, ${t("usageView.tokens", { tokens: fmtTokens(total.value.tokens) })}, ${t("usageView.turns", { count: total.value.turns }, total.value.turns)}`);
+const context = computed(() => `${store.workspace?.name ?? ""} · ${since.value ? `${t("usageView.thisWeek")}${t("page.colon")} ` : ""}${money(total.value.cost)}, ${t("usageView.tokens", { tokens: fmtTokens(total.value.tokens) })}, ${t("usageView.turns", { count: total.value.turns }, total.value.turns)}`);
 </script>
 
 <template>

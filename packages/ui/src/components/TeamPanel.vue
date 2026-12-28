@@ -81,6 +81,10 @@ function open(sessionId: string) {
   </div>
 
   <PageSection :title="t('team.members')" :hint="store.isAdmin ? t('team.hint') : t('team.adminsOnly')" :details="t('team.intro')">
+    <template #details>
+      {{ t("team.intro") }}
+      <span v-for="r in (['member', 'admin'] as const)" :key="r" class="mt-1 block"><span class="font-medium text-foreground">{{ t(`team.${r}`) }}</span>{{ t("page.colon") }} {{ t(`team.${r}Can`) }}</span>
+    </template>
     <template v-if="store.isAdmin" #action><Button size="sm" variant="outline" :aria-expanded="inviting" @click="inviting = !inviting">{{ t("team.invite") }}</Button></template>
     <template v-if="inviting" #form>
       <PageForm :submit="t('team.inviteGo')" :disabled="!name.trim()" @submit="create" @cancel="inviting = false">

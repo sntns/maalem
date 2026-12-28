@@ -41,7 +41,7 @@ const addingTask = ref(false);
   <AgentHistory v-else-if="store.view.kind === 'history'" />
   <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
   <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
-  <PageShell v-else-if="store.view.kind === 'messages'"  fill :title="t('activity.messages')"><MessagesPanel /></PageShell>
+  <PageShell v-else-if="store.view.kind === 'messages'" fill :title="t('activity.messages')"><MessagesPanel /></PageShell>
   <PageShell v-else-if="store.view.kind === 'tasks'" :title="t('activity.tasks')">
     <template #actions><Button size="sm" variant="outline" @click="addingTask = !addingTask">{{ t("sessionSidebar.newTask") }}</Button></template>
     <TaskList v-model:adding="addingTask" />

@@ -234,7 +234,7 @@ export const workspaceFr = {
     reason: " · Raison: {reason}",
   },
   messagesPanel: {
-    modes: { approve: "Chaque message attend votre accord.", linked: "Entre sessions liées, les messages partent tout de suite.", auto: "Les messages partent tout de suite." },
+    modes: { approve: "Chaque message attend votre accord.", linked: "Entre sessions liées, les messages partent tout de suite.", auto: "Les messages partent tout de suite, sauf s'ils s'enchaînent trop." },
     change: "Changer",
     filter: "Filtrer par session",
     all: "Toutes les sessions",

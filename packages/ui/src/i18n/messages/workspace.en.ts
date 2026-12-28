@@ -236,7 +236,7 @@ export const workspaceEn: typeof workspaceFr = {
     reason: " · Reason: {reason}",
   },
   messagesPanel: {
-    modes: { approve: "Each message waits for your approval.", linked: "Between linked sessions, messages leave at once.", auto: "Messages leave at once." },
+    modes: { approve: "Each message waits for your approval.", linked: "Between linked sessions, messages leave at once.", auto: "Messages leave at once, unless too many follow each other." },
     change: "Change",
     filter: "Filter by session",
     all: "All sessions",

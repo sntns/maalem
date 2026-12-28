@@ -22,7 +22,7 @@ import { sessionFileOf, type FileLink } from "@/lib/filelink";
 import { ago } from "@/lib/sessionmeta";
 import { groupTools } from "@/lib/toolview";
 import { tailStart, turnsToShow } from "@/lib/transcripttail";
-import { reviewedTurn } from "@/lib/sessionviews";
+import { reviewedTurn, turnAsked } from "@/lib/sessionviews";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 import { toast } from "vue-sonner";
@@ -148,20 +148,48 @@ onMounted(() => {
   }
 });
 onActivated(() => pinned.value && toEnd());
-// the turn the Review goes to (‹ ›, the row of turns, opening by itself) comes into view here, drawn first if it was
-// among the older turns; the Transcript only moves when its card is out of sight, and then stops following the agent
+// The turn a person goes to in the Review (‹ ›, the row of turns) comes into view here, drawn first if it was among the older turns; the
+// Transcript only moves when its card is out of sight, and then stops following the agent. Opening the Review moves nothing: it opens on
+// the oldest turn to read, which can be far above. Leaving it brings the reader back where they were, unless they scrolled meanwhile.
 const inReview = computed(reviewedTurn);
-// also when the Transcript comes back from behind a maximized pane (it had no height to scroll then)
-watch([inReview, () => editor.view.maximized], ([seq, maximized]) => reveal(seq, maximized));
+let asked: number | undefined; // while the pane hid the Transcript, which had no width to scroll then
+watch(turnAsked, (a) => {
+  if (!a) return;
+  if (editor.view.maximized) asked = a.seq;
+  else void reveal(a.seq);
+});
+watch(() => editor.view.maximized, (on) => {
+  if (!on && asked !== undefined && asked === inReview.value) void reveal(asked);
+  if (!on) asked = undefined;
+});
+/** Where the reader was before the Review moved them: at the end, or with this block at this height. */
+let left: { end: true } | { block: Element; top: number } | undefined;
+const scrolledSince = () => (left = undefined);
+function keepPlace(el: HTMLElement) {
+  if (left) return;
+  const top = el.getBoundingClientRect().top;
+  const block = [...(content.value?.children ?? [])].find((c) => c.getBoundingClientRect().bottom > top);
+  left = pinned.value || !block ? { end: true } : { block, top: block.getBoundingClientRect().top - top };
+}
+watch(inReview, async (seq) => {
+  if (seq !== undefined || !left) return;
+  const to = left;
+  left = undefined;
+  await nextTick();
+  const el = box.value;
+  if ("block" in to && to.block.isConnected && el) return void (el.scrollTop += to.block.getBoundingClientRect().top - el.getBoundingClientRect().top - to.top);
+  pinned.value = true;
+  void toEnd();
+});
+watch(() => store.selectedId, () => (left = asked = undefined));
 // a turn older than the conversation loaded so far: the older part is asked for, and the card shown once it is there
 const waitingFor = ref<number>();
 watch(() => store.partial[store.selectedId ?? ""], (from) => {
-  if (from === undefined && waitingFor.value !== undefined && waitingFor.value === inReview.value) void reveal(waitingFor.value, editor.view.maximized);
+  if (from === undefined && waitingFor.value !== undefined && waitingFor.value === inReview.value && !editor.view.maximized) void reveal(waitingFor.value);
 });
 watch(() => store.selectedId, () => (waitingFor.value = undefined));
-async function reveal(seq: number | undefined, maximized: boolean) {
+async function reveal(seq: number) {
   waitingFor.value = undefined;
-  if (seq === undefined || maximized) return;
   const i = allBlocks.value.findIndex((b) => b.kind === "item" && b.item.kind === "changes" && b.item.seq === seq);
   if (i < 0) {
     if (store.partial[store.selectedId ?? ""] !== undefined) {
@@ -170,12 +198,15 @@ async function reveal(seq: number | undefined, maximized: boolean) {
     }
     return;
   }
+  const was = box.value;
+  const place = left;
+  if (was?.clientHeight) keepPlace(was);
   shownTurns.value = Math.max(shownTurns.value, turnsToShow(allBlocks.value, i));
   await nextTick();
   const el = box.value, card = el?.querySelector<HTMLElement>(`[data-turn="${seq}"]`);
   if (!el || !card || !el.clientHeight) return;
   const a = el.getBoundingClientRect(), b = card.getBoundingClientRect();
-  if (b.top >= a.top && b.bottom <= a.bottom) return;
+  if (b.top >= a.top && b.bottom <= a.bottom) return void (left = place); // it was in sight: nobody was moved
   pinned.value = false;
   el.scrollTop += b.top - a.top - Math.max(0, (el.clientHeight - b.height) / 3);
 }
@@ -216,7 +247,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
 </script>
 
 <template>
-  <div ref="box" class="relative h-full overflow-y-auto overscroll-contain px-4 py-3" @scroll.passive="onScroll">
+  <div ref="box" class="relative h-full overflow-y-auto overscroll-contain px-4 py-3" @scroll.passive="onScroll" @wheel.passive="scrolledSince" @touchmove.passive="scrolledSince" @pointerdown="scrolledSince" @keydown="scrolledSince">
     <Loading v-if="store.loading && (store.loading.step === 'events' || !store.transcript.length)" :label="loadingLabel" :progress="loadingProgress" />
     <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
     <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-3.5">

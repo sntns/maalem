@@ -6,6 +6,7 @@ import { can } from "../auth.js";
 import { DEFAULT_AGENT } from "../builtin.js";
 import { digestSession } from "../digest.js";
 import type { App } from "../app.js";
+import { MAX_LINKS } from "../coordination.js";
 import { readConfined } from "../browse.js";
 import { repoFinder } from "../git-place.js";
 import { folderChanges, folderDiff, foldersFor, isWorktree } from "../folder-changes.js";
@@ -13,7 +14,6 @@ import type { Handlers } from "./types.js";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MAX_LISTED = 3000;
-const MAX_LINKS = 200;
 const where = (e: LinkEnd) => (e.kind === "external" ? e.agent : e.kind === "remote" ? e.daemon : "");
 const same = (a: LinkEnd, b: LinkEnd) => a.kind === b.kind && a.id === b.id && where(a) === where(b);
 const KIND_PHRASE = { related: "is related to", continues: "continues", "depends-on": "depends on" } as const;
@@ -121,10 +121,11 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
     reply({ t: "remote_sessions", list: (await app.coordinator.remoteSessions()).sessions });
   },
 
-  link_add(m, { app, me }) {
+  async link_add(m, { app, me }) {
     app.workspaceById(m.workspaceId);
     const ends = [m.from, m.to];
     if (same(m.from, m.to)) throw new Error("a session cannot be linked to itself");
+    if (m.from.kind === "remote") throw new Error("link a session of another machine from one of this machine");
     if (!ends.some((e) => e.kind === "maalem")) throw new Error("a link needs a Maalem session on at least one end");
     for (const e of ends) {
       if (e.kind === "maalem") {
@@ -147,6 +148,8 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
     const mine = app.store.governance.listLinks().filter((l) => l.workspaceId === m.workspaceId);
     if (mine.length >= MAX_LINKS) throw limit(`too many links in this workspace (${MAX_LINKS})`);
     if (mine.some((l) => l.kind === m.kind && same(l.from, m.from) && same(l.to, m.to))) throw conflict("this link already exists");
+    // on both machines or on neither: the other one is told first
+    if (m.to.kind === "remote" && m.from.kind === "maalem") await app.coordinator.shareLink(m.from.id, m.to, m.kind, false);
     app.store.governance.addLink({ id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, from: m.from, to: m.to, kind: m.kind, ...(m.note ? { note: m.note } : {}), createdBy: me.id, createdAt: Date.now() });
     app.pushLinks();
   },
@@ -156,6 +159,10 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
     if (!l) throw notFound("unknown link");
     if (!can.removeSession(me, l.createdBy)) throw forbidden("only the person who made a link (or an admin) can remove it");
     app.store.governance.deleteLink(m.id);
+    const far = [l.from, l.to].find((e) => e.kind === "remote");
+    const near = [l.from, l.to].find((e) => e.kind === "maalem");
+    // best effort: removing must work while that machine is off, which then keeps its end until removed there
+    if (far?.kind === "remote" && near) void app.coordinator.shareLink(near.id, far, l.kind, true).catch((e) => console.warn(`maalem: could not remove a link on the other machine: ${msg(e)}`));
     app.pushLinks();
   },
 

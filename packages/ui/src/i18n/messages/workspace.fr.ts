@@ -282,7 +282,7 @@ export const workspaceFr = {
     giveContextTitle: "Envoie à cette session un résumé de l'autre (titre, première demande, derniers échanges) comme contexte",
     giveContext: "Donner le contexte",
     removeLink: "Retirer le lien",
-    peers: "L'agent de cette session peut lister toutes les sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message ») : chaque message attend votre accord, sauf entre sessions liées si le réglage « Messages entre sessions » du workspace le permet. Un message vers une autre machine attend toujours l'accord de la personne qui s'y trouve.",
+    peers: "L'agent de cette session peut lister toutes les sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message ») : chaque message attend votre accord, sauf entre sessions liées si le réglage « Messages entre sessions » du workspace le permet. Entre machines aussi : sans lien, un message attend l'accord de la personne qui le reçoit.",
     choose: "Choisir une session…",
     groupExternal: "Gardées sur cette machine, hors Maalem",
     loading: "Recherche des sessions…",

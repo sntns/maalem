@@ -116,6 +116,26 @@ try {
   laptop.page.send({ t: "prompt", session: laptop.session, text: "peers" });
   await laptop.page.until("peers", () => said(laptop!).includes("linked: you depend on it"), 30_000);
   check(true, "peers tells the agent about the link");
+
+  await server.page.until("other end", () => server!.page.links.length === 1, 20_000);
+  const back = server.page.links[0]!;
+  check(back.from.kind === "remote" && back.from.id === laptop.session && back.to.id === server.session && back.kind === "depends-on", "the other machine has the link too");
+  await server.page.until("free", () => server!.page.sessions[0]!.state === "idle", 30_000);
+  laptop.page.send({ t: "prompt", session: laptop.session, text: `message ${server.session}@${serverId} straight through` });
+  await server.page.until("delivered at once", () => said(server!).includes("straight through"), 30_000);
+  check(server.page.handoffs.every((h) => h.status !== "pending"), "between linked sessions the message goes without a person");
+
+  server.page.send({ t: "link_delete", id: back.id });
+  await laptop.page.until("removed on both", () => laptop!.page.links.length === 0 && server!.page.links.length === 0, 30_000);
+  check(true, "removing it on one machine removes it on both");
+
+  // the direct connection that is open goes on without the service
+  relay.stop();
+  await wait(1500);
+  laptop.page.remoteSessions = [];
+  laptop.page.send({ t: "remote_sessions" });
+  await laptop.page.until("listed without the service", () => laptop!.page.remoteSessions.some((s) => s.id === server!.session), 20_000);
+  check(true, "with the service stopped, the other machine is still reached over the open connection");
 } catch (e) {
   check(false, "the run", e instanceof Error ? e.message : String(e));
 } finally {
@@ -124,7 +144,11 @@ try {
     m.page.ws.close();
     await stopDaemon(m.daemon);
   }
-  relay.stop();
+  try {
+    relay.stop();
+  } catch {
+    /* stopped above */
+  }
   gh.stop(true);
 }
 finish();

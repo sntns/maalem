@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { decideDelivery, farSender, foldChecks, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type LinkKind, type RemoteSessionInfo, type PeerOrigin } from "@maalem/protocol";
+import { decideDelivery, farSender, foldChecks, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type LinkKind, type RemoteSessionInfo, type SessionLink, type PeerOrigin } from "@maalem/protocol";
 import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
 import { depthOf, isDescendant, sessionNodes } from "./agent-actions.js";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, followedBy } from "./agent-control.js";
@@ -13,6 +13,7 @@ import type { Store } from "./store.js";
 const MAX_TEXT = 20_000;
 const MAX_PENDING_PER_SESSION = 10;
 const MAX_PEERS = 100;
+export const MAX_LINKS = 200;
 /** Files of a turn and exchanges of a conversation `session_status` shows at most. */
 const MAX_STATUS_FILES = 30;
 const MAX_STATUS_EXCHANGES = 20;
@@ -56,6 +57,8 @@ export interface CoordHost {
   remote?: RemoteDaemons;
   /** Whether messages go to and come from other machines (setting `coordination.remote`). */
   remoteEnabled?(): boolean;
+  /** Another machine added or removed a link. */
+  linksChanged?(): void;
   /** Daemon's loopback URL, e.g. http://127.0.0.1:4317 */
   baseUrl: string;
   /** The tools that drive other sessions (`AgentControl`), and running an agent's request a person approved. */
@@ -410,15 +413,22 @@ export class Coordinator implements McpHandler {
   private async sendRemote(me: Session, to: { session: string; daemon: string }, text: string): Promise<string> {
     const machine = this.online().find((d) => d.id === to.daemon);
     if (!machine) throw new ToolError("Unknown recipient, or its machine is offline. Use the ids returned by peers.");
+    const linked = !!this.remoteLinkOf(me, to) && this.host.deliveryMode(me.workspaceId) !== "approve";
+    const hop = turnHop(me.events) + 1;
     let answer: Record<string, unknown>;
     try {
-      answer = await this.host.remote!.request(machine.id, { op: "message", from: { session: me.id, title: this.label(me).slice(0, 200) }, to: to.session, text });
+      answer = await this.host.remote!.request(machine.id, { op: "message", from: { session: me.id, title: this.label(me).slice(0, 200) }, to: to.session, text, linked, hop, sent: sentThisTurn(me.events) });
     } catch (e) {
       throw new ToolError(`Not sent: ${e instanceof Error ? e.message : e}`);
     }
     const id = typeof answer.id === "string" ? answer.id : randomUUID().slice(0, 8);
     const toTitle = typeof answer.toTitle === "string" && answer.toTitle ? flat(answer.toTitle) : undefined;
-    me.note("message_sent", { id, to: `${to.session}@${to.daemon}`, ...(toTitle ? { toTitle } : {}), toWorkspace: flat(machine.name), text, hop: turnHop(me.events) + 1, direct: false, held: "mode" });
+    const sent = { id, to: `${to.session}@${to.daemon}`, ...(toTitle ? { toTitle } : {}), toWorkspace: flat(machine.name), text, hop };
+    if (answer.delivered === true) {
+      me.note("message_sent", { ...sent, direct: true });
+      return `Delivered to the linked session on machine "${flat(machine.name)}". Do not wait for an answer; carry on with your work.`;
+    }
+    me.note("message_sent", { ...sent, direct: false, held: answer.held === "loop" || answer.held === "fanout" ? answer.held : "mode" });
     return `Queued on machine "${flat(machine.name)}": a person must approve this message there before the session receives it. Do not wait for it; carry on with your work.`;
   }
 
@@ -426,6 +436,7 @@ export class Coordinator implements McpHandler {
   async serveLink(from: LinkSender, req: LinkRequest): Promise<Record<string, unknown>> {
     if (req.op === "decided") return this.remoteDecision(from, req);
     if (this.host.remoteEnabled?.() === false) throw new Error("this machine does not take messages from other machines");
+    if (req.op === "link") return this.remoteLink(from, req);
     const open = this.host.sessions().filter((s) => s.state !== "closed" && !s.reviewOf);
     if (req.op === "sessions") {
       const sessions: RemoteSession[] = open.slice(0, MAX_PEERS).map((s) => {
@@ -438,10 +449,54 @@ export class Coordinator implements McpHandler {
     if (!to) throw new Error("that session is not open any more");
     if (req.from.session.includes("@")) throw new Error("bad sender");
     const ref = `${req.from.session}@${from.id}`;
+    const label = `${flat(req.from.title) || "(untitled)"} · ${flat(from.name)}`;
+    // without a person only when both sides hold the link and allow it: removing it, or asking to approve, on either side is enough
+    const hop = req.hop ?? 1;
+    const decision = req.linked && this.remoteLinkOf(to, { daemon: from.id, session: req.from.session })
+      ? decideDelivery({ mode: this.host.deliveryMode(to.workspaceId), linked: true, sameWorkspace: true, hop, sentThisTurn: req.sent ?? 0 })
+      : ({ deliver: false, held: "mode" } as const);
+    if (decision.deliver) {
+      const id = randomUUID().slice(0, 8);
+      this.deliverMessage(to, { id, from: ref, text: req.text, hop, label });
+      this.host.changed({ sessions: true });
+      return { ok: true, id, delivered: true, toTitle: to.title ?? "" };
+    }
     if (this.host.store.coordination.pendingHandoffCount(ref) >= MAX_PENDING_PER_SESSION) throw new Error("too many messages of that session already wait for a person");
     // the summary of a message from another machine is its sender as people read it: the session is not one of ours
-    const id = this.propose({ ...(to.workspaceId ? { workspaceId: to.workspaceId } : {}), kind: "message", from: ref, to: to.id, text: req.text, summary: `${flat(req.from.title) || "(untitled)"} · ${flat(from.name)}` });
-    return { ok: true, id, toTitle: to.title ?? "" };
+    const id = this.propose({ ...(to.workspaceId ? { workspaceId: to.workspaceId } : {}), kind: "message", from: ref, to: to.id, text: req.text, summary: label });
+    return { ok: true, id, held: decision.held, toTitle: to.title ?? "" };
+  }
+
+  /**
+   * The other end of a link made on another machine. A linked pair writes to each other without a person (unless this
+   * workspace asks for approval): that other daemon, of the same account, is trusted to say a person made the link there.
+   */
+  private remoteLink(from: LinkSender, req: Extract<LinkRequest, { op: "link" }>): Record<string, unknown> {
+    const { governance } = this.host.store;
+    const mine = governance.listLinks();
+    // either way round: the side that removes may be the one that did not make it
+    const same = (l: SessionLink) => {
+      const ends = [l.from, l.to];
+      return l.kind === req.kind && ends.some((e) => e.kind === "maalem" && e.id === req.to) && ends.some((e) => e.kind === "remote" && e.daemon === from.id && e.id === req.session);
+    };
+    if (req.remove) {
+      for (const l of mine.filter(same)) governance.deleteLink(l.id);
+    } else if (!mine.some(same)) {
+      const to = this.host.session(req.to);
+      if (!to || to.reviewOf) throw new Error("that session is not open any more");
+      const workspaceId = to.workspaceId;
+      if (!workspaceId) throw new Error("that session belongs to no workspace: it cannot hold a link");
+      if (mine.filter((l) => l.workspaceId === workspaceId).length >= MAX_LINKS) throw new Error("too many links in its workspace");
+      governance.addLink({ id: randomUUID().slice(0, 8), workspaceId, from: { kind: "remote", daemon: from.id, id: req.session }, to: { kind: "maalem", id: req.to }, kind: req.kind, createdBy: `remote:${flat(from.name)}`, createdAt: Date.now() });
+    }
+    this.host.linksChanged?.();
+    return { ok: true };
+  }
+
+  /** Tells the other machine of a link, or of its removal; rejects with a readable message. */
+  async shareLink(session: string, far: { daemon: string; id: string }, kind: LinkKind, remove: boolean): Promise<void> {
+    if (!this.host.remote || this.host.remoteEnabled?.() === false) throw new Error("messages between machines are turned off on this one");
+    await this.host.remote.request(far.daemon, { op: "link", session, to: far.id, kind, remove });
   }
 
   private remoteDecision(from: LinkSender, req: Extract<LinkRequest, { op: "decided" }>): Record<string, unknown> {
@@ -462,6 +517,13 @@ export class Coordinator implements McpHandler {
   private reachable(me: Session): Session[] {
     const home = (s: Session) => (s.workspaceId ?? "") === (me.workspaceId ?? "");
     return this.host.sessions().filter((s) => s.id !== me.id && s.state !== "closed" && !s.reviewOf).sort((a, b) => Number(home(b)) - Number(home(a)));
+  }
+  /** The link a session of ours has with one of another machine, in the workspace it is in now. */
+  private remoteLinkOf(mine: Session, far: { daemon: string; session: string }) {
+    return this.host.store.governance.listLinks().find((l) => {
+      const ends = [l.from, l.to];
+      return l.workspaceId === mine.workspaceId && ends.some((e) => e.kind === "maalem" && e.id === mine.id) && ends.some((e) => e.kind === "remote" && e.daemon === far.daemon && e.id === far.session);
+    });
   }
   private linkOf(a: Session, b: Session) {
     return this.host.store.governance.listLinks().find((l) => l.from.kind === "maalem" && l.to.kind === "maalem" && ((l.from.id === a.id && l.to.id === b.id) || (l.from.id === b.id && l.to.id === a.id)));

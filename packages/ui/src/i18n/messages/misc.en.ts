@@ -183,7 +183,7 @@ export const miscEn: typeof miscFr = {
         details: "An agent can list the other open sessions, from all workspaces, and write to them (\"peers\" and \"send_message\" tools). \"Ask me\": each message waits for your approval. \"Linked sessions\": delivered at once between two sessions you have linked (\"Links\" button); the others wait. \"Automatic\": delivered at once. Between two workspaces, the stricter of the two settings applies. In every case, beyond 10 exchanges in a row between agents without you, or 3 messages sent by one session in one turn, the next ones wait for your approval.",
         options: { approve: "Ask me", linked: "Linked sessions", auto: "Automatic" },
       },
-      remote: { label: "Messages between machines", description: "With the sessions of your other machines.", details: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine always waits for your approval, whatever \"Messages between sessions\" says. Off: this machine neither sends nor receives them." },
+      remote: { label: "Messages between machines", description: "With the sessions of your other machines.", details: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine waits for your approval, except between two sessions you linked, when \"Messages between sessions\" allows it on both sides. Off: this machine neither sends nor receives them." },
     },
     ci: {
       follow: {

@@ -276,6 +276,8 @@ export interface PendingAsk {
 /** A pull request a session opened, as its forge last said it stands. */
 export interface SessionPullRequest {
   number: number;
+  /** Written by whoever opened it: text, never markup. */
+  title?: string;
   url: string;
   state: "open" | "closed" | "merged";
   draft?: true;

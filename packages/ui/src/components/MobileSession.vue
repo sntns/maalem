@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CiIcon from "./CiIcon.vue";
 import { ChevronDown, ChevronLeft, Ellipsis, ShieldCheck } from "@lucide/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -72,7 +73,7 @@ function confinement(e: MouseEvent) {
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground active:bg-accent" :aria-label="t('common.more')" @click="actions"><Ellipsis class="size-5" /></button>
     </header>
     <div ref="strip" class="flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5" role="tablist">
-      <button v-for="v in chips" :key="v.key" type="button" role="tab" :aria-selected="showing(v)" :class="chip(showing(v))" @click="go(v)"><component :is="v.icon" class="size-3.5" />{{ v.label }}<span v-if="v.state" class="font-semibold tabular-nums">{{ v.state.text }}</span></button>
+      <button v-for="v in chips" :key="v.key" type="button" role="tab" :aria-selected="showing(v)" :class="chip(showing(v))" @click="go(v)"><component :is="v.icon" class="size-3.5" />{{ v.label }}<span v-if="v.state" :title="v.state.title" class="flex items-center gap-1 font-semibold tabular-nums">{{ v.state.text }}<CiIcon v-if="v.state.mark" :state="v.state.mark" class="size-3.5" /></span></button>
       <button v-if="others.length" type="button" :class="chip(false)" aria-haspopup="menu" @click="more">{{ t("sessionTabs.more") }}<ChevronDown class="size-3.5" /></button>
       <button v-for="x in files" :key="x.id" type="button" role="tab" :aria-selected="x.active" :class="chip(x.active)" @click="editor.activate(x.id)">
         <FileIcon :name="x.path" />{{ fileName(x.path) }}

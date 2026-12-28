@@ -8,7 +8,7 @@ import type { Look } from "./ci-follow.js";
 export const PR_POLL_MS = 60_000;
 export const PR_RETRY_MS = 5 * 60_000;
 /** Pull requests followed for one session: the last ones it opened. */
-const PER_SESSION = 5;
+const PER_SESSION = 20;
 
 export interface PullRequestDeps {
   /** The open sessions, with the pull requests recorded by their deliveries and the main checkouts of their repositories. */
@@ -137,7 +137,7 @@ export class PullRequests {
       try {
         const g = await forge.glance(dir);
         if (!same(g.url, url)) continue;
-        const pr: SessionPullRequest = { number: g.number, url: g.url, state: g.state, ci: ciOf(g.checks), ...(g.draft ? { draft: true } : {}), ...(g.state === "open" && g.mergeable === false ? { conflict: true } : {}) };
+        const pr: SessionPullRequest = { number: g.number, ...(g.title ? { title: g.title.slice(0, 200) } : {}), url: g.url, state: g.state, ci: ciOf(g.checks), ...(g.draft ? { draft: true } : {}), ...(g.state === "open" && g.mergeable === false ? { conflict: true } : {}) };
         if (!g.headSha) return { pr };
         const named = (status: string) => g.checks.filter((c) => c.status === status).map((c) => c.name);
         return { pr, look: { dir, head: g.head, sha: g.headSha, pending: named("pending").length > 0, failed: named("failure"), landable: g.mergeable === true && (g.mergeState === undefined || LANDABLE.includes(g.mergeState)), blocked: g.mergeable === false || BLOCKED.includes(g.mergeState ?? "") } };

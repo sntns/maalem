@@ -376,6 +376,7 @@ export const shellFr = {
     label: "Ce qu'il y a à contrôler dans cette session",
     code: "Code",
     checksTitle: "Vérifications",
+    pullRequests: "Pull requests",
     pullRequest: "Pull request",
     more: "Plus",
     moreTitle: "Les autres vues",

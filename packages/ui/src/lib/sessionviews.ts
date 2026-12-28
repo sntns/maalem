@@ -1,4 +1,5 @@
 import { CircleCheck, Eye, FolderTree, GitCompareArrows, GitPullRequest, Globe, Images, MessagesSquare, Monitor, Send, Server, Smartphone, SquareTerminal, type LucideIcon } from "@lucide/vue";
+import type { CiState } from "@maalem/protocol";
 import { computed } from "vue";
 import { t } from "@/i18n";
 import type { ChecksState } from "@/lib/checkstate";
@@ -6,14 +7,14 @@ import { countChanges } from "@/lib/diff";
 import * as L from "@/lib/editorlayout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { addedPreviewKeys, morePreviewEntries, previewSub, rowPreviewEntries } from "@/lib/preview";
-import { currentPull, pullSaid, pullStates } from "@/lib/pullrequests";
+import { openPulls, pullTab } from "@/lib/pullrequests";
 import { codeTarget, reviewEntry } from "@/lib/turns";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** What a tab says beside its name, in the colour of what it means: to read, waiting on the person, failed, good, or only a fact. */
 export type TabTone = "read" | "wait" | "bad" | "good" | "quiet";
-export interface TabState { text: string; tone: TabTone }
+export interface TabState { text: string; tone: TabTone; /** A sign after the text, or in its place. */ mark?: CiState; /** What the sign means. */ title?: string }
 export const TAB_TONE: Record<TabTone, string> = { read: "text-sky-400", wait: "text-amber-300", bad: "text-red-400", good: "text-emerald-400", quiet: "text-muted-foreground" };
 /** The views of the selected session, as one flat list: the row of tabs (`SessionTabs.vue`), a phone's chips, the palette. */
 export type SessionView = {
@@ -54,12 +55,12 @@ const codeView = computed<SessionView>(() => {
 export const proofViews = computed<SessionView[]>(() => {
   const store = useMaalem();
   const checks = store.selected ? checksSaid(store.checkStateOf(store.selected)) : undefined;
-  const pull = currentPull(store.selected);
+  const pull = pullTab(store.selected);
   return [
     codeView.value,
     { key: "files", panel: "files", label: t("session.files"), icon: FolderTree },
     { key: "checks", panel: "checks", label: t("sessionTabs.checksTitle"), icon: CircleCheck, ...(store.wsChecks.length ? { longest: [t("sessionTabs.checksFailed", { count: 88 }), ...(["passed", "running", "stale"] as const).map((k) => t(`sessionTabs.checks.${k}`))] } : {}), ...(checks ? { state: checks } : {}) },
-    ...(store.selected?.reviewOf ? [] : [{ key: "delivery", panel: "delivery", label: t("sessionTabs.pullRequest"), icon: GitPullRequest, ...(store.wsSessions.some((s) => s.pullRequests?.length) ? { longest: pullStates() } : {}), ...(pull ? { state: pullSaid(pull) } : {}) } satisfies SessionView]),
+    ...(store.selected?.reviewOf ? [] : [{ key: "delivery", panel: "delivery", label: t(openPulls(store.selected).length > 1 ? "sessionTabs.pullRequests" : "sessionTabs.pullRequest"), icon: GitPullRequest, ...(pull ? { state: pull } : {}) } satisfies SessionView]),
   ];
 });
 /** The views in the row, then those only named in "More": the workspace's choice and what the agent asked for, never what happens to run. */

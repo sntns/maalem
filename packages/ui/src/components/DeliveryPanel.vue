@@ -4,13 +4,14 @@ import { describeGate, prBody } from "@/lib/protocolText";
 import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
 import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import CiIcon from "./CiIcon.vue";
 import CiRun from "./CiRun.vue";
 import RequestAnswer from "./RequestAnswer.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { currentPull, pullSaid } from "@/lib/pullrequests";
+import { currentPull, pullMark, pullSaid } from "@/lib/pullrequests";
 import { mergeAsked, requestSaid } from "@/lib/requests";
 import { TAB_TONE } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
@@ -23,10 +24,14 @@ const store = useMaalem();
 const items = computed(() => (props.session ? store.sessionDelivery[props.session] : store.delivery[props.taskId!]) ?? []);
 /** The pull requests of the session shown, the last one first: those its agent opened in a shell too. */
 const pulls = computed(() => [...(store.sessions.find((s) => s.id === props.session)?.pullRequests ?? [])].reverse());
-/** The one to follow; a line like the others when its forge does not tell what it runs. */
+/** The one shown with what its forge runs: the person's choice, else the one that says where the session is. A line like the others when its forge does not tell. */
+const chosen = ref("");
 const untold = ref(new Set<string>());
-const live = computed(() => { const p = currentPull(store.sessions.find((s) => s.id === props.session)); return p?.state === "open" && p.ci !== "none" && !untold.value.has(p.url) ? p : undefined; });
-const others = computed(() => pulls.value.filter((p) => p !== live.value));
+const current = computed(() => pulls.value.find((p) => p.url === chosen.value) ?? currentPull(store.sessions.find((s) => s.id === props.session)));
+const live = computed(() => ((p) => (p && !untold.value.has(p.url) && (p.url === chosen.value || (p.state === "open" && p.ci !== "none")) ? p : undefined))(current.value));
+/** One alone is only a line when nothing is shown of it above. */
+const listed = computed(() => (pulls.value.length > 1 || !live.value ? pulls.value : []));
+watch(() => props.session, () => (chosen.value = ""));
 /** Maalem's questions about this session's pull requests. */
 const asked = computed(() => store.pendingHandoffs.filter((h) => h.from === props.session && mergeAsked(h)));
 const stuck = computed(() => pulls.value.find((p) => p.stopped));
@@ -102,23 +107,24 @@ const toggle = (i: DeliveryItem, what: string) => {
       <RequestAnswer :request="h" />
     </div>
     <p v-if="session && stuck" class="rounded-xl border bg-card px-4 py-3 text-[0.84375rem] text-amber-300">{{ t(`requests.stopped.${stuck.stopped}`, { number: stuck.number }) }}</p>
-    <!-- the pull request that counts, with what the forge runs for it; the others are a line each -->
-    <CiRun v-if="session && live" :key="live.url" class="mb-3" :target="{ session, url: live.url }" :session="session" @untold="untold = new Set([...untold, live.url])" />
+    <!-- several: the list, then what the forge runs for the one chosen -->
+    <ul v-if="listed.length" class="divide-y overflow-hidden rounded-xl border bg-card">
+      <li v-for="p in listed" :key="p.url">
+        <component :is="untold.has(p.url) ? 'a' : 'button'" v-bind="untold.has(p.url) ? { href: p.url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button', 'aria-pressed': p === live }" :class="cn('flex min-h-11 w-full items-center gap-2.5 px-4 py-2 text-left text-[0.8125rem] hover:bg-accent/50', p === live && pulls.length > 1 && 'bg-accent')" :title="p.url" @click="untold.has(p.url) || (chosen = p.url)">
+          <CiIcon v-if="pullMark(p)" :state="pullMark(p)!" /><GitMerge v-else-if="p.state === 'merged'" class="size-4 shrink-0 text-muted-foreground" /><GitPullRequest v-else class="size-4 shrink-0 text-muted-foreground" />
+          <b class="shrink-0 font-semibold">#{{ p.number }}</b>
+          <span class="min-w-0 flex-1 truncate">{{ p.title ?? p.url.replace(/^https:\/\//, "") }}</span>
+          <span :class="cn('shrink-0 first-letter:uppercase', p.state === 'open' ? TAB_TONE[pullSaid(p).tone] : 'text-muted-foreground')">{{ pullSaid(p).text }}</span>
+        </component>
+      </li>
+    </ul>
+    <CiRun v-if="session && live" :key="live.url" :class="cn('mb-3', listed.length && 'mt-2')" :target="{ session, url: live.url }" :session="session" @untold="untold = new Set([...untold, live.url])" />
     <div :class="cn('flex gap-2', session ? 'items-start' : 'items-center')">
       <h3 v-if="!session" class="text-sm font-medium">{{ t("delivery.title") }}</h3>
       <p v-else class="min-w-0 flex-1 text-[0.8125rem] text-muted-foreground">{{ t("delivery.sessionHelp") }}</p>
       <Button size="icon" variant="ghost" :class="cn('ml-auto size-7', session && '-mr-2 -mt-1 text-muted-foreground')" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
     <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
-    <ul v-if="others.length" class="divide-y rounded-xl border bg-card">
-      <li v-for="p in others" :key="p.url">
-        <a :href="p.url" target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 px-4 py-2 text-[0.8125rem] hover:bg-accent/50">
-          <GitPullRequest class="size-3.5 shrink-0 text-muted-foreground" /><b class="font-semibold">#{{ p.number }}</b>
-          <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ p.url.replace(/^https:\/\//, "") }}</span>
-          <span :class="cn('shrink-0 first-letter:uppercase', TAB_TONE[pullSaid(p).tone])">{{ pullSaid(p).text }}</span>
-        </a>
-      </li>
-    </ul>
     <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
 
     <div v-for="sid in sessionIds" :key="sid" :class="session ? 'flex flex-col gap-3' : 'rounded-lg border'">

@@ -89,3 +89,12 @@ export function fileDiffOf(parts: { mount: string; diff: string }[], path: strin
   const chunk = part?.diff.split(/^(?=diff --git )/m).find((c) => parseDiff(c)[0]?.path === rel);
   return chunk ?? "";
 }
+
+/** Lines added and removed over a set of files (the header's "Review +N −M"). */
+export function diffTotals(files: Pick<DiffFile, "adds" | "dels">[]): { adds: number; dels: number } {
+  return { adds: files.reduce((n, f) => n + f.adds, 0), dels: files.reduce((n, f) => n + f.dels, 0) };
+}
+
+/** The one-letter status of a changed file, and its colour, as the review tree and the file list draw them. */
+export const STATUS_LETTER: Record<DiffFile["status"], string> = { added: "A", deleted: "D", renamed: "R", modified: "M" };
+export const statusColour = (st: DiffFile["status"] | undefined) => (st === "added" ? "text-emerald-300" : st === "deleted" ? "text-red-300 line-through" : st ? "text-amber-300" : "");

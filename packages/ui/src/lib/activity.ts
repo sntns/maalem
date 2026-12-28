@@ -1,8 +1,9 @@
 import { computed, ref, watch } from "vue";
 import { activityItems } from "@/extensions/host";
 import { t } from "@/i18n";
-import { panelFits, sidebarOpen } from "@/lib/layout";
+import { panelFits, panelShown, sidebarOpen } from "@/lib/layout";
 import { isMobile } from "@/lib/mobile";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /** What the side panel shows. The core ones are fixed; an extension's is `ext:<extension>:<id>`. */
@@ -57,6 +58,15 @@ export function moveItem(key: string, before?: string) {
   activityOrder.value = keys;
 }
 
+/** Whether the side panel is on screen; every reader asks this rather than `sidebarOpen`, which a maximized pane leaves as it was. */
+export const sidePanelShown = () => panelShown({ sidebarOpen: sidebarOpen.value, view: useMaalem().view.kind, maximized: useEditor().view.maximized });
+
+/** Show the side panel, taking it back from a maximized pane. */
+export function showSidePanel() {
+  sidebarOpen.value = true;
+  useEditor().setMaximized(false);
+}
+
 /** Click (or shortcut) on an icon of the top group. Showing the same panel again folds the side panel, as in VS Code. */
 export function activate(key: string) {
   const store = useMaalem();
@@ -67,17 +77,17 @@ export function activate(key: string) {
   }
   const away = !panelFits(store.view.kind);
   if (away) store.view = { kind: "session" };
-  if (activePanel.value === key && sidebarOpen.value && !away) {
+  if (activePanel.value === key && sidePanelShown() && !away) {
     sidebarOpen.value = false;
     return;
   }
   activePanel.value = key;
-  sidebarOpen.value = true;
+  showSidePanel();
   if (item?.view && !item.panel) store.view = { kind: "ext", key };
 }
 export const isActive = (key: string) => {
   const store = useMaalem();
   const item = activityItems.value.find((i) => i.key === key);
   if (item && !item.panel) return store.view.kind === "ext" && store.view.key === key;
-  return activePanel.value === key && sidebarOpen.value && panelFits(store.view.kind);
+  return activePanel.value === key && sidePanelShown();
 };

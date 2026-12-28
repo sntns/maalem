@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, GitBranch, ListChecks, LoaderCircle, Pencil, Play, Plus, Square, SquareTerminal, Trash2 } from "@lucide/vue";
+import { ArrowLeft, ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, ListChecks, LoaderCircle, Play, Plus, Trash2 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import NewSessionForm from "./NewSessionForm.vue";
 import AttentionList from "./AttentionList.vue";
 import AgentIcon from "./AgentIcon.vue";
 import StateBadge from "./StateBadge.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
+import { sessionMenu } from "@/lib/sessionmenu";
 import { newSessionOpen as newSession } from "@/lib/newsession";
-import { repoFor } from "@/lib/history";
-import { keptOpen, sidebarOpen } from "@/lib/layout";
+import { inDesktopApp, modKey } from "@/lib/titlebar";
+import { outsideSessions, repoFor } from "@/lib/history";
+import { keptOpen } from "@/lib/layout";
+import { sidePanelShown } from "@/lib/activity";
 import { isMobile } from "@/lib/mobile";
 import { ago } from "@/lib/sessionmeta";
 import { cn } from "@/lib/utils";
@@ -28,7 +31,7 @@ const showReviewers = ref(false);
 const reviewerCount = computed(() => store.wsSessions.filter((s) => s.reviewOf).length);
 const listed = computed(() => (showReviewers.value ? store.wsSessions : store.wsSessions.filter((s) => !s.reviewOf)));
 // what an agent does outside Maalem in the folders of this workspace: opened to be followed, not moved
-const outside = computed(() => store.recentExternal.filter((s) => !s.inMaalem && !s.kept && (s.repoId ? store.wsRepos.some((r) => r.id === s.repoId) : repoFor(s.cwd, store.wsRepos))).slice(0, 8));
+const outside = computed(() => outsideSessions(store.recentExternal, store.wsRepos));
 // what was brought into Maalem and not gone on with yet: a folded group, it may be long
 const MANY = 50;
 const allKept = ref(false);
@@ -47,11 +50,11 @@ function keptMenu(e: MouseEvent, s: Outside) {
   ]);
 }
 // the list stays on screen: read again from time to time, when it comes back in view, and when a session was made (it may be one of them)
-const refresh = () => !document.hidden && (isMobile.value || sidebarOpen.value) && store.connected && store.loadRecent();
+const refresh = () => !document.hidden && (isMobile.value || sidePanelShown()) && store.connected && store.loadRecent();
 let timer: ReturnType<typeof setInterval>;
 onMounted(() => { store.loadRecent(); timer = setInterval(refresh, 20_000); });
 onBeforeUnmount(() => clearInterval(timer));
-watch([sidebarOpen, () => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
+watch([sidePanelShown, () => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
 // one opens the form to write: the cursor is in it, and Escape leaves it
 const form = ref<HTMLElement>();
 watch(form, (el) => el?.querySelector("textarea")?.focus());
@@ -75,20 +78,8 @@ function openItem(id: string) {
   store.openAttention(id);
   emit("picked", id);
 }
-function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
-  openMenu(e, [
-    { label: t("sessionPicker.open"), icon: ExternalLink, action: () => pick(s.id) },
-    s.resumable && { label: t("sessionPicker.resume"), icon: Play, action: () => (store.select(s.id), store.resume()) },
-    (s.state === "working" || s.state === "waiting-approval") && { label: t("sessionPicker.interrupt"), icon: Square, action: () => (store.select(s.id), store.cancel()) },
-    { separator: true },
-    s.mounts[0] && { label: t("sessionPicker.copyBranch"), icon: GitBranch, action: () => copyText(s.mounts[0]!.branch, t("sessionPicker.branchCopied")) },
-    { label: t("sessionPicker.copyWorktree"), icon: Copy, action: () => copyText(s.cwd, t("sessionPicker.pathCopied")) },
-    !!s.continueCommand && { label: t("sessionPicker.continueOutside", { agent: agentName(s.agent) }), icon: SquareTerminal, action: () => copyText(s.continueCommand!, t("sessionPicker.commandCopied")) },
-    { label: t("sessionPicker.rename"), icon: Pencil, action: () => (store.select(s.id), (store.renaming = s.id), emit("picked", s.id)) },
-    { label: t("sessionPicker.copyTitle"), icon: Copy, action: () => copyText(s.title, t("sessionPicker.titleCopied")) },
-    { separator: true },
-    (store.isAdmin || s.createdBy === store.me?.id) && { label: t("sessionPicker.remove"), icon: Trash2, danger: true, action: () => { if (confirm(t("sessionPicker.confirmRemove", { title: s.title }))) store.removeSession(s.id); } },
-  ]);
+function sessionMenuAt(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
+  openMenu(e, sessionMenu(s, { where: "list", picked: (id) => emit("picked", id) }));
 }
 </script>
 
@@ -99,7 +90,7 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
     <div v-if="!bare || reviewerCount" class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <template v-if="!bare">{{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span></template>
       <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
-      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', newSession && 'bg-accent')" :aria-expanded="newSession" @click="newSession = !newSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
+      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', newSession && 'bg-accent')" :aria-expanded="newSession" :title="inDesktopApp ? `${t('sessionPicker.newSession')} (${modKey}N)` : undefined" @click="newSession = !newSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
     </div>
     <!-- the form takes the place of the list: two things to read at once were one too many -->
     <div v-if="newSession" ref="form" class="min-h-0 flex-1 overflow-y-auto">
@@ -109,7 +100,7 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
     <div v-else class="min-h-0 flex-1 overflow-y-auto">
       <p v-if="store.creating" role="status" class="flex items-center gap-2 px-3 py-2 text-[0.8125rem] text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
       <p v-if="!listed.length && !newSession && !store.creating" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="newSession = true">{{ t("sessionPicker.createOne") }}</button></p>
-      <div v-for="s in listed" :key="s.id" :class="cn('group relative transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent hover:bg-accent font-medium')" @contextmenu="sessionMenu($event, s)">
+      <div v-for="s in listed" :key="s.id" :class="cn('group relative transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent hover:bg-accent font-medium')" @contextmenu="sessionMenuAt($event, s)">
         <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-10 text-left" :aria-current="s.id === store.selectedId" @click="pick(s.id)">
           <StateBadge :state="s.state" class="mt-[3px] [&_svg]:size-3.5" />
           <span class="min-w-0 flex-1">
@@ -122,7 +113,7 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
             <span v-if="s.inboxPending" class="block text-[0.6875rem] text-sky-300">{{ t("sessionPicker.inbox", { count: s.inboxPending }) }}</span>
           </span>
         </button>
-        <button type="button" class="absolute right-2 top-2 grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('sessionPicker.actions')" :aria-label="t('sessionPicker.actionsFor', { title: s.title })" @click="sessionMenu($event, s)"><Ellipsis class="size-4" /></button>
+        <button type="button" class="absolute right-2 top-2 grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('sessionPicker.actions')" :aria-label="t('sessionPicker.actionsFor', { title: s.title })" @click="sessionMenuAt($event, s)"><Ellipsis class="size-4" /></button>
       </div>
       <template v-if="store.isAdmin && store.workspace">
         <button v-if="isMobile && store.wsRepos.length" type="button" class="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-[0.8125rem] hover:bg-accent/50" @click="showFolders"><FolderGit2 class="size-4 shrink-0 text-muted-foreground" /> {{ t("folders.menu", { count: store.wsRepos.length }, store.wsRepos.length) }}</button>

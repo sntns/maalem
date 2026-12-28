@@ -240,12 +240,16 @@ export const ClientMessage = z.discriminatedUnion("t", [
     line: z.number().int().positive(),
     lineText: z.string().max(2000),
     text: z.string().trim().min(1).max(10_000),
+    /** Written on one turn's diff: the `seq` of its `turn_changes` (a deleted line's number belongs to that turn's picture). */
+    turn: z.number().int().positive().optional(),
   }),
   z.object({ t: z.literal("comment_delete"), session: sessionId, id: z.string() }),
   /** Mark a comment resolved (human decision) or reopen it. */
   z.object({ t: z.literal("comment_status"), session: sessionId, id: z.string(), status: z.enum(["open", "resolved"]) }),
   /** Send every open comment (plus an optional general remark) to the agent as one prompt. */
   z.object({ t: z.literal("review_send"), session: sessionId, general: z.string().max(10_000).optional() }),
+  /** Turn-by-turn review: the person read these turns (seqs of `turn_changes` entries), or wants them back to read (`seen: false`). */
+  z.object({ t: z.literal("turns_seen"), session: sessionId, seqs: z.array(z.number().int().positive()).min(1).max(500), seen: z.boolean() }),
   z.object({ t: z.literal("close"), session: sessionId, remove: z.boolean().optional() }),
   /**
    * Preview of what a session produces: local servers it started, its docker containers, an API client.

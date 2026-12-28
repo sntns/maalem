@@ -64,6 +64,8 @@ export interface EventPayloads {
   turn_end: { stopReason?: string; usage: unknown; quota: unknown };
   /** What changed in the worktrees; `outside`: not during a turn started from Maalem. */
   turn_changes: { parts: TurnPart[]; outside?: boolean };
+  /** A person read these turns (the seqs of their `turn_changes`), or wants to read them again (`seen: false`); `foldTurnsSeen`. */
+  turns_seen: { seqs: number[]; by: string; seen?: false };
   prompt_queued: { id: string; text: string; front?: boolean; by?: string };
   prompt_dequeued: { id: string; reason: "sent" | "cancelled"; by?: string };
   prompt_queue_moved: { id: string; to: number };
@@ -77,7 +79,7 @@ export interface EventPayloads {
   check_finished: { runId: string; status: string; exitCode?: number; durationMs?: number; output: string };
   check_override: { mount: string; reason: string; by: string; detail: string };
   // ---- review
-  review_comment: { path: string; line: number; side: string; text: string; by: string; proposed?: boolean };
+  review_comment: { path: string; line: number; side: string; text: string; by: string; proposed?: boolean; turn?: number };
   review_comment_deleted: { path?: string; line?: number; by: string };
   review_comment_status: { path: string; line: number; from: string; status: string; by: string; proposed?: boolean };
   review_requested: { by: string; reviewer: string; agent: string };
@@ -110,11 +112,11 @@ export type EventData<K extends EventKind> = EventPayloads[K];
 export type TypedEvent = { [K in EventKind]: { seq: number; ts: number; kind: K; data: EventData<K> } }[EventKind];
 
 /** The kinds a human action records through `Session.note`: not the agent's or the session's own bookkeeping. */
-export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "delivery" | "task_deleted" | "handoff_decided" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
+export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "delivery" | "task_deleted" | "handoff_decided" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
 
 const KINDS: Record<EventKind, 1> = {
   adopted: 1, imported: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
-  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, interrupted: 1, user_prompt: 1, turn_end: 1, turn_changes: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
+  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, interrupted: 1, user_prompt: 1, turn_end: 1, turn_changes: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
   permission: 1, permission_resolved: 1, auto_approved: 1, auto_denied: 1, check_started: 1, check_finished: 1, check_override: 1, review_comment: 1,
   review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, race_kept: 1, handoff_decided: 1, message_sent: 1, message_received: 1, preview: 1,
   task_deleted: 1, budget_warning: 1, budget_reached: 1,

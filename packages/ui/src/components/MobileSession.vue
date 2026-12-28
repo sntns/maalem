@@ -6,10 +6,10 @@ import RenameField from "./RenameField.vue";
 import SessionLinks from "./SessionLinks.vue";
 import SessionMessages from "./SessionMessages.vue";
 import StateBadge from "./StateBadge.vue";
+import SessionPanel from "./SessionPanel.vue";
 import TabContent from "./TabContent.vue";
 import { openMenu } from "@/lib/contextmenu";
-import { sessionActions } from "@/lib/sessionactions";
-import { groups } from "@/lib/editorlayout";
+import { sessionMenu } from "@/lib/sessionmenu";
 import FileIcon from "@/components/FileIcon.vue";
 import { activePanel } from "@/lib/activity";
 import { mobileDetail } from "@/lib/mobile";
@@ -26,31 +26,24 @@ import { useMaalem } from "@/stores/maalem";
 const store = useMaalem();
 const { t } = useI18n();
 const editor = useEditor();
-const all = computed(() => groups(editor.state.root).flatMap((g) => g.tabs.map((t) => ({ group: g.id, tab: t, active: g.id === editor.state.focused && g.active === t.id }))));
-const current = computed(() => all.value.find((x) => x.active) ?? all.value[0]);
-const files = computed(() => all.value.flatMap((x) => (x.tab.kind === "file" ? [{ id: x.tab.id, group: x.group, active: x.active, path: x.tab.path }] : [])));
+// one thing at a time: the pane's tab when it is open, the Transcript otherwise
+const files = computed(() => editor.view.tabs.flatMap((t) => (t.kind === "file" ? [{ id: t.id, active: editor.shownTab?.id === t.id, path: t.path }] : [])));
 const fileName = (p: string) => p.split("/").pop() ?? p;
 const viewsBefore = computed(() => sessionViews.value.filter((v) => v.panel === "transcript"));
 const viewsAfter = computed(() => sessionViews.value.filter((v) => v.panel !== "transcript"));
-const showing = (v: (typeof sessionViews.value)[number]) => current.value?.tab.kind === "panel" && isShown(v);
+const showing = (v: (typeof sessionViews.value)[number]) => isShown(v);
 function openFiles() {
   activePanel.value = "explorer";
   mobileDetail.value = false;
 }
 const chip = (on: boolean) => cn("flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs", on ? "bg-accent text-foreground" : "text-muted-foreground");
-function show(group: string, tab: string) {
-  editor.state.focused = group;
-  editor.activate(group, tab);
-}
-const back = () => (mobileDetail.value = false);
+// back to the list: the next session opened starts on its Transcript
+const back = () => {
+  mobileDetail.value = false;
+  editor.closePane();
+};
 function more(e: MouseEvent) {
-  const s = store.selected;
-  if (!s) return;
-  openMenu(e, [
-    { label: t("session.branch", { branch: s.mounts[0]?.branch ?? "" }), disabled: true, action: () => {} },
-    { label: t("sessionPicker.rename"), action: () => (store.renaming = s.id) },
-    ...sessionActions(store, s).map((a) => ({ label: a.count ? `${a.label} · ${a.count}` : a.label, icon: a.icon, action: a.run })),
-  ]);
+  if (store.selected) openMenu(e, sessionMenu(store.selected, { where: "page", resume: true }));
 }
 /** The desktop says it on hover; a phone has no hover, so a tap on the shield says what the agent can reach. */
 function confinement(e: MouseEvent) {
@@ -75,7 +68,7 @@ function confinement(e: MouseEvent) {
       <button type="button" :class="chip(false)" @click="openFiles"><FolderTree class="size-3.5" />{{ t("session.files") }}</button>
       <button v-for="v in viewsAfter" :key="v.key" type="button" role="tab" :aria-selected="showing(v)" :class="chip(showing(v))" @click="openView(v)"><component :is="v.icon" class="size-3.5" />{{ v.label }}</button>
       <button v-if="hiddenPreviewCount" type="button" :class="chip(false)" :aria-pressed="showAllPreviews" @click="showAllPreviews = !showAllPreviews">{{ showAllPreviews ? t("preview.useful") : t("preview.all", { n: hiddenPreviewCount }) }}</button>
-      <button v-for="x in files" :key="x.id" type="button" role="tab" :aria-selected="x.active" :class="chip(x.active)" @click="show(x.group, x.id)">
+      <button v-for="x in files" :key="x.id" type="button" role="tab" :aria-selected="x.active" :class="chip(x.active)" @click="editor.activate(x.id)">
         <FileIcon :name="x.path" />{{ fileName(x.path) }}
       </button>
     </div>
@@ -83,7 +76,8 @@ function confinement(e: MouseEvent) {
     <SessionMessages />
     <div class="relative min-h-0 flex-1">
       <KeepAlive :max="12">
-        <TabContent v-if="current" :key="current.tab.id" :tab="current.tab" />
+        <TabContent v-if="editor.shownTab" :key="editor.shownTab.id" :tab="editor.shownTab" />
+        <SessionPanel v-else key="transcript" panel="transcript" />
       </KeepAlive>
     </div>
   </main>

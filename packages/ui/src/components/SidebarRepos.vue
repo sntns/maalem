@@ -4,12 +4,12 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ExplorerSearch from "./ExplorerSearch.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
-import { reposOpen } from "@/lib/layout";
+import { explorerSource, reposOpen } from "@/lib/layout";
+import { isMobile } from "@/lib/mobile";
 import { openDirs, openRepos, sessionDirs } from "@/lib/explorerstate";
 import FileIcon from "@/components/FileIcon.vue";
 import { buildTree, flatten, type Row } from "@/lib/filetree";
 import { cn } from "@/lib/utils";
-import * as L from "@/lib/editorlayout";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
@@ -22,7 +22,10 @@ const editor = useEditor();
 const props = defineProps<{ only?: "repos" | "session" }>();
 const stored = ref<"repos" | "session">(localStorage.getItem("maalem.explorer.mode") === "repos" ? "repos" : "session");
 watch(stored, (m) => localStorage.setItem("maalem.explorer.mode", m));
-const mode = computed({ get: () => props.only ?? stored.value, set: (m) => (stored.value = m) });
+// on a desktop the choice is offered only when the two differ (`explorerSource`); a phone always has it
+const source = computed(() => explorerSource({ ...(store.selected && store.view.kind !== "external" ? { session: store.selected } : {}), repoIds: store.wsRepos.map((r) => r.id), chosen: stored.value }));
+const switchable = computed(() => !props.only && (isMobile.value || source.value.switchable));
+const mode = computed({ get: () => props.only ?? (isMobile.value ? stored.value : source.value.mode), set: (m) => (stored.value = m) });
 // what a terminal or an editor changed says nothing to the page: read again each time the tree is opened
 watch(mode, (m) => { if (m === "session") store.loadFiles(); }, { immediate: true });
 const listOpen = computed({ get: () => !!props.only || reposOpen.value, set: (v) => (reposOpen.value = v) }); // the panel folds its parts itself
@@ -94,8 +97,7 @@ function sessionMenu(e: MouseEvent, row: Row) {
   ]);
 }
 const isCurrentSession = (path: string) => {
-  const g = L.findGroup(editor.state, editor.state.focused);
-  const t = g?.tabs.find((x) => x.id === g.active);
+  const t = editor.shownTab;
   return store.view.kind === "session" && t?.kind === "file" && t.scope === "session" && t.owner === store.selectedId && t.path === path;
 };
 const searchRef = ref<InstanceType<typeof ExplorerSearch> | null>(null);
@@ -192,18 +194,16 @@ function repoMenu(e: MouseEvent, id: string) {
   ]);
 }
 const changes = (id: string) => Object.keys(store.repoFiles[id]?.changed ?? {}).length;
-// the file shown in the focused group
+// the file shown in the pane
 const isCurrent = (id: string, path: string) => {
-  const g = L.findGroup(editor.state, editor.state.focused);
-  const t = g?.tabs.find((x) => x.id === g.active);
+  const t = editor.shownTab;
   return store.view.kind === "session" && t?.kind === "file" && t.scope === "repo" && t.owner === id && t.path === path;
 };
-defineExpose({ repoMenu }); // for the title that stands for a lone repository
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div v-if="!only" class="flex shrink-0 gap-1 border-b px-2 py-1.5" role="tablist" :aria-label="t('explorer.sourceLabel')">
+    <div v-if="switchable" class="flex shrink-0 gap-1 border-b px-2 py-1.5" role="tablist" :aria-label="t('explorer.sourceLabel')">
       <button type="button" role="tab" :aria-selected="mode === 'session'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'session' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'session'"><GitBranch class="size-3.5" />{{ t("explorer.session") }}</button>
       <button type="button" role="tab" :aria-selected="mode === 'repos'" :class="cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded text-xs', mode === 'repos' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" @click="mode = 'repos'"><FolderGit2 class="size-3.5" />{{ t("explorer.repos") }}</button>
     </div>

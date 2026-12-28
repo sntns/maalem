@@ -21,7 +21,17 @@ const loadJson = <T>(storage: KeyValueStore, key: string, fallback: T): T => {
 export function createSeen(storage: KeyValueStore, now: () => number = Date.now) {
   const seenAt = ref<Record<string, number>>(loadJson(storage, "maalem.seenAt", {}));
   const lastVisit = ref<number>(loadJson(storage, "maalem.lastVisit", now()));
+  /** Turn-by-turn review: the last turn (seq) the Review opened on by itself or passed over, per session (`offerReview`). */
+  const turnOffered = ref<Record<string, number>>(loadJson(storage, "maalem.turnOffered", {}));
   return {
+    turnOffered,
+    markOffered(id: string, seq: number) {
+      // another window (one per workspace) may have written other sessions since: start from what is stored
+      turnOffered.value = { ...turnOffered.value, ...loadJson<Record<string, number>>(storage, "maalem.turnOffered", {}) };
+      if ((turnOffered.value[id] ?? 0) >= seq) return;
+      turnOffered.value[id] = seq;
+      storage.setItem("maalem.turnOffered", JSON.stringify(turnOffered.value));
+    },
     seenAt,
     lastVisit,
     touchVisit() {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { busyForQueue, canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
+import { busyForQueue, canChangeOptions, canDrain, interruptedByStop, isResumable, lastActivity, planSubmit, turnRunning, wasActive } from "./session-rules.js";
 
 describe("session rules", () => {
   test("a claimed turn counts as running before the state says so", () => {
@@ -43,5 +43,14 @@ describe("session rules", () => {
     expect(canDrain({ ...ok, claimed: true })).toBe(false);
     expect(canDrain({ ...ok, state: "working" })).toBe(false);
     expect(canDrain({ ...ok, overBudget: true })).toBe(false);
+  });
+});
+
+describe("lastActivity", () => {
+  test("the time of the last entry, a person marking turns read left aside", () => {
+    const e = (seq: number, kind: string) => ({ seq, ts: seq * 10, kind, data: {} });
+    expect(lastActivity([e(1, "user_prompt"), e(2, "turn_end"), e(3, "turns_seen")])).toBe(20);
+    expect(lastActivity([e(1, "turns_seen")])).toBe(0);
+    expect(lastActivity([])).toBe(0);
   });
 });

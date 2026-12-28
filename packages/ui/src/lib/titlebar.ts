@@ -9,3 +9,10 @@ export function followTitleBar(overlay = (navigator as { windowControlsOverlay?:
   overlay.addEventListener("geometrychange", apply);
   apply();
 }
+
+/** The page runs in Maalem's desktop app (Electron names itself in the user agent): only there can it take ⌘N and ⌃Tab, which a browser keeps for itself. */
+export const inDesktopApp = typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
+/** macOS (or iOS): shortcuts take ⌘ there, Ctrl elsewhere (Ctrl+N moves the cursor in a Mac text field). */
+export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+/** How a shortcut's modifier is written for this platform. */
+export const modKey = isMac ? "⌘" : "Ctrl+";

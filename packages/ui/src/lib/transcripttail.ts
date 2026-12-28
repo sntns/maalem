@@ -10,3 +10,16 @@ export function tailStart(blocks: { kind: string; item?: { kind: string } }[], t
   if (users.length <= turns) return { start: 0, hiddenTurns: 0 };
   return { start: users[users.length - turns]!, hiddenTurns: users.length - turns };
 }
+
+/** How many turns `tailStart` must draw for the block at `index` to be on the page (every one when it is before the first message). */
+export function turnsToShow(blocks: { kind: string; item?: { kind: string } }[], index: number): number {
+  let turns = 0;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!;
+    if (b.kind === "item" && b.item?.kind === "user") {
+      turns++;
+      if (i <= index) return turns;
+    }
+  }
+  return Number.MAX_SAFE_INTEGER;
+}

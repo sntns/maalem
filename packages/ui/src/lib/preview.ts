@@ -4,7 +4,6 @@ import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 import { previewTabs } from "@/extensions/host";
 import { imageCalls, viewableFiles } from "@/lib/artifacts";
-import * as L from "@/lib/editorlayout";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { usefulPreviewKeys } from "@/lib/previewpanels";
 import { enabledPreviewKeys } from "@/lib/previewtabs";
@@ -30,7 +29,11 @@ const allowedEntries = computed(() => {
 });
 
 /** The panel a person is looking at is never taken away from under them. */
-const onScreen = () => L.groups(useEditor().state.root).some((g) => g.tabs.some((x) => x.id === g.active && x.kind === "panel" && x.panel === "preview"));
+const onScreen = () => {
+  if (isMobile.value && !mobileDetail.value) return false; // a phone on its list page shows no session view
+  const t = useEditor().shownTab;
+  return t?.kind === "panel" && t.panel === "preview";
+};
 
 const usefulKeys = computed(() => {
   const store = useMaalem();
@@ -54,16 +57,8 @@ function showForAgent(key: string, label: string) {
   const editor = useEditor();
   const open = () => {
     previewSub.value = key;
-    if (isMobile.value) {
-      editor.openPanel("preview");
-      mobileDetail.value = true;
-      return;
-    }
-    const groups = L.groups(editor.state.root);
-    const holder = groups.find((g) => g.tabs.some((x) => x.kind === "panel" && x.panel === "preview"));
-    // beside the conversation rather than over it
-    if (holder) editor.openPanel("preview");
-    else editor.openBeside(editor.state.focused, "right", { kind: "panel", panel: "preview" });
+    editor.openPanel("preview"); // in the pane: beside the conversation rather than over it
+    if (isMobile.value) mobileDetail.value = true;
   };
   // never pull someone away from a page they are on; on a phone, never from what they are reading
   if (store.view.kind === "session" && !isMobile.value) open();

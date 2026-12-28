@@ -22,6 +22,11 @@ describe("formatReview", () => {
     expect(out).toContain("previous version (deleted line)");
     expect(out).toContain("Overall: keep it small.");
   });
+  test("a line deleted in a turn says which request that turn answered", () => {
+    const out = formatReview([c({ side: "old", line: 4, turn: 9 })], "", new Map([[9, "Rename the retry helper"]]));
+    expect(out).toContain('line 4 of the version before you answered "Rename the retry helper" (a line you deleted then)');
+    expect(formatReview([c({ side: "old", line: 4, turn: 99 })])).toContain("previous version (deleted line)");
+  });
   test("longer fence when the quoted line has backticks; multi-line comments indented", () => {
     expect(formatReview([c({ lineText: "const s = ```x```;" })])).toContain("~~~~");
     expect(formatReview([c({ text: "a\nb" })])).toContain("→ a\n    b");
@@ -42,6 +47,9 @@ describe("comment persistence", () => {
     store.close();
     store = new Store(dir);
     expect(store.comments.listComments("s")).toHaveLength(2);
+    store.comments.insertComment(c({ id: "t", turn: 12, createdAt: 3 }));
+    expect(store.comments.listComments("s").find((x) => x.id === "t")?.turn).toBe(12);
+    expect(store.comments.listComments("s").find((x) => x.id === "a")).not.toHaveProperty("turn");
   });
   test("status changes are scoped to the session and sent_at is set", () => {
     const s = store;

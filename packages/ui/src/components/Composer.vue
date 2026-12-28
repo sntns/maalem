@@ -464,7 +464,7 @@ function removePaste(p: Paste) {
         class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
         :placeholder="placeholder"
         :disabled="!store.selected && !draft"
-        enterkeyhint="enter"
+        :enterkeyhint="isMobile ? 'enter' : 'send'"
         aria-autocomplete="list"
         :aria-controls="menu ? 'composer-menu' : undefined"
         :aria-expanded="menu ? true : undefined"

@@ -227,7 +227,7 @@ export const useMaalem = defineStore("maalem", () => {
         void extensionHost.sync(msg.list);
         break;
       case "preview_state":
-        previewStates.value[msg.session] = { hidden: msg.hidden, shown: msg.shown, ...(msg.web ? { web: msg.web } : {}), ...(msg.api ? { api: msg.api } : {}) };
+        previewStates.value[msg.session] = { hidden: msg.hidden, shown: msg.shown, ...(msg.useful ? { useful: msg.useful } : {}), ...(msg.web ? { web: msg.web } : {}), ...(msg.api ? { api: msg.api } : {}) };
         break;
       case "preview":
         previews.value[msg.session] = msg;

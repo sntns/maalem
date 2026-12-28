@@ -160,8 +160,16 @@ export class ExtensionHost {
   /** Which of the extensions' Preview tabs have something to show for a session working in these folders. */
   async previewRelevance(dirs: string[]): Promise<Map<string, boolean>> {
     const all = [...this.loaded.values()].flatMap((l) => Object.entries(l.contrib.previews ?? {}).map(([tab, relevant]) => ({ key: `ext:${l.info.id}:${tab}`, relevant })));
-    // a detector that fails hides nothing
-    return new Map(await Promise.all(all.map(async ({ key, relevant }) => [key, await Promise.resolve().then(() => relevant(dirs)).catch(() => true)] as const)));
+    // a detector that fails tells nothing: its tab waits in the menu (the person can still open it), and the failure is logged
+    const ask = async (key: string, relevant: (dirs: string[]) => boolean | Promise<boolean>) => {
+      try {
+        return (await relevant(dirs)) === true;
+      } catch (e) {
+        this.log(`preview detector ${key} failed: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      }
+    };
+    return new Map(await Promise.all(all.map(async ({ key, relevant }) => [key, await ask(key, relevant)] as const)));
   }
 
   route(extId: string, name: string) {

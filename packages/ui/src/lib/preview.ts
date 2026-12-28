@@ -87,7 +87,8 @@ export function watchPreviewEntries() {
 
   watch(() => store.agentPreview, (a) => {
     if (!a) return;
-    const state: PreviewState = store.previewStates[a.session] ?? { hidden: [], shown: [] };
+    // no answer from the daemon yet: vouch for nothing else than what the agent asks (without `useful`, everything would show)
+    const state: PreviewState = store.previewStates[a.session] ?? { hidden: [], shown: [], useful: [] };
     const without = (list: string[]) => list.filter((k) => k !== a.panel);
     store.previewStates[a.session] = a.action === "show"
       ? { ...state, hidden: without(state.hidden), shown: [...without(state.shown), a.panel], ...(a.url && (a.panel === "web" || a.panel === "api") ? { [a.panel]: a.url } : {}) }

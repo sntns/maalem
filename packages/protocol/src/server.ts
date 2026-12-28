@@ -23,11 +23,14 @@ export function isServerMessage(x: unknown): x is ServerMessage {
 
 /**
  * Keys of the Preview panels (`services`, `web`, `api`, `artifacts`, `ext:<extension>:<tab>`): `hidden` have nothing to show here,
- * `shown` were asked for by the agent and win over everything. A panel in neither list is shown.
+ * `shown` were asked for by the agent and win over everything, `useful` are known to have something to show (a port or a
+ * container, an extension's detector that said yes). The page offers `shown` and `useful` only (artifacts it judges itself);
+ * an older daemon sends no `useful`, and meant "a panel in neither list is shown".
  */
 export interface PreviewState {
   hidden: string[];
   shown: string[];
+  useful?: string[];
   /** Addresses the agent last showed in the Web and API panels. */
   web?: string;
   api?: string;

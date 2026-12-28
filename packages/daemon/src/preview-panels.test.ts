@@ -13,6 +13,13 @@ describe("preview panels", () => {
     expect(previewState([], true, nothing).hidden).toEqual(["ext:vm:vm"]);
   });
 
+  test("names only the panels known to have something to show", () => {
+    // the terminal has no detector: nothing tells it has content, so it is not offered
+    expect(previewState([], false, nothing).useful).toEqual(["ext:android:android"]);
+    expect(previewState([], true, nothing).useful?.sort()).toEqual(["api", "ext:android:android", "services", "web"]);
+    expect(previewState([ev("ext:android:android", "hide")], true, nothing).useful).not.toContain("ext:android:android");
+  });
+
   test("the agent's latest word wins", () => {
     const s = previewState([ev("web", "show", "http://127.0.0.1:1/"), ev("ext:android:android", "hide"), ev("web", "show", "http://127.0.0.1:2/")], false, nothing);
     expect(s.shown).toEqual(["web"]);

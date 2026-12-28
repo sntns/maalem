@@ -31,5 +31,7 @@ export function previewState(events: readonly SessionEvent[], serving: boolean, 
   const asked = agentPanels(events);
   const idle = [...(serving ? [] : ["services", "web", "api"]), ...[...relevant].filter(([, r]) => !r).map(([k]) => k)];
   const hidden = new Set([...idle.filter((k) => !asked.shown.has(k)), ...asked.hidden]);
-  return { hidden: [...hidden], shown: [...asked.shown], ...(asked.web ? { web: asked.web } : {}), ...(asked.api ? { api: asked.api } : {}) };
+  // a panel nothing can tell about (the terminal) is not in it: it waits in the menu
+  const useful = [...(serving ? ["services", "web", "api"] : []), ...[...relevant].filter(([, r]) => r).map(([k]) => k)].filter((k) => !asked.hidden.has(k));
+  return { hidden: [...hidden], shown: [...asked.shown], useful, ...(asked.web ? { web: asked.web } : {}), ...(asked.api ? { api: asked.api } : {}) };
 }

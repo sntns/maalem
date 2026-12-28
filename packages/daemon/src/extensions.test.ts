@@ -56,6 +56,14 @@ describe("extension host", () => {
     expect(h.summaries().find((s) => s.id === "b")?.error).toContain('must start with "b."');
   });
 
+  it("a preview detector that fails counts as nothing to show, and is logged", async () => {
+    const logged: string[] = [];
+    const h = new ExtensionHost({ dataDir: await mkdtemp(path.join(os.tmpdir(), "maalem-ext-")), sessionDirs: () => [], repos: () => [], log: (m) => logged.push(m) });
+    await h.load([ext("a", { activate: () => ({ previews: { yes: () => true, no: async () => false, boom: () => { throw new Error("adb gone"); } } }) })], cfg());
+    expect(Object.fromEntries(await h.previewRelevance(["/w"]))).toEqual({ "ext:a:yes": true, "ext:a:no": false, "ext:a:boom": false });
+    expect(logged.some((m) => m.includes("ext:a:boom") && m.includes("adb gone"))).toBe(true);
+  });
+
   it("refuses two agents with the same id", async () => {
     const h = await host();
     const a = (id: string) => ext(id, { activate: () => ({ agents: [{ id: "same", label: id, launch: () => ({ command: id, args: [] }) }] }) });

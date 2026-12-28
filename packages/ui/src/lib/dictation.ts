@@ -11,13 +11,24 @@ import type { Recording } from "./recorder";
 export type DictationPhase = "off" | "asking" | "listening" | "writing" | "failed";
 export type DictationTrouble = "refused" | "noMicrophone" | "microphone" | "nothing";
 
+/** What came of a recording: its text, or why there is none. */
+export type Written = { text?: string; error?: string };
+export interface WritingDown {
+  /** The person has finished: all of it. */
+  end(): Promise<Written>;
+  /** Given up: nothing more is sent. */
+  drop(): void;
+}
+
 /** Under this, nothing can have been said. */
 const SHORTEST = 0.3 * SPEECH_RATE;
+/** A microphone gives a little noise even in a silent room: one that gives nothing at all is off, or refused by the system. */
+const MUTE_AFTER_SECONDS = 2;
 
 export function createDictation(d: {
   record: (heard: (level: number) => void, lost: () => void) => Promise<Recording>;
-  /** Has it written down; `error` says why it was not. `wanted` turns false once it was given up. */
-  write: (samples: Int16Array, wanted: () => boolean) => Promise<{ text?: string; error?: string }>;
+  /** Has it written down, from the start of the recording: `said` gets the text so far while the person speaks. */
+  write: (recording: Recording, said: (text: string) => void) => WritingDown;
   warm: () => void;
   trouble: (what: DictationTrouble) => void;
   now?: () => number;
@@ -26,10 +37,14 @@ export function createDictation(d: {
   const phase = ref<DictationPhase>("off");
   const level = ref(0);
   const seconds = ref(0);
+  /** What was said so far. Its last words may still change. */
+  const live = ref("");
+  /** The microphone gives no sound at all. */
+  const mute = ref(false);
   const error = ref("");
   let turn = 0; // what came of an earlier one is dropped
   let recording: Recording | undefined;
-  let kept: Int16Array | undefined;
+  let writing: WritingDown | undefined;
   let put: (text: string) => void = () => {};
   let clock: ReturnType<typeof setInterval> | undefined;
   /** Finished before the microphone was there (a button held for an instant). */
@@ -37,11 +52,14 @@ export function createDictation(d: {
 
   function rest() {
     clearInterval(clock);
-    recording = kept = undefined;
+    recording = writing = undefined;
     level.value = seconds.value = 0;
-    error.value = "";
+    live.value = error.value = "";
+    mute.value = false;
     phase.value = "off";
   }
+  // every unfinished sentence comes with a full stop of its own, that the next words take away
+  const follow = (mine: number) => (writing = d.write(recording!, (text) => { if (mine === turn) live.value = text.trim().replace(/\.$/, ""); }));
 
   async function start(where: (text: string) => void) {
     if (phase.value !== "off" && phase.value !== "failed") return;
@@ -51,9 +69,13 @@ export function createDictation(d: {
     hasty = false;
     phase.value = "asking";
     d.warm();
-    let got: Recording;
+    let got: Recording, sound = false;
     try {
-      got = await d.record((l) => { if (mine === turn) level.value = l; }, () => { if (mine === turn) finish(); });
+      got = await d.record((l) => {
+        if (mine !== turn) return;
+        level.value = l;
+        if (l > 0) sound = true;
+      }, () => { if (mine === turn) finish(); });
     } catch (e) {
       if (mine !== turn) return;
       rest();
@@ -65,8 +87,10 @@ export function createDictation(d: {
     if (hasty) return cancel();
     const from = now();
     phase.value = "listening";
+    follow(mine);
     clock = setInterval(() => {
       seconds.value = Math.floor((now() - from) / 1000);
+      mute.value = !sound && seconds.value >= MUTE_AFTER_SECONDS;
       if (seconds.value >= SPEECH_MAX_SECONDS) finish();
     }, 250);
   }
@@ -75,20 +99,18 @@ export function createDictation(d: {
     if (phase.value === "asking") return void (hasty = true);
     if (phase.value !== "listening" || !recording) return;
     clearInterval(clock);
-    kept = recording.stop().subarray(0, SPEECH_MAX_SECONDS * SPEECH_RATE);
-    recording = undefined;
-    if (kept.length < SHORTEST) {
-      rest();
+    recording.stop();
+    if (recording.length() < SHORTEST) {
+      cancel();
       return d.trouble("nothing");
     }
-    void send();
+    void end();
   }
 
-  async function send() {
-    if (!kept) return;
-    const mine = ++turn;
+  async function end() {
+    const mine = turn;
     phase.value = "writing";
-    const a = await d.write(kept, () => mine === turn);
+    const a = await writing!.end();
     if (mine !== turn) return;
     if (a.text === undefined) {
       error.value = a.error ?? "";
@@ -100,14 +122,21 @@ export function createDictation(d: {
     if (text) put(text);
     else d.trouble("nothing");
   }
+  /** The recording is kept after a failure: it is sent again, from its start. */
+  function retry() {
+    if (phase.value !== "failed") return;
+    follow(turn);
+    void end();
+  }
 
   function cancel() {
     turn++;
+    writing?.drop();
     recording?.stop();
     rest();
   }
 
-  return { phase, level, seconds, error, start, finish, cancel, retry: () => void (phase.value === "failed" && send()) };
+  return { phase, level, seconds, live, mute, error, start, finish, cancel, retry };
 }
 
 /**

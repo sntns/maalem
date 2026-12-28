@@ -387,6 +387,18 @@ function putSpoken(k: string, said: string) {
   el.setRangeText(s, el.selectionStart, el.selectionEnd, "end");
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
+/** What is being said, drawn in the field where it will go: the field itself only gets it at the end, in one step that undo takes back. */
+const live = computed(() => (dictatedFor.value === key.value ? dictation.live.value : ""));
+const liveAround = ref({ before: "", after: "" });
+const liveBox = ref<HTMLElement>();
+watch([live, text], async () => {
+  const el = area.value;
+  if (!live.value || !el) return;
+  liveAround.value = { before: el.value.slice(0, el.selectionStart), after: el.value.slice(el.selectionEnd) };
+  await nextTick();
+  const box = liveBox.value, end = box?.querySelector<HTMLElement>("[data-live]");
+  if (box && end) box.scrollTop = end.offsetTop + end.offsetHeight - box.clientHeight; // the last words stay in sight
+}, { flush: "post" });
 function dictate() {
   if (speaking.value === "listening" || speaking.value === "asking") return dictation.finish();
   if (store.speech?.is !== "ready") return void (offerSpeech.value = !offerSpeech.value);
@@ -527,9 +539,11 @@ function removePaste(p: Paste) {
           <p v-if="!rowCount" class="px-2.5 py-1 text-[0.75rem] text-muted-foreground">{{ menuEmpty }}</p>
         </div>
       </div>
-      <div class="relative">
+      <div class="relative grid grid-cols-[minmax(0,1fr)]">
+      <!-- what is being said, as it is written down: over the field, whose own text shows through this copy -->
+      <div v-if="live" ref="liveBox" class="pointer-events-none relative max-h-56 overflow-hidden whitespace-pre-wrap break-words px-1.5 py-0.5 text-[0.8125rem] leading-5 [grid-area:1/1]" aria-hidden="true">{{ liveAround.before }}<span data-live class="text-foreground/60">{{ spoken(liveAround.before, live, liveAround.after) }}</span>{{ liveAround.after }}</div>
       <!-- the suggestion is drawn over the empty field; a touch screen gets a button right after the text -->
-      <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
+      <div v-if="suggestion && !text && !live" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
         <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
         <button v-if="touch" type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestion')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
       </div>
@@ -540,7 +554,7 @@ function removePaste(p: Paste) {
         v-model="text"
         data-composer
         rows="1"
-        class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
+        :class="cn('block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none [grid-area:1/1] placeholder:text-muted-foreground disabled:opacity-50', live && 'text-transparent caret-transparent placeholder:text-transparent')"
         :placeholder="placeholder"
         :disabled="!store.selected && !draft"
         :enterkeyhint="isMobile || touch ? 'enter' : 'send'"

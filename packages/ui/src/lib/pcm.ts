@@ -1,4 +1,4 @@
-import { SPEECH_PART_BYTES, SPEECH_RATE } from "@maalem/protocol";
+import { SPEECH_RATE } from "@maalem/protocol";
 import { toBase64 } from "./attachments";
 
 /** Turns what a microphone gives (any rate, −1 to 1) into what the daemon reads: 16-bit samples, `SPEECH_RATE` a second. */
@@ -8,7 +8,9 @@ export class Downsampler {
   private at = 0;
   private sum = 0;
   private weight = 0;
-  private out: Int16Array[] = [];
+  private readonly out: Int16Array[] = [];
+  /** How many samples there are so far. */
+  length = 0;
 
   constructor(rate: number) {
     this.step = rate / SPEECH_RATE;
@@ -32,16 +34,19 @@ export class Downsampler {
       }
     }
     this.out.push(Int16Array.from(got));
+    this.length += got.length;
   }
 
-  all(): Int16Array {
-    const whole = new Int16Array(this.out.reduce((n, b) => n + b.length, 0));
-    let at = 0;
-    for (const b of this.out) {
-      whole.set(b, at);
-      at += b.length;
+  /** What came since sample `from`. */
+  since(from: number): Int16Array {
+    const got = new Int16Array(Math.max(0, this.length - from));
+    let end = this.length;
+    for (let i = this.out.length - 1; i >= 0 && end > from; i--) { // from the end: it is asked for again and again
+      const b = this.out[i]!, start = end - b.length;
+      got.set(b.subarray(Math.max(0, from - start)), Math.max(0, start - from));
+      end = start;
     }
-    return whole;
+    return got;
   }
 }
 
@@ -52,10 +57,5 @@ export function loudness(block: Float32Array): number {
   return Math.min(1, Math.sqrt(Math.sqrt(sum / Math.max(1, block.length))) * 1.4);
 }
 
-/** The recording as the socket carries it. */
-export function recordingParts(samples: Int16Array): string[] {
-  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
-  const out: string[] = [];
-  for (let at = 0; at < bytes.length || !out.length; at += SPEECH_PART_BYTES) out.push(toBase64(bytes.subarray(at, at + SPEECH_PART_BYTES)));
-  return out;
-}
+/** Samples as the socket carries them. */
+export const samplesToBase64 = (s: Int16Array): string => toBase64(new Uint8Array(s.buffer, s.byteOffset, s.byteLength));

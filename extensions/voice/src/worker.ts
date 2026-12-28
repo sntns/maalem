@@ -1,7 +1,6 @@
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import sherpa from "sherpa-onnx-node";
-import { pieces } from "./pieces.js";
 
 /**
  * Writes down recordings, in a process of its own: the model takes 0.6 to 1.4 GB while it is loaded, and a native library that crashes
@@ -31,16 +30,10 @@ const recognizer = new sherpa.OfflineRecognizer({
 });
 
 function write(m: Asked): string {
-  const samples = Float32Array.from(m.samples, (v) => v / 32_768);
-  return pieces(samples, m.rate)
-    .map((part) => {
-      const stream = recognizer.createStream(m.words.join("/"));
-      stream.acceptWaveform({ sampleRate: m.rate, samples: part });
-      recognizer.decode(stream);
-      return recognizer.getResult(stream).text.trim();
-    })
-    .filter(Boolean)
-    .join(" ");
+  const stream = recognizer.createStream(m.words.join("/"));
+  stream.acceptWaveform({ sampleRate: m.rate, samples: Float32Array.from(m.samples, (v) => v / 32_768) });
+  recognizer.decode(stream);
+  return recognizer.getResult(stream).text;
 }
 
 process.on("message", (m: Asked) => {

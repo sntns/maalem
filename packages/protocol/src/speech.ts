@@ -5,11 +5,11 @@ export const SPEECH_RATE = 16_000;
 /** The longest a person may speak in one go. */
 export const SPEECH_MAX_SECONDS = 300;
 /**
- * A recording travels in parts of at most this many bytes, each sent once the one before has arrived: a slow line still has room for the
- * rest, and the page's `ping` is answered in time (a socket that stays silent is dropped).
+ * A recording travels while it is made, in parts of at most this many bytes, each sent once the one before is answered: a slow line still
+ * has room for the rest, and the page's `ping` is answered in time (a socket that stays silent is dropped).
  */
 export const SPEECH_PART_BYTES = 96 * 1024;
-export const SPEECH_MAX_PARTS = Math.ceil((SPEECH_MAX_SECONDS * SPEECH_RATE * 2) / SPEECH_PART_BYTES);
+export const SPEECH_MAX_PARTS = 10_000;
 
 /** Whether this daemon can write down what is said. Its model is fetched once, when an admin asks for it. */
 export type SpeechState =

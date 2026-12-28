@@ -7,21 +7,20 @@ afterEach(() => void vi.useRealTimers());
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
 function make(o: { samples?: number; answers?: { text?: string; error?: string }[]; refuse?: string } = {}) {
-  const said: string[] = [], troubles: string[] = [];
-  let stopped = 0, grant: () => void = () => {};
-  const wrote: number[] = [];
-  let lost = () => {};
+  const said: string[] = [], troubles: string[] = [], answers = o.answers ?? [{ text: " Hello. " }];
+  let stopped = 0, dropped = 0, wrote = 0, grant: () => void = () => {}, lost = () => {};
+  let hear: (level: number) => void = () => {}, tell: (text: string) => void = () => {};
   const d = createDictation({
-    record: (_heard, gone) => new Promise((resolve, reject) => {
-      lost = gone;
+    record: (heard, gone) => new Promise((resolve, reject) => {
+      [hear, lost] = [heard, gone];
       if (o.refuse) return reject(Object.assign(new Error(), { name: o.refuse }));
-      grant = () => resolve({ stop: () => (stopped++, new Int16Array(o.samples ?? 32_000)) });
+      grant = () => resolve({ length: () => o.samples ?? 32_000, since: () => new Int16Array(0), stop: () => void stopped++ });
     }),
-    write: async (s) => (wrote.push(s.length), (o.answers ?? [{ text: " Hello. " }]).shift()!),
+    write: (_recording, live) => (wrote++, (tell = live), { end: async () => answers.shift()!, drop: () => void dropped++ }),
     warm: () => {},
     trouble: (w) => troubles.push(w),
   });
-  return { d, said, troubles, wrote, put: (x: string) => void said.push(x), grant: async () => (grant(), settle()), lost: () => lost(), stopped: () => stopped };
+  return { d, said, troubles, put: (x: string) => void said.push(x), grant: async () => (grant(), settle()), lost: () => lost(), hear: (l: number) => hear(l), tell: (x: string) => tell(x), counts: () => ({ stopped, dropped, wrote }) };
 }
 
 describe("dictating", () => {
@@ -36,24 +35,48 @@ describe("dictating", () => {
     m.d.finish();
     expect(m.d.phase.value).toBe("writing");
     await settle();
-    expect([m.said, m.d.phase.value, m.stopped()]).toEqual([["Hello."], "off", 1]);
+    expect([m.said, m.d.phase.value, m.counts().stopped]).toEqual([["Hello."], "off", 1]);
   });
   test("cancelled at any moment, nothing is written and the microphone is let go", async () => {
     const m = make();
     void m.d.start(m.put);
     m.d.cancel(); // before the browser's answer
     await m.grant();
-    expect([m.d.phase.value, m.stopped()]).toEqual(["off", 1]);
+    expect([m.d.phase.value, m.counts()]).toEqual(["off", { stopped: 1, dropped: 0, wrote: 0 }]);
     void m.d.start(m.put);
     await m.grant();
     m.d.cancel();
-    expect(m.stopped()).toBe(2);
+    expect(m.counts()).toEqual({ stopped: 2, dropped: 1, wrote: 1 });
     void m.d.start(m.put);
     await m.grant();
     m.d.finish();
     m.d.cancel(); // while it is written down
     await settle();
-    expect([m.said, m.wrote.length, m.d.phase.value]).toEqual([[], 1, "off"]);
+    expect([m.said, m.counts().dropped, m.d.phase.value]).toEqual([[], 2, "off"]);
+  });
+  test("shows what is said as it comes, and nothing of it once it is over", async () => {
+    const m = make();
+    void m.d.start(m.put);
+    await m.grant();
+    m.tell("Hel");
+    m.tell(" Hello the.");
+    expect(m.d.live.value).toBe("Hello the");
+    m.d.cancel();
+    m.tell("Hello there"); // late
+    expect([m.d.live.value, m.said]).toEqual(["", []]);
+  });
+  test("says when the microphone gives no sound at all, until it does", async () => {
+    const m = make();
+    void m.d.start(m.put);
+    await m.grant();
+    m.hear(0);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(m.d.mute.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(m.d.mute.value).toBe(true);
+    m.hear(0.01);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(m.d.mute.value).toBe(false);
   });
   test("a second one cannot start over the first", async () => {
     const m = make();
@@ -74,7 +97,7 @@ describe("dictating", () => {
     expect([m.d.phase.value, m.d.error.value]).toEqual(["failed", "offline"]);
     m.d.retry();
     await settle();
-    expect([m.said, m.wrote, m.d.phase.value]).toEqual([["Again."], [32_000, 32_000], "off"]);
+    expect([m.said, m.counts().wrote, m.d.phase.value]).toEqual([["Again."], 2, "off"]);
   });
   test("says what is wrong: no permission, no microphone, nothing said", async () => {
     for (const [refuse, why] of [["NotAllowedError", "refused"], ["NotFoundError", "noMicrophone"], ["NotReadableError", "microphone"]]) {
@@ -87,7 +110,7 @@ describe("dictating", () => {
     void short.d.start(short.put);
     await short.grant();
     short.d.finish();
-    expect([short.troubles, short.wrote]).toEqual([["nothing"], []]);
+    expect([short.troubles, short.counts().dropped, short.d.phase.value]).toEqual([["nothing"], 1, "off"]);
     const silent = make({ answers: [{ text: "  " }] });
     void silent.d.start(silent.put);
     await silent.grant();
@@ -111,7 +134,7 @@ describe("dictating", () => {
     void h.d.start(h.put);
     h.d.finish();
     await h.grant();
-    expect([h.d.phase.value, h.stopped(), h.said]).toEqual(["off", 1, []]);
+    expect([h.d.phase.value, h.counts().stopped, h.said]).toEqual(["off", 1, []]);
   });
 });
 

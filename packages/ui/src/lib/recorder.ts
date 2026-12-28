@@ -1,8 +1,13 @@
+import { SPEECH_MAX_SECONDS, SPEECH_RATE } from "@maalem/protocol";
 import { Downsampler, loudness } from "./pcm";
 
 export interface Recording {
-  /** Ends it and gives what was said. The microphone is let go. */
-  stop(): Int16Array;
+  /** How many samples there are so far (`SPEECH_RATE` a second). */
+  length(): number;
+  /** Those that came since the one numbered `from`. */
+  since(from: number): Int16Array;
+  /** Ends it: the microphone is let go, what was said stays. */
+  stop(): void;
 }
 
 /** Hands each block to the page: the graph of a page that is busy would lose some otherwise. */
@@ -34,17 +39,18 @@ export async function record(heard: (level: number) => void, lost: () => void): 
     const out = new Downsampler(audio.sampleRate);
     const tap = new AudioWorkletNode(audio, "maalem-tap", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
     tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
-      out.push(e.data);
+      if (out.length < SPEECH_MAX_SECONDS * SPEECH_RATE) out.push(e.data);
       heard(loudness(e.data));
     };
     audio.createMediaStreamSource(stream).connect(tap);
     stream.getAudioTracks()[0]?.addEventListener("ended", lost);
     return {
+      length: () => out.length,
+      since: (from) => out.since(from),
       stop() {
         tap.port.onmessage = null;
         release();
-        void audio.close();
-        return out.all();
+        if (audio.state !== "closed") void audio.close();
       },
     };
   } catch (e) {

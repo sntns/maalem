@@ -1,11 +1,10 @@
-import { SPEECH_PART_BYTES } from "@maalem/protocol";
 import { describe, expect, test } from "vitest";
-import { Downsampler, loudness, recordingParts } from "./pcm";
+import { Downsampler, loudness, samplesToBase64 } from "./pcm";
 
 const run = (rate: number, input: Float32Array, block = 2048) => {
   const d = new Downsampler(rate);
   for (let i = 0; i < input.length; i += block) d.push(input.subarray(i, i + block));
-  return d.all();
+  return d.since(0);
 };
 const tone = (rate: number, hz: number, seconds = 1) => Float32Array.from({ length: rate * seconds }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate));
 /** How many times the sound goes up through zero in a second: its pitch. */
@@ -29,10 +28,12 @@ test("loudness: silence is nothing, a quiet voice already shows", () => {
   expect(loudness(new Float32Array(10).fill(0.02))).toBeGreaterThan(0.15);
   expect(loudness(new Float32Array(10).fill(1))).toBe(1);
 });
-test("a recording is cut in parts that give it back", () => {
-  const s = Int16Array.from({ length: SPEECH_PART_BYTES / 2 + 10 }, (_, i) => i % 1000);
-  const parts = recordingParts(s);
-  expect(parts).toHaveLength(2);
-  const back = Uint8Array.from(Buffer.concat(parts.map((p) => Buffer.from(p, "base64"))));
-  expect(new Int16Array(back.buffer)).toEqual(s);
+test("a recording is taken as it comes, and what the socket carries gives it back", () => {
+  const d = new Downsampler(16_000), all = Float32Array.from({ length: 100 }, (_, i) => i / 200);
+  for (let i = 0; i < 100; i += 30) d.push(all.subarray(i, i + 30));
+  const whole = d.since(0);
+  expect([whole.length, d.length]).toEqual([100, 100]);
+  for (const from of [0, 1, 29, 30, 31, 95, 100, 200]) expect([...d.since(from)]).toEqual([...whole.slice(from)]);
+  const back = Uint8Array.from(Buffer.from(samplesToBase64(d.since(31)), "base64"));
+  expect([...new Int16Array(back.buffer)]).toEqual([...whole.slice(31)]);
 });

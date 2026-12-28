@@ -14,7 +14,7 @@ defineProps<{ offer: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
 const store = useMaalem();
-const { phase, level, seconds, error } = dictation;
+const { phase, level, seconds, mute, error } = dictation;
 const time = computed(() => `${Math.floor(seconds.value / 60)}:${String(seconds.value % 60).padStart(2, "0")}`);
 const size = (bytes: number) => t("dictation.size", { n: Math.round(bytes / 1e6) });
 const got = computed(() => (store.speech?.is === "downloading" ? Math.floor((store.speech.got / store.speech.bytes) * 100) : 0));
@@ -40,7 +40,7 @@ const BUTTON = "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px
   <div ref="bar" class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 px-1 py-0.5 text-[0.75rem] text-muted-foreground" data-dictation>
     <template v-if="phase === 'listening' || phase === 'asking'">
       <span class="grid size-4 shrink-0 place-items-center" aria-hidden="true"><span class="size-2.5 rounded-full bg-red-400 transition-transform duration-100 motion-reduce:transition-none" :style="{ transform: `scale(${phase === 'asking' ? 0.6 : 0.6 + level})` }" /></span>
-      <span role="status">{{ t(phase === "asking" ? "dictation.asking" : "dictation.listening") }}</span>
+      <span role="status" :class="cn(mute && TONE_CLASS.error.text)">{{ t(phase === "asking" ? "dictation.asking" : mute ? "dictation.mute" : "dictation.listening") }}</span>
       <span v-if="phase === 'listening'" class="tabular-nums" aria-hidden="true">{{ time }}</span>
       <span class="ml-auto flex gap-1.5">
         <button type="button" :class="BUTTON" :title="t('dictation.cancelKey')" @click="dictation.cancel()"><X class="size-3" />{{ t("dictation.cancel") }}</button>

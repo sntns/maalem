@@ -7,7 +7,7 @@ import type { SpeechState } from "@maalem/protocol";
 import { engineInstalled } from "./daemon.js";
 import { favoured, SpeechEngine } from "./engine.js";
 import { SpeechModel, type ModelSource } from "./model.js";
-import { pieces } from "./pieces.js";
+import { Take } from "./take.js";
 
 const root = mkdtempSync(path.join(tmpdir(), "maalem-voice-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -119,17 +119,39 @@ test("words to favour: the trade's and the workspace's, without what the engine 
   expect(favoured(Array.from({ length: 200 }, (_, i) => `name ${i}`)).length).toBeLessThanOrEqual(60);
 });
 
-test("a long recording is cut where nothing is said, and nothing is lost", () => {
-  const rate = 100, all = new Float32Array(70 * rate).fill(0.5);
-  all.fill(0, 24 * rate, 25 * rate);
-  const parts = pieces(all, rate);
-  expect(parts.reduce((n, p) => n + p.length, 0)).toBe(all.length);
-  expect(parts[0]!.length / rate).toBeGreaterThanOrEqual(24);
-  expect(parts[0]!.length / rate).toBeLessThanOrEqual(25);
-  expect(parts.every((p) => p.length <= 30 * rate)).toBe(true);
-  expect(pieces(new Float32Array(10), rate)).toHaveLength(1);
-  expect(pieces(new Float32Array(9), rate)).toEqual([]); // the engine would abort
-  expect(pieces(new Float32Array(0), rate)).toEqual([]);
+describe("what one person says in one go", () => {
+  const rate = 100;
+  /** Reads a recording as its length, and tells what it was given. */
+  function make() {
+    const read: number[] = [];
+    return { read, take: new Take(rate, async (s) => (read.push(s.length), ` ${s.length} `)) };
+  }
+  test("is read again as it grows", async () => {
+    const { take } = make();
+    take.push(new Int16Array(50));
+    expect(await take.text()).toBe("50");
+    take.push(new Int16Array(70));
+    expect(await take.text()).toBe("120");
+  });
+  test("a long one is cut where nothing is said, nothing is lost, and what is settled is not read again", async () => {
+    const { take, read } = make(), all = new Int16Array(70 * rate).fill(9);
+    all.fill(0, 24 * rate, 25 * rate);
+    take.push(all);
+    const lengths = (await take.text()).split(" ").map(Number);
+    expect(lengths.reduce((a, b) => a + b)).toBe(all.length);
+    expect(lengths[0]! / rate).toBeWithin(24, 25.01);
+    expect(lengths.every((n) => n <= 30 * rate)).toBe(true);
+    read.length = 0;
+    take.push(new Int16Array(10));
+    await take.text();
+    expect(read).toEqual([lengths.at(-1)! + 10]);
+  });
+  test("next to no sound never reaches the engine, which would abort", async () => {
+    const { take, read } = make();
+    expect(await take.text()).toBe("");
+    take.push(new Int16Array(9));
+    expect([await take.text(), read]).toEqual(["", []]);
+  });
 });
 
 test("the native library of this system loads", async () => {

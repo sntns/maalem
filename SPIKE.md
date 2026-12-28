@@ -278,9 +278,9 @@ Everything comes from what the agent already says over ACP; Maalem invents nothi
 
 ## Dictation
 
-- The page records (16 kHz, mono) and sends the recording over its own socket, so it works the same through the hosted service. The
+- The page records (16 kHz, mono) and sends the recording over its own socket while one speaks, so it works the same through the hosted service. The
   daemon has it written down **on its own machine**: no key, no account, nothing goes to a third party and nothing is stored. The text
-  goes into the field; the person reads it and sends it.
+  shows in the field about every second as one speaks, its last words corrected by the next; the person reads it and sends it.
 - Engine: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with NVIDIA's
   [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC-BY-4.0, 25 European languages, int8 conversion by
   the sherpa-onnx project). An admin downloads the model once (672 MB) from Hugging Face, at a pinned revision, each file checked

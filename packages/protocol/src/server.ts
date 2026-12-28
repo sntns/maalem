@@ -110,7 +110,7 @@ export type ServerMessage =
   | { t: "ci_log"; id: string; text?: string; error?: string }
   /** Whether people can dictate here: when a page arrives, then each time it changes. */
   | { t: "voice_state"; state: SpeechState }
-  /** Answers a part of a recording, to the page that sent it: the text for the last one, nothing for the others (go on). */
+  /** Answers a part of a recording, to the page that sent it: the text when it was asked for, nothing otherwise (go on). */
   | { t: "voice_text"; id: string; text?: string; error?: string }
   | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M">; /** The branch its folder is on; none on a detached commit. */ branch?: string }
   | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean; mime?: string }

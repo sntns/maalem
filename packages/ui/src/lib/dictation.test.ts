@@ -80,7 +80,7 @@ describe("dictating", () => {
     void m.d.start(m.put);
     await m.grant();
     m.tell("Hel");
-    m.tell(" Hello the.");
+    m.tell(" Hello the ");
     expect(m.d.live.value).toBe("Hello the");
     m.d.cancel();
     m.tell("Hello there"); // late

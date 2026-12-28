@@ -1,3 +1,5 @@
+import type { AttachmentRef } from "./attachments.js";
+
 /** A prompt typed while the agent was busy, waiting for its turn. Derived from the event log: there is no separate state. */
 export interface QueuedPrompt {
   id: string;
@@ -6,6 +8,8 @@ export interface QueuedPrompt {
   by?: string;
   /** When it was queued (ms). */
   ts: number;
+  /** What goes with it (named only; the daemon keeps the bytes). */
+  attachments?: AttachmentRef[];
 }
 
 export const MAX_QUEUED_PROMPTS = 20;
@@ -21,11 +25,11 @@ interface Ev {
  * Events: `prompt_queued {id, text, by?, front?}`, `prompt_dequeued {id, reason}`, `prompt_queue_moved {id, to}`.
  */
 export function applyQueueEvent(queue: QueuedPrompt[], ev: Ev): QueuedPrompt[] {
-  const d = ev.data as { id?: string; text?: string; by?: string; front?: boolean; to?: number };
+  const d = ev.data as { id?: string; text?: string; by?: string; front?: boolean; to?: number; attachments?: unknown };
   switch (ev.kind) {
     case "prompt_queued": {
       if (typeof d.id !== "string" || typeof d.text !== "string" || queue.some((q) => q.id === d.id)) return queue;
-      const item: QueuedPrompt = { id: d.id, text: d.text, ts: ev.ts, ...(d.by ? { by: d.by } : {}) };
+      const item: QueuedPrompt = { id: d.id, text: d.text, ts: ev.ts, ...(d.by ? { by: d.by } : {}), ...(Array.isArray(d.attachments) && d.attachments.length ? { attachments: d.attachments as AttachmentRef[] } : {}) };
       return d.front ? [item, ...queue] : [...queue, item];
     }
     case "prompt_dequeued":

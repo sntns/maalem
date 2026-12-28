@@ -3,6 +3,7 @@ import { z } from "zod";
 import { agentId, externalId, OVERRIDE_REASON_MAX, OVERRIDE_REASON_MIN } from "./ids.js";
 import { LINK_KINDS } from "./history.js";
 import { TOOL_KINDS } from "./rules.js";
+import { ATTACHMENT_ID, attachmentUploads } from "./attachments.js";
 
 const sessionId = z.string().min(1);
 const webId = z.string().regex(/^[\w-]{1,80}$/);
@@ -38,6 +39,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
     repoIds: z.array(z.string()).max(20).optional(),
     taskId: z.string().optional(),
     prompt: z.string().optional(),
+    /** Pictures and files sent with the first prompt (to each racer); see `attachments.ts` for what is accepted. */
+    attachments: attachmentUploads.optional(),
     /** Which agent runs the session (an id offered by an extension); default: Claude Code. */
     agent: agentId.optional(),
     /** A race: the same `prompt` runs on each racer (its own session and worktrees). Replaces `agent`; needs 2 to 4 racers and a prompt. */
@@ -165,7 +168,10 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("quota_status"), session: sessionId }),
   z.object({ t: z.literal("session_rename"), session: sessionId, title: z.string().trim().min(1).max(200) }),
   z.object({ t: z.literal("session_task"), session: sessionId, taskId: z.string().nullable() }),
-  z.object({ t: z.literal("prompt"), session: sessionId, text: z.string().min(1) }),
+  /** A message to the agent. With attachments (pictures, files) the text may be empty. */
+  z
+    .object({ t: z.literal("prompt"), session: sessionId, text: z.string(), attachments: attachmentUploads.optional() })
+    .refine((m) => m.text.trim().length > 0 || !!m.attachments?.length, "a message needs text or an attachment"),
   /** optionId = null/absent means "refuse / cancel". */
   z.object({ t: z.literal("permission"), session: sessionId, id: z.string(), optionId: z.string().nullish() }),
   z.object({ t: z.literal("cancel"), session: sessionId }),
@@ -239,6 +245,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   /** The conversation a first load left out, before `before` (the `from` of its `events`). */
   z.object({ t: z.literal("log_earlier"), session: sessionId, before: z.number().int().positive() }),
   z.object({ t: z.literal("tool_images"), session: sessionId, toolCallId: z.string().min(1).max(200) }),
+  /** The bytes of one attachment of a prompt of this session, asked for when it is shown (the log only names it). */
+  z.object({ t: z.literal("attachment"), session: sessionId, id: z.string().regex(ATTACHMENT_ID) }),
   /** Review comments anchored on diff lines. Stored by the daemon, shared by every client. */
   z.object({
     t: z.literal("comment_add"),

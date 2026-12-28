@@ -1,5 +1,6 @@
 import { earlierBatches } from "../replay.js";
 import { toolImages } from "../tool-images.js";
+import { readAttachment } from "../attachments.js";
 import { createHash } from "node:crypto";
 import { keepRace } from "../keep-race.js";
 import { reviewDiff } from "../review-diff.js";
@@ -17,7 +18,7 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "attachment" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -80,7 +81,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   prompt(m, { s, me, fail }) {
-    s.submit(m.text, me.id).catch(fail);
+    s.send(m.text, me.id, m.attachments).catch(fail);
   },
   check_run(m, { app, s, me, fail }) {
     if (!s.workspaceId) throw new Error("this session has no workspace, so it has no checks");
@@ -130,6 +131,11 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   tool_images(m, { app, s, reply }) {
     reply({ t: "tool_images", session: s.id, toolCallId: m.toolCallId, images: toolImages(app.store.events.loadToolUpdates(s.id, m.toolCallId), m.toolCallId) });
+  },
+  async attachment(m, { s, reply }) {
+    const bytes = await readAttachment(s.attachmentsDir, m.id);
+    const ref = s.events.flatMap((e) => (e.kind === "user_prompt" || e.kind === "prompt_queued" ? ((e.data as { attachments?: { id: string; mime: string }[] }).attachments ?? []) : [])).find((a) => a.id === m.id);
+    reply({ t: "attachment", session: s.id, id: m.id, found: !!(bytes && ref), ...(bytes && ref ? { mime: ref.mime, data: bytes.toString("base64") } : {}) });
   },
   log_earlier(m, { s, reply }) {
     const batches = earlierBatches(s.events, m.before);

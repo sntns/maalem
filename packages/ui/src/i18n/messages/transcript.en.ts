@@ -3,6 +3,8 @@ import type { transcriptFr } from "./transcript.fr";
 /** English messages of the "transcript" area. Same shape as `transcript.fr.ts`. */
 export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
+    attachmentGone: "{name} is no longer on this machine",
+    openAttachment: "Enlarge {name}",
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
     older: {

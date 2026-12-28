@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Recipe, RepoInfo, TaskInfo, UserInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { AttachmentRef, AttachmentUpload, Recipe, RepoInfo, TaskInfo, UserInfo, WorkspaceInfo } from "@maalem/protocol";
 import { kickOff, planStart, startSessions, type PlanDeps, type StartRequest, type StartedSession } from "./start-sessions.js";
 
 const admin = { id: "root", name: "Root", role: "admin" } as UserInfo;
@@ -115,8 +115,11 @@ class Fake implements StartedSession {
   note(_k: "error", d: { message: string }) {
     this.log.push(`note:${d.message}`);
   }
-  async prompt(t: string, _a: undefined, by: string) {
-    this.log.push(`prompt:${t}:${by}`);
+  async prompt(t: string, _a: undefined, by: string, attachments: AttachmentRef[] = []) {
+    this.log.push(`prompt:${t}:${by}${attachments.map((a) => `+${a.name}`).join("")}`);
+  }
+  async saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]> {
+    return (uploads ?? []).map((u) => ({ id: "0".repeat(64), name: u.name, mime: u.mime, size: 1, kind: "image" as const }));
   }
   closed = false;
   async close() {
@@ -202,6 +205,14 @@ describe("kickOff", () => {
     await settle();
     expect(s.log[1]).toContain('could not select the model "big": refused');
     expect(s.log.at(-1)).toBe("prompt:go:ana");
+  });
+  test("the attachments of the first prompt are stored for each session and go with it, even without text", async () => {
+    const [a, b] = [new Fake("a"), new Fake("b")];
+    const attachments = [{ name: "shot.png", mime: "image/png", data: "AAAA" }];
+    kickOff([a, b], await planStart(req({ workspaceId: "w1", attachments }), member, deps()), "ana", () => {});
+    await settle();
+    expect(a.log).toEqual(["prompt::ana+shot.png"]);
+    expect(b.log).toEqual(["prompt::ana+shot.png"]);
   });
   test("a session that did not come up idle gets nothing", async () => {
     const s = new Fake("s");

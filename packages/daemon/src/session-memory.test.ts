@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
@@ -25,6 +25,8 @@ const waitFor = async (what: string, ok: () => boolean, ms = 4000) => {
   }
 };
 const kinds = (s: Session) => s.events.map((e) => e.kind);
+/** The smallest bytes that pass for a PNG (its signature). */
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]).toString("base64");
 
 interface Turn {
   params: acp.PromptRequest;
@@ -41,7 +43,7 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; initFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; initFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[]; promptCapabilities?: acp.PromptCapabilities } = {}) {}
 
   private running = false;
 
@@ -50,7 +52,7 @@ class FakeAgent {
       this.calls.push("initialize");
       if (this.o.initFails) throw new Error("the agent did not start");
       this.initParams = p;
-      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "0" }, authMethods: this.o.authMethods ?? [] } as acp.InitializeResponse;
+      return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false }, ...(this.o.promptCapabilities ? { promptCapabilities: this.o.promptCapabilities } : {}) }, agentInfo: { name: "fake", version: "0" }, authMethods: this.o.authMethods ?? [] } as acp.InitializeResponse;
     },
     newSession: async () => {
       this.calls.push("new");
@@ -374,6 +376,90 @@ describe("Session against an in-memory agent", () => {
     expect(agents[0]!.turns[1]!.params.prompt).toEqual([{ type: "text", text: "second" }]);
     expect(s.queued.map((q) => q.text)).toEqual(["third"]);
     agents[0]!.turns[1]!.end();
+  });
+
+  test("attachments go to the agent as content blocks; the log names them and the bytes are kept apart, until the session is removed", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true, embeddedContext: true } }));
+    const s = await start();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64");
+    const refs = await s.saveAttachments([
+      { name: "shot.png", mime: "image/png", data: png },
+      { name: "notes.md", mime: "text/markdown", data: Buffer.from("# hi").toString("base64") },
+      { name: "spec.pdf", mime: "application/pdf", data: Buffer.from("%PDF-1.4").toString("base64") },
+    ]);
+    expect(refs.map((r) => r.kind)).toEqual(["image", "text", "pdf"]);
+    const turn = s.prompt("look", undefined, "u1", refs);
+    turn.catch(() => {});
+    await waitFor("the agent to get the prompt", () => (agents[0]?.turns.length ?? 0) > 0);
+    expect(agents[0]!.turns[0]!.params.prompt).toEqual([
+      { type: "text", text: "look" },
+      { type: "image", mimeType: "image/png", data: png },
+      { type: "resource", resource: { uri: "attachment:notes.md", mimeType: "text/markdown", text: "# hi" } },
+      { type: "resource", resource: { uri: "attachment:spec.pdf", mimeType: "application/pdf", blob: Buffer.from("%PDF-1.4").toString("base64") } },
+    ]);
+    const said = s.events.find((e) => e.kind === "user_prompt")!;
+    expect(said.data).toEqual({ text: "look", by: "u1", attachments: refs });
+    expect(JSON.stringify(s.events)).not.toContain(png); // never the bytes in the log
+    const file = path.join(dataDir, "attachments", s.id, refs[0]!.id);
+    expect(readFileSync(file).toString("base64")).toBe(png);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    await s.close(true);
+    expect(existsSync(path.dirname(file))).toBe(false);
+  });
+
+  test("a message of attachments alone has no empty text block, and takes its title from them", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
+    const s = await start();
+    const refs = await s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }]);
+    const turn = s.prompt("", undefined, undefined, refs);
+    turn.catch(() => {});
+    await waitFor("the agent to get the prompt", () => (agents[0]?.turns.length ?? 0) > 0);
+    expect(agents[0]!.turns[0]!.params.prompt).toEqual([{ type: "image", mimeType: "image/png", data: PNG }]);
+    expect(s.title).toBe("shot.png");
+    agents[0]!.turns[0]!.end();
+  });
+
+  test("what the agent did not declare, and binary files, are refused before anything is stored", async () => {
+    setup(() => new FakeAgent()); // no promptCapabilities: text only
+    const s = await start();
+    await expect(s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("does not accept pictures");
+    await expect(s.saveAttachments([{ name: "a.txt", mime: "text/plain", data: "AAAA" }])).rejects.toThrow("does not accept files");
+    expect(existsSync(path.join(dataDir, "attachments", s.id))).toBe(false);
+    setup(() => new FakeAgent({ promptCapabilities: { image: true, embeddedContext: true } }));
+    const t = await start();
+    await expect(t.saveAttachments([{ name: "a.zip", mime: "application/zip", data: Buffer.from([0x50, 0x4b, 0, 0xff]).toString("base64") }])).rejects.toThrow("only pictures");
+  });
+
+  test("a prompt queued with attachments keeps them and sends them when its turn comes, after earlier messages", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
+    const s = await start();
+    await go(s, "first");
+    await s.send("see this", "u1", [{ name: "shot.png", mime: "image/png", data: PNG }]);
+    await s.send("and then", "u1", undefined);
+    expect(s.queued.map((q) => [q.text, q.attachments?.map((a) => a.name)])).toEqual([["see this", ["shot.png"]], ["and then", undefined]]);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    expect(s.drainQueue()).toBe(true);
+    await waitFor("second turn", () => agents[0]!.turns.length === 2);
+    expect(agents[0]!.turns[1]!.params.prompt).toEqual([{ type: "text", text: "see this" }, { type: "image", mimeType: "image/png", data: PNG }]);
+    agents[0]!.turns[1]!.end();
+  });
+
+  test("a message refused (queue full, session removed) stores nothing, and a removed session's folder does not come back", async () => {
+    setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
+    const s = await start();
+    const dir = path.join(dataDir, "attachments", s.id);
+    await go(s, "first");
+    for (let i = 0; i < 20; i++) await s.submit(`q${i}`);
+    await expect(s.send("one more", "u1", [{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("too many queued prompts");
+    expect(existsSync(dir)).toBe(false);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    await s.close(true);
+    await expect(s.send("after", "u1", [{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("session is closed");
+    await expect(s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }])).rejects.toThrow("removed");
+    expect(existsSync(dir)).toBe(false);
   });
 
   test("cancelling tells the agent and cancels the approvals it was waiting on", async () => {

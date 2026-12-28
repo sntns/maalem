@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Slash, Square, X } from "@lucide/vue";
+import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Paperclip, Slash, Square, X } from "@lucide/vue";
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
+import { ATTACHMENT_IMAGE_TYPES, attachmentKind, type AttachmentUpload } from "@maalem/protocol";
 import AgentMap from "./AgentMap.vue";
 import SessionOptions from "./SessionOptions.vue";
 import UsageChip from "./UsageChip.vue";
@@ -12,6 +13,7 @@ import { commandText, fileText, fuzzyFilter, menuAt, moveIn, type AgentCommand }
 import { isMobile } from "@/lib/mobile";
 import { expandPastes, isLargePaste, lineCount, livePastes, nextPasteId, normalizePaste, PASTE_MAX_LINES, type Paste } from "@/lib/pastefold";
 import { atDraft, historyStep, keptText, promptHistory } from "@/lib/prompthistory";
+import { clearPending, fileMime, isText, offered, pastedName, pendingFor, promptCapsOf, refusal, sizeLabel, toBase64, toUploads, type PendingAttachment } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -34,7 +36,7 @@ const props = defineProps<{
   /** The draft's files for `@`; undefined while none is known. */
   files?: string[];
 }>();
-const emit = defineEmits<{ send: [text: string]; cycleMode: []; needFiles: [] }>();
+const emit = defineEmits<{ send: [text: string, attachments: AttachmentUpload[]]; cycleMode: []; needFiles: [] }>();
 const draftText = defineModel<string>("text", { default: "" });
 const store = useMaalem();
 const { t } = useI18n();
@@ -133,16 +135,19 @@ onMounted(() => (fit(), focusDraft()));
 onActivated(() => (fit(), focusDraft()));
 
 const outgoing = computed(() => expandPastes(text.value, entry.value.pastes).trim());
-const sendable = computed(() => (props.draft ? (!!outgoing.value || !!props.emptyOk) && props.canSend !== false : !!outgoing.value && !!store.selected));
+const attached = computed(() => pendingFor(key.value));
+const sendable = computed(() => (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
 
 function submit() {
   const out = outgoing.value;
+  const files = toUploads(attached.value);
   if (props.draft) {
-    if (sendable.value) emit("send", out); // the view clears the text once the session exists
+    if (sendable.value) emit("send", out, files); // the view clears the text and the attachments once the session exists
     return;
   }
-  if (!out || !store.selected) return; // while the agent works, the daemon queues it
-  store.prompt(out);
+  if ((!out && !files.length) || !store.selected) return; // while the agent works, the daemon queues it
+  store.prompt(out, files);
+  clearPending(key.value);
   history = atDraft();
   takeDraft(key.value);
 }
@@ -275,8 +280,80 @@ function onBeforeInput(e: InputEvent) {
   else replace(step.removeFrom, el.selectionStart, "");
 }
 
+// ---- pictures and files: pasted, dropped or picked (lib/attachments.ts); only what the agent declared it accepts
+const caps = computed(() => (props.draft ? undefined : promptCapsOf(store.events[store.selectedId ?? ""] ?? []))); // a draft's agent is not known yet: the daemon decides
+const can = computed(() => offered(caps.value));
+const attachTitle = computed(() => t(can.value.images && can.value.files ? "composer.attach" : can.value.images ? "composer.attachImagesOnly" : can.value.files ? "composer.attachFilesOnly" : "composer.attachNone"));
+const accept = computed(() => (can.value.files ? undefined : ATTACHMENT_IMAGE_TYPES.join(",")));
+const picker = ref<HTMLInputElement>();
+const dragging = ref(false);
+let nextKey = 1;
+let pasted = 0;
+async function addFiles(list: File[]) {
+  const target = attached.value; // the composer they were given to, even if the person switches meanwhile
+  for (const f of list) {
+    const mime = fileMime(f);
+    const name = f.name && f.name !== "image.png" ? f.name : pastedName(mime, ++pasted); // a pasted screenshot is called image.png every time
+    const no = refusal(target, { name, mime, size: f.size }, caps.value);
+    if (no) {
+      toast.error(t(`composer.${no.key}`, no.values));
+      continue;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await f.arrayBuffer());
+    } catch {
+      toast.error(t("composer.attachUnreadable", { name }));
+      continue;
+    }
+    const kind = attachmentKind(mime);
+    if (kind === "text" && !isText(bytes)) {
+      toast.error(t("composer.attachBinary", { name }));
+      continue;
+    }
+    const late = refusal(target, { name, mime, size: bytes.length }, caps.value); // others may have come in while this one was read
+    if (late) {
+      toast.error(t(`composer.${late.key}`, late.values));
+      continue;
+    }
+    target.push({ key: nextKey++, name, mime, size: bytes.length, kind, data: toBase64(bytes) });
+  }
+}
+function pick(e: Event) {
+  const input = e.target as HTMLInputElement;
+  void addFiles([...(input.files ?? [])]);
+  input.value = ""; // the same file can be picked again
+}
+function removeAttachment(a: PendingAttachment) {
+  const i = attached.value.indexOf(a);
+  if (i !== -1) attached.value.splice(i, 1);
+}
+const thumb = (a: PendingAttachment) => `data:${a.mime};base64,${a.data}`;
+const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+function onDrag(e: DragEvent) {
+  if (!carriesFiles(e) || (!store.selected && !props.draft)) return; // dragged text keeps its usual way into the field
+  e.preventDefault();
+  dragging.value = true;
+}
+function onDragLeave(e: DragEvent) {
+  if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) dragging.value = false;
+}
+function onDrop(e: DragEvent) {
+  dragging.value = false;
+  if (!carriesFiles(e) || (!store.selected && !props.draft)) return;
+  e.preventDefault();
+  void addFiles([...(e.dataTransfer?.files ?? [])]);
+}
+
 // ---- large pastes stay one token in the field (lib/pastefold.ts)
 function onPaste(e: ClipboardEvent) {
+  // a screenshot or a copied file; a copy from an office app also carries a picture of itself, but its text is what was meant
+  const files = [...(e.clipboardData?.files ?? [])];
+  if (files.length && !e.clipboardData?.types.includes("text/html")) {
+    e.preventDefault();
+    void addFiles(files);
+    return;
+  }
   const raw = e.clipboardData?.getData("text/plain");
   if (!raw) return;
   const s = normalizePaste(raw);
@@ -306,12 +383,24 @@ function removePaste(p: Paste) {
       <li v-for="(q, i) in store.queue" :key="q.id" class="flex items-center gap-1.5 rounded-lg border border-dashed bg-card/30 px-2 py-1 text-[0.75rem] text-muted-foreground">
         <span class="shrink-0 tabular-nums">{{ i + 1 }}</span>
         <span class="min-w-0 flex-1 truncate text-foreground/80" :title="q.text">{{ q.text }}</span>
+        <span v-if="q.attachments?.length" class="inline-flex shrink-0 items-center gap-0.5" :title="q.attachments.map((a) => a.name).join(', ')"><Paperclip class="size-3" />{{ t("composer.queuedAttachments", { count: q.attachments.length }) }}</span>
         <span v-if="q.by" class="shrink-0">{{ store.userName(q.by) }}</span>
         <button v-if="i > 0" type="button" class="rounded p-0.5 hover:bg-accent" :title="t('composer.moveFirst')" @click="store.moveQueued(q.id, 0)"><ChevronsUp class="size-3.5" /></button>
         <button type="button" class="rounded p-0.5 hover:bg-accent" :title="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><X class="size-3.5" /></button>
       </li>
     </ul>
-    <div class="relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring">
+    <div class="relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
+      <div v-if="dragging" class="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-xl border-2 border-dashed border-primary/60 bg-primary/10 text-[0.8125rem] text-foreground">{{ t("composer.dropHere") }}</div>
+      <ul v-if="attached.length" class="flex flex-wrap gap-1.5 px-1 pb-1.5 pt-1" :aria-label="t('composer.attachments')">
+        <li v-for="a in attached" :key="a.key" class="relative">
+          <img v-if="a.kind === 'image'" :src="thumb(a)" :alt="a.name" :title="`${a.name} · ${sizeLabel(a.size)}`" class="size-14 rounded-lg border object-cover" />
+          <span v-else class="inline-flex h-14 max-w-48 items-center gap-1.5 rounded-lg border bg-muted/40 pl-2 pr-6 text-[0.75rem]" :title="a.name">
+            <FileText class="size-4 shrink-0 text-muted-foreground" />
+            <span class="min-w-0"><span class="block truncate">{{ a.name }}</span><span class="block text-[0.6875rem] text-muted-foreground">{{ sizeLabel(a.size) }}</span></span>
+          </span>
+          <button type="button" class="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border bg-background text-muted-foreground shadow hover:text-foreground" :title="t('composer.removeAttachment', { name: a.name })" :aria-label="t('composer.removeAttachment', { name: a.name })" @click="removeAttachment(a)"><X class="size-3" /></button>
+        </li>
+      </ul>
       <!-- the `/` and `@` menus open above the field -->
       <div v-if="menu" class="absolute inset-x-0 bottom-full z-30 mb-1 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">
         <div class="flex items-center justify-between px-2.5 pb-1 pt-0.5 text-[0.6875rem] text-muted-foreground">
@@ -398,6 +487,18 @@ function removePaste(p: Paste) {
         </li>
       </ul>
       <div class="flex min-w-0 items-center gap-0.5">
+        <button
+          type="button"
+          :class="cn('grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none', !(can.images || can.files) && 'opacity-40')"
+          :disabled="!(can.images || can.files) || (!store.selected && !draft)"
+          :title="attachTitle"
+          :aria-label="attachTitle"
+          data-attach
+          @click="picker?.click()"
+        >
+          <Paperclip class="size-3.5" />
+        </button>
+        <input ref="picker" type="file" multiple class="hidden" :accept="accept" @change="pick" />
         <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[0.625rem] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
         <slot name="left">
           <SessionOptions v-if="store.selected" part="left" />

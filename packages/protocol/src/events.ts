@@ -1,5 +1,6 @@
 import type { SessionEvent, SessionState } from "./index.js";
 import type { TurnPart } from "./types.js";
+import type { AttachmentRef } from "./attachments.js";
 
 /** A tool call as the agent describes it; only what Maalem reads is typed. */
 export interface EventToolCall {
@@ -64,11 +65,12 @@ export interface EventPayloads {
   suspended: { reason: string; active: boolean };
   interrupted: { reason: string };
   // ---- turns and prompts
-  user_prompt: { text: string; by?: string };
+  /** `attachments`: what was sent with it, named only (the bytes are fetched apart: `attachment`). */
+  user_prompt: { text: string; by?: string; attachments?: AttachmentRef[] };
   turn_end: { stopReason?: string; usage: unknown; quota: unknown };
   /** What changed in the worktrees; `outside`: not during a turn started from Maalem. */
   turn_changes: { parts: TurnPart[]; outside?: boolean };
-  prompt_queued: { id: string; text: string; front?: boolean; by?: string };
+  prompt_queued: { id: string; text: string; front?: boolean; by?: string; attachments?: AttachmentRef[] };
   prompt_dequeued: { id: string; reason: "sent" | "cancelled"; by?: string };
   prompt_queue_moved: { id: string; to: number };
   // ---- approvals

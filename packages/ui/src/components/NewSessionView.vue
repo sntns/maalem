@@ -2,11 +2,12 @@
 import { FolderGit2, LoaderCircle, MessageSquarePlus, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { CORE_SETTINGS, DEFAULT_AGENT, canUseMode, recipeAsksInput } from "@maalem/protocol";
+import { CORE_SETTINGS, DEFAULT_AGENT, canUseMode, recipeAsksInput, type AttachmentUpload } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
 import Composer from "./Composer.vue";
 import SelectMenu from "./SelectMenu.vue";
 import SessionOptions from "./SessionOptions.vue";
+import { clearPending } from "@/lib/attachments";
 import { newSessionDraftKey, putDraft, takeDraft } from "@/lib/composerdraft";
 import { draftOptions, optionsToSend, type OptionValue } from "@/lib/draftoptions";
 import { draftTask, drafts, knownOptions } from "@/lib/newsession";
@@ -95,21 +96,22 @@ const canSend = computed(() => !store.creating && store.connected && chosen.valu
 const placeholder = computed(() => (race.value ? t("newSession.promptRace") : recipe.value?.prompt ? t("newSession.promptRecipe") : t("newSession.promptInitial")));
 
 /** The draft goes once its session exists, unless it was changed meanwhile. */
-async function send(text: string) {
-  if (!canSend.value || (!text && !emptyOk.value)) return;
+async function send(text: string, attachments: AttachmentUpload[] = []) {
+  if (!canSend.value || (!text && !emptyOk.value && !attachments.length)) return;
   const key = taskId.value;
   const sent = drafts[key];
   // The stored draft goes now: once the session exists this view (and its composer) is gone before `send` resumes, and a reload or the
   // next new session must not bring back what was sent. It comes back if the session could not be made.
   const taken = takeDraft(newSessionDraftKey(key));
   const options = optionsToSend(base.value, picked.value);
-  const common = { repoIds: chosen.value, taskId: taskId.value || undefined, prompt: text, recipeId: recipeId.value, input: input.value, options };
+  const common = { repoIds: chosen.value, taskId: taskId.value || undefined, prompt: text, attachments, recipeId: recipeId.value, input: input.value, options };
   const id = race.value
     ? await store.createSession({ ...common, racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) })
     : await store.createSession({ ...common, agent: recipe.value?.agent ? undefined : agent.value || undefined });
   if (!id) return putDraft(newSessionDraftKey(key), taken); // the error is shown apart; what was written stays
   if (drafts[key] === sent) delete drafts[key];
   else if (drafts[key]) putDraft(newSessionDraftKey(key), { text: drafts[key]!, pastes: taken.pastes }); // written meanwhile: kept
+  clearPending(newSessionDraftKey(key)); // they went with the first message
   input.value = "";
   race.value = false;
   picked.value = {};

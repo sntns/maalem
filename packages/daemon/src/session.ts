@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -22,6 +22,7 @@ import { carryPending, refuseTooLarge } from "./carry.js";
 import { commitOf, createWorktree, removeWorktree } from "./git.js";
 import { dropTrees } from "./snapshots.js";
 import { startPoints } from "./start-point.js";
+import { attachmentBlocks, attachmentsDir, removeAttachments, saveAttachments } from "./attachments.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
 
 type McpServerConfig = acp.NewSessionRequest["mcpServers"][number];
@@ -646,6 +647,7 @@ export class Session {
       if (this.cwd !== this.mounts[0]?.dir) await rmdir(this.cwd).catch(() => {}); // multi-repo folder; only if empty
       this.deleted = true;
       await Promise.all(this.mounts.map((m) => dropTrees(m.repoRoot, this.id)));
+      await removeAttachments(this.attachmentsDir).catch((e) => console.warn(`[${this.id}] attachments not removed: ${errMsg(e)}`));
       this.store.sessions.deleteSession(this.id);
     }
   }
@@ -679,8 +681,37 @@ export class Session {
     this.emit("renamed", { from, to: title, by }, { title });
   }
 
+  /** Where the bytes of this session's attachments are kept (outside its worktrees). */
+  get attachmentsDir(): string {
+    return attachmentsDir(this.store.dataDir, this.id);
+  }
+
+  /** What the agent accepts in a prompt: from the running agent, else from the last time it started (the log says it). */
+  promptCaps(): PromptCaps | undefined {
+    if (this.agentCaps) return this.agentCaps.promptCapabilities ?? {};
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const e = this.events[i]!;
+      if (e.kind === "initialized") return (e.data as { agentCapabilities?: { promptCapabilities?: PromptCaps } } | null)?.agentCapabilities?.promptCapabilities ?? {};
+    }
+    return undefined;
+  }
+
+  /**
+   * Stores what a person attaches to a prompt and returns what the log keeps of it. Refused when the agent did not say it accepts that
+   * kind; an agent that never said yet is woken first to know.
+   */
+  async saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]> {
+    if (!uploads?.length) return [];
+    let caps = this.promptCaps();
+    if (!caps) {
+      await this.resume();
+      caps = this.promptCaps();
+    }
+    return saveAttachments(this.attachmentsDir, uploads, caps, { gone: () => this.deleted });
+  }
+
   /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
-  async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
+  async prompt(text: string, onAccepted?: () => void, by?: string, attachments: AttachmentRef[] = []): Promise<void> {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
     if (turnRunning(this.state, this.turnClaimed)) throw new Error("a turn is already running");
@@ -688,7 +719,7 @@ export class Session {
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
     try {
-      await this.startTurn(text, onAccepted, by);
+      await this.startTurn(text, onAccepted, by, attachments);
     } catch (err) {
       this.turnClaimed = false; // the turn never started
       throw err;
@@ -707,12 +738,13 @@ export class Session {
   private cancelAsked = false;
 
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
-  private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
+  private async startTurn(text: string, onAccepted: (() => void) | undefined, by: string | undefined, attachments: AttachmentRef[]): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
+    const files = await attachmentBlocks(this.attachmentsDir, attachments); // read before anything is recorded: a missing one stops here
     await this.options.applyPending(); // left over by a turn that failed
     if (!this.title) {
-      this.setTitle(text.slice(0, 80), "prompt");
+      this.setTitle((text.trim() || attachments.map((a) => a.name).join(", ")).slice(0, 80), "prompt");
     }
     const link = this.link;
     const sessionId = this.acpSessionId;
@@ -727,11 +759,13 @@ export class Session {
       this.preparing = false;
     }
     if (this.link !== link) throw new Error("the agent stopped before the message was sent");
-    this.emit("user_prompt", by ? { text, by } : { text });
+    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}) });
     onAccepted?.();
+    // the words first, then what goes with them; a message of attachments alone has no empty text block
+    const prompt: acp.ContentBlock[] = [...(text || !files.length ? [{ type: "text" as const, text }] : []), ...files];
     this.turnRequest = this.cancelAsked
       ? Promise.resolve({ stopReason: "cancelled" }) // stopped before the agent had it
-      : (async () => link.prompt({ sessionId, prompt: [{ type: "text", text }] }))();
+      : (async () => link.prompt({ sessionId, prompt }))();
     this.turnRequest.catch(() => {}); // handled in finishTurn
   }
 
@@ -757,14 +791,32 @@ export class Session {
    * What the human types: sent now if the agent is free and nothing is waiting, otherwise queued (and sent, in order,
    * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
    */
-  async submit(text: string, by?: string): Promise<void> {
+  async submit(text: string, by?: string, attachments: AttachmentRef[] = []): Promise<void> {
     const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
-    if (plan === "send") return this.prompt(text, undefined, by);
+    if (plan === "send") return this.prompt(text, undefined, by, attachments);
     if (plan === "closed") throw new Error("session is closed");
     if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
-    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}) });
+    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}) });
     if (plan === "queue-and-resume") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
     else this.drainQueue(); // the agent may be idle with older prompts waiting
+  }
+
+  /** Attachments being stored: what a person sends goes on in the order it came, whether it carries some or not. */
+  private intake: Promise<unknown> = Promise.resolve();
+
+  /** What a person sends from the composer: its attachments stored (and checked against the agent), then `submit`. */
+  send(text: string, by: string | undefined, uploads: readonly AttachmentUpload[] | undefined): Promise<void> {
+    const saved = this.intake.then(() => {
+      // what `submit` would refuse is refused before anything is stored: a refused message leaves no file behind
+      if (uploads?.length) {
+        const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
+        if (this.deleted || this.state === "closed" || plan === "closed") throw new Error("session is closed");
+        if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
+      }
+      return this.saveAttachments(uploads);
+    });
+    this.intake = saved.catch(() => {});
+    return saved.then((refs) => this.submit(text, by, refs));
   }
 
   /** Sends the first queued prompt if the agent is idle. Returns whether a turn was started. */
@@ -772,10 +824,10 @@ export class Session {
     const next = this.queued[0];
     if (!next || !canDrain({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, overBudget: !!this.services.budgetBlock?.(this) })) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
-    this.prompt(next.text, undefined, next.by).catch((err) => {
+    this.prompt(next.text, undefined, next.by, next.attachments).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
       this.emit("error", { message: `queued prompt not sent: ${errMsg(err)}` });
-      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}) });
+      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}), ...(next.attachments ? { attachments: next.attachments } : {}) });
     });
     return true;
   }

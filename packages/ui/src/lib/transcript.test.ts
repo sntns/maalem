@@ -1,5 +1,18 @@
 import { describe, expect, test } from "vitest";
 
+describe("prompt attachments", () => {
+  test("the person's bubble carries what was attached, named only; malformed entries and older logs give none", async () => {
+    const { buildTranscript } = await import("./transcript");
+    const ref = { id: "a".repeat(64), name: "shot.png", mime: "image/png", size: 3, kind: "image" };
+    const items = buildTranscript([
+      { seq: 1, ts: 0, kind: "user_prompt", data: { text: "", attachments: [ref, { name: 3 }] } },
+      { seq: 2, ts: 0, kind: "user_prompt", data: { text: "hi" } },
+    ]);
+    expect(items[0]).toMatchObject({ kind: "user", text: "", attachments: [ref] });
+    expect(items[1]).not.toHaveProperty("attachments");
+  });
+});
+
 describe("interruptedNote", () => {
   test("a daemon stop is a warning with a way to continue, anything else stays an error", async () => {
     const { interruptedNote } = await import("./transcript");

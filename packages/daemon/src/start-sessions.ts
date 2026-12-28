@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyRecipe, canUseMode, forbidden, invalid, notFound, recipeAsksInput, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
+import { applyRecipe, canUseMode, forbidden, invalid, notFound, recipeAsksInput, type AttachmentRef, type AttachmentUpload, type ClientMessage, type Recipe, type RepoInfo, type TaskInfo, type UserInfo, type WorkspaceInfo } from "@maalem/protocol";
 import type { AgentProvider } from "@maalem/ext-api";
 import { can } from "./auth.js";
 import { DEFAULT_AGENT } from "./builtin.js";
@@ -27,6 +27,8 @@ export interface StartPlan {
   /** The outside session to go on with; `carry`: with the uncommitted work of the checkout it used. */
   adopt?: string | undefined;
   carry?: boolean | undefined;
+  /** Pictures and files sent with the first prompt: stored for each session that starts, then sent with it. */
+  attachments?: AttachmentUpload[] | undefined;
 }
 
 export interface PlanDeps {
@@ -95,7 +97,7 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
     if (m.racers) throw new Error("a race cannot adopt a session");
     if (!d.provider(racers[0]!.agent)?.history) throw new Error(`the agent "${racers[0]!.agent}" cannot adopt sessions`);
   }
-  return { repos, workspace, task, recipe, recipeTaskTitle: task ? undefined : applied.taskTitle, prompt, racers, isRace: Boolean(m.racers), options, adopt: m.adopt, carry: m.carry };
+  return { repos, workspace, task, recipe, recipeTaskTitle: task ? undefined : applied.taskTitle, prompt, racers, isRace: Boolean(m.racers), options, adopt: m.adopt, carry: m.carry, ...(m.attachments?.length ? { attachments: m.attachments } : {}) };
 }
 
 /** What a started session must offer for the follow-up (model, mode, first prompt). */
@@ -104,7 +106,8 @@ export interface StartedSession {
   state: string;
   setConfigOption(configId: string, value: string | boolean): Promise<void>;
   note(kind: "error", data: { message: string }): void;
-  prompt(text: string, onAccepted: undefined, by: string): Promise<void>;
+  prompt(text: string, onAccepted: undefined, by: string, attachments?: AttachmentRef[]): Promise<void>;
+  saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]>;
   close(removeTree: boolean): Promise<void>;
 }
 
@@ -159,7 +162,7 @@ export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan,
       if (model) await set("model", model, "model");
       for (const [id, value] of Object.entries(others)) await set(id, value, `option ${id}`);
       if (mode !== undefined) await set("mode", mode, "mode");
-      if (plan.prompt) await sess.prompt(plan.prompt, undefined, by);
+      if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, await sess.saveAttachments(plan.attachments));
     };
     go().catch(fail);
   });

@@ -1,9 +1,9 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { describeRule } from "@/lib/protocolText";
-import { toolMetaOf, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
+import { toolMetaOf, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
-  | { kind: "user"; key: string; text: string; by?: string }
+  | { kind: "user"; key: string; text: string; by?: string; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -48,6 +48,12 @@ export type TranscriptItem =
   | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
+
+/** The attachments a stored prompt names, read defensively (older logs have none, a hand-edited one may be anything). */
+export function attachmentsOf(v: unknown): AttachmentRef[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((a): a is AttachmentRef => !!a && typeof a === "object" && typeof a.id === "string" && typeof a.name === "string" && typeof a.mime === "string" && typeof a.kind === "string");
+}
 
 interface ToolContent {
   type?: string;
@@ -134,10 +140,12 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
     const key = String(ev.seq);
     const d = ev.data as Record<string, unknown>;
     switch (ev.kind) {
-      case "user_prompt":
+      case "user_prompt": {
         streaming = null;
-        out.push({ kind: "user", key, text: String(d.text), ...(typeof d.by === "string" ? { by: d.by } : {}) });
+        const attachments = attachmentsOf(d.attachments);
+        out.push({ kind: "user", key, text: String(d.text ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(attachments.length ? { attachments } : {}) });
         break;
+      }
       case "update": {
         const u = ev.data as Update;
         // what a subagent says or thinks belongs to its own run, not to the conversation

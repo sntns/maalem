@@ -26,8 +26,8 @@ import type { Store } from "./store.js";
  *   file the checks' commands run from (`localMergeBlockers`, `scriptsNamedIn`);
  * - the head a decision was made on is pinned: a held request stores it (and the verdict), the card shows it, and right before the
  *   merge everything is read again: alone, every condition again; approved, the head and the verdict must be what the person saw,
- *   or it fails with "facts changed, ask again". A forge merge is sent with that head (`sha`), so a push in between makes the forge
- *   refuse it. Nothing is merged while the target session is working.
+ *   or it fails with "facts changed, ask again". A forge merge is sent with that head (`sha`), and a local merge merges that commit
+ *   (`mergeLocal` with `commit`), so a push or commit in between makes it refuse. Nothing is merged while the target session is working.
  */
 
 const MAX_TEXT = 20_000;
@@ -519,8 +519,10 @@ export class AgentControl {
         }
         const m = t.mounts.find((x) => x.name === a.mount);
         if (!m) throw new Error("unknown repository");
-        this.recheck(pin, await this.localMerge(t, m));
-        await mergeBranch({ me, sess: t, mount: a.mount, message: a.message!, checks: this.host.checksPolicy, viaAgent }, (atomic, verify) => this.host.delivery.merge(t.id, a.mount, a.message!, false, author, atomic, verify));
+        const now = await this.localMerge(t, m);
+        this.recheck(pin, now);
+        // the commit that was checked is what lands: a commit made in between makes the merge refuse
+        await mergeBranch({ me, sess: t, mount: a.mount, message: a.message!, checks: this.host.checksPolicy, viaAgent }, (atomic, verify) => this.host.delivery.merge(t.id, a.mount, a.message!, false, author, atomic, verify, now.head));
         return `Merged ${a.mount} of ${t.id} into the source repository.`;
       }
       case "pr_merge": {

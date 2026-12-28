@@ -2,6 +2,7 @@
 import { Check, ChevronDown, Ellipsis, Eye, GitBranch, GitCompareArrows, List, Play, Plus, ShieldCheck } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import ParentSessionLink from "./ParentSessionLink.vue";
 import RenameField from "./RenameField.vue";
 import StateBadge from "./StateBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ function previewMenu(e: MouseEvent) {
     <button v-else type="button" data-no-drag class="flex min-w-28 items-center gap-1 rounded px-1.5 py-0.5 text-sm font-semibold hover:bg-accent" :title="t('sessionHeader.switchTitle', { title: s.title })" aria-haspopup="menu" @click="switchMenu" @dblclick="store.renaming = s.id">
       <span class="truncate">{{ s.title }}</span><ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
     </button>
+    <ParentSessionLink v-if="s.parentId" :parent-id="s.parentId" />
     <span class="flex shrink-0 items-center gap-1 text-muted-foreground"><StateBadge :state="s.state" /><span class="hidden lg:inline">{{ t(`stateBadge.${s.state}`) }}</span></span>
     <span class="flex min-w-0 items-center gap-1 font-mono text-muted-foreground" :title="s.cwd">
       <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ s.mounts[0]?.branch }}</span>

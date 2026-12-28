@@ -110,6 +110,16 @@ describe("paletteSections", () => {
     expect(shape("qe")).toEqual([["attention", ["ap"]]]);
     expect(shape("nothing")).toEqual([]);
   });
+  test("sub-sessions come right under their parent within a section, indented", () => {
+    const list = [
+      { ...sessions[0]!, id: "p", state: "idle" },
+      { ...sessions[0]!, id: "o", state: "idle" },
+      { ...sessions[0]!, id: "c", state: "idle", parentId: "p" },
+    ] as typeof sessions;
+    const [others] = paletteSections(list, [], "");
+    expect(others!.sessions.map((x) => x.id)).toEqual(["p", "c", "o"]);
+    expect(others!.depths).toEqual([0, 1, 0]);
+  });
 });
 
 describe("elsewhereItems", () => {

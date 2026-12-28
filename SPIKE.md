@@ -133,6 +133,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   `Authorization: Bearer <per-session token>`, loopback Host only, plain JSON replies) with four tools:
   `peers` (the other open sessions, in any workspace, their own first), `send_message(to, text)`, `contract_get`, `contract_propose(content, summary)`.
   `send_message` and `contract_propose` only create a **handoff** in state `pending`; they return at once ("queued, carry on").
+- **Sub-sessions talk directly (D3).** A session that acts without asking (an unattended mode a person granted, owner an admin now) and its own parent or descendants in the same workspace exchange messages at once whatever `coordination.delivery` says; the hop and per-turn guards still hold. Everything else keeps the setting.
 - **Approval**: the task page lists pending handoffs (sender -> recipient, text; contract proposals as a line diff against the current version, with a warning if the contract
   moved since the proposal was written). The human approves (optionally after editing the text) or rejects with a reason. A decision can only be taken once.
   Rejections are reported to the sender as a prompt, with the reason; an approved contract proposal tells the proposer too.
@@ -150,6 +151,16 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   approval queue can grow: the cap above and the per-task view are the first defences, batching/auto-approve rules for trusted phrases would be next.
 - Not done: ordering sessions (back must merge before front), shared branch naming per task, merge/PR creation, an OpenAPI-aware contract (it is free text today), messages from a
   session to the human only (a "question" tool), notifications outside the browser tab, delivering to a session that failed.
+
+## Agents driving sessions (security model)
+
+- **What an agent can do.** MCP tools (`agent-control.ts`): read its workspace's sessions (`session_list`, `session_status`, `pr_status`), and act on its own sub-sessions only (`session_create`, `session_prompt`, `session_stop`, `session_close`, `session_deliver`, `pr_merge`). Never on itself, its parent, a person's session or another workspace (`actionTarget`, `agent-actions.ts`).
+- **Who lets it act alone.** Only a person: a session is unattended when a person granted it `auto` or `bypassPermissions` (`mode_granted` with `by`, or the admin-set `sessions.defaultMode`), it still runs in it, and its owner is an admin at the moment of the call. An agent switching modes itself may lower the level, never raise the grant; a member's session is never unattended, whoever granted the mode. The permission policy never answers by rule an option that would grant such a mode.
+- **Otherwise a person decides.** The request waits as an `action` handoff. Its card is written by the daemon from validated arguments (the agent's text flattened and shortened), and what runs is what is stored, checked again as the approver, who must be allowed to do it themselves (merges: admins). It runs once; a daemon restart fails an approved request that had not run.
+- **Merges cannot be self-graded.** A pull request merges alone only with at least one passed check and none pending/failed/skipped, the forge's mergeable verdict (and `clean` when given), the full file list known with no CI configuration changed, and the workspace's checks gate green. A local merge alone needs required, green workspace checks and a branch that leaves CI configuration and the files the checks run untouched. The head is pinned and re-read just before merging; the forge merge carries the sha and the local merge merges that commit, so a push in between is refused; an approved merge whose head or verdict changed fails ("facts changed, ask again").
+- **Bounds.** Depth 2, 8 open children per session, 16 open agent-started sessions per workspace, 4 creations per turn, 24 per hour per root, slots taken synchronously; a child is never freer than its caller and holds no grant; budgets apply; deletion only of a descendant that would lose nothing (no uncommitted file, no commit missing from every other branch and configured remote) and started nothing.
+- **Audit.** Every step is an `agent_action` event on the caller (`by: agent:<id>`, `onBehalfOf`, `approvedBy`, failure message), delivery events carry `viaAgent`, and sub-sessions record `spawned`.
+- **Limits of the model.** An agent is still not confined to its worktree: an unconfined caller could write into a child's worktree directly; pinning makes such a change refuse the merge rather than land. CI-file detection is a list of known paths (`ciConfigFiles`) and check scripts are found only when the command names them (`scriptsNamedIn`). Verified with the real agent by `bun run e2e:agents` (creation alone and held, approval, archive; no forge merge).
 
 ## Delivering a task (order, commit, push, pull request, merge)
 

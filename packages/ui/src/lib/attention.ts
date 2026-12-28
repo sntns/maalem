@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
 import type { HandoffInfo, PendingAsk, SessionState, SessionSummary } from "@maalem/protocol";
+import { sessionTree } from "./sessiontree";
 
 /** Why a session needs the human, most urgent first. */
 export type AttentionKind = "approval" | "error" | "handoff" | "done";
@@ -139,14 +140,16 @@ export function railSessions(sessions: SessionSummary[], selectedId = ""): Sessi
   return sessions.filter((s) => s.id === selectedId || (s.state !== "closed" && !s.reviewOf));
 }
 
-export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[] };
+/** `depths[i]`: how far `sessions[i]` is indented (a sub-session under its parent, `lib/sessiontree.ts`). */
+export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[]; depths: number[] };
 
 /** Lower case, without accents: "Échap" matches "echap". */
 export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 /**
  * The session palette: what waits on the person first (in the inbox's order), then the sessions at work,
- * then the others in the order given. Closed sessions are left out; `query` filters titles. Empty sections are dropped.
+ * then the others in the order given. Closed sessions are left out; `query` filters titles. Empty sections are dropped. Within a
+ * section a sub-session comes right under its parent when both are in it (one waiting on the person stays in the first section).
  */
 export function paletteSections(sessions: SessionSummary[], items: AttentionItem[], query = ""): PaletteSection[] {
   const q = fold(query.trim());
@@ -155,10 +158,10 @@ export function paletteSections(sessions: SessionSummary[], items: AttentionItem
   const attention = items.map((i) => byId.get(i.sessionId)).filter((s): s is SessionSummary => !!s);
   const rest = listed.filter((s) => !attention.includes(s));
   const running = rest.filter((s) => s.state === "working" || s.state === "starting");
-  const sections: PaletteSection[] = [
-    { key: "attention", sessions: attention },
-    { key: "running", sessions: running },
-    { key: "others", sessions: rest.filter((s) => !running.includes(s)) },
-  ];
+  const section = (key: PaletteSection["key"], list: SessionSummary[]): PaletteSection => {
+    const rows = sessionTree(list);
+    return { key, sessions: rows.map((r) => r.session), depths: rows.map((r) => r.depth) };
+  };
+  const sections = [section("attention", attention), section("running", running), section("others", rest.filter((s) => !running.includes(s)))];
   return sections.filter((x) => x.sessions.length);
 }

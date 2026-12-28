@@ -102,15 +102,23 @@ export async function commitAll(m: GitMount, message: string, author?: Author): 
   return (await git(m.dir, ["rev-parse", "HEAD"])).trim();
 }
 
-/** Merge the session branch into the branch checked out in the source repository (no fast-forward: the session stays visible in history). */
-export async function mergeLocal(m: GitMount, message: string, author?: Author): Promise<{ target: string; commit: string }> {
+/**
+ * Merge the session branch into the branch checked out in the source repository (no fast-forward: the session stays visible in history).
+ * `commit`: the commit that was checked (an agent's merge); the branch must still point at it, and that commit is what is merged.
+ */
+export async function mergeLocal(m: GitMount, message: string, author?: Author, commit?: string): Promise<{ target: string; commit: string }> {
   const info = await inspectMount(m);
   if (info.mergeBlocked) throw new Error(`cannot merge: ${info.mergeBlocked}`);
   if (info.dirty) throw new Error("commit the session's changes first");
   if (info.ahead === 0) throw new Error("nothing to merge: the branch has no commit");
   if (info.mergeable === "conflict") throw new Error(`merging ${m.branch} into ${info.target} would conflict: rebase or fix it in the session first`);
+  if (commit !== undefined) {
+    if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error("not a commit id");
+    const now = (await git(m.repoRoot, ["rev-parse", "--verify", `refs/heads/${m.branch}^{commit}`])).trim();
+    if (now !== commit) throw new Error(`the branch moved since it was checked (${commit.slice(0, 12)} → ${now.slice(0, 12)})`);
+  }
   try {
-    await git(m.repoRoot, ["merge", "--no-ff", "-m", message, m.branch], authorEnv(author));
+    await git(m.repoRoot, ["merge", "--no-ff", "-m", message, commit ?? m.branch], authorEnv(author));
   } catch (e) {
     const files = await tryGit(m.repoRoot, ["diff", "--name-only", "--diff-filter=U"]);
     await git(m.repoRoot, ["merge", "--abort"]).catch(() => {});
@@ -273,7 +281,8 @@ export class DeliveryService {
     return url;
   }
 
-  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w(), verify: () => void = () => {}): Promise<void> {
+  /** `commit`: merge exactly that commit of the branch (refused if the branch moved); the pages leave it out. */
+  async merge(session: string, mount: string, message: string, ignoreOrder = false, author?: Author, atomic: Atomic = (w) => w(), verify: () => void = () => {}, commit?: string): Promise<void> {
     const { s, m } = this.target(session, mount);
     await exclusive(m.repoRoot, async () => {
       const it = await this.item(s, mount);
@@ -282,7 +291,7 @@ export class DeliveryService {
       // again, now that the repository is ours: a turn may have started, or a check turned red, while this waited
       this.target(session, mount);
       verify();
-      const res = await mergeLocal(m, message, author);
+      const res = await mergeLocal(m, message, author, commit);
       atomic(() => this.host.store.sessions.setDelivery(s.id, m.name, { state: "merged", mergedInto: res.target }));
     });
     this.done(s);

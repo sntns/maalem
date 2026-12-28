@@ -289,6 +289,7 @@ export const shellFr = {
     tipDown: "La connexion est coupée, nouvelle tentative en cours.",
   },
   palette: {
+    subSession: "Sous-session :",
     label: "Aller à une session",
     placeholder: "Aller à une session, ou une action…",
     filePlaceholder: "Chercher un fichier dans la session…",
@@ -308,6 +309,8 @@ export const shellFr = {
     previous: "⌃Tab : revenir à la session précédente",
   },
   sessionHeader: {
+    subSessionOf: "Sous-session de « {title} »",
+    openParent: "Ouvrir la session qui l'a démarrée",
     changes: "Voir les changements (pas encore sur main)",
     unread: "{count} tour à relire | {count} tours à relire",
     unreadTitle: "Relire le premier tour pas encore relu",

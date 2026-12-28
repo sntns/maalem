@@ -72,6 +72,18 @@ describe("local merge", () => {
     expect(sh(src, "rev-list", "--parents", "-n", "1", "HEAD").split(" ")).toHaveLength(3); // two parents: --no-ff
     expect(sh(src, "log", "-1", "--format=%s")).toBe("Merge session");
   });
+  test("given the commit that was checked, merges exactly it, and refuses once the branch moved", async () => {
+    const { m, src } = await fixture();
+    writeFileSync(path.join(m.dir, "feature.txt"), "f");
+    const checked = await commitAll(m, "feature");
+    writeFileSync(path.join(m.dir, "later.txt"), "l");
+    await commitAll(m, "later");
+    await expect(mergeLocal(m, "m", undefined, checked)).rejects.toThrow("the branch moved");
+    expect(sh(src, "log", "-1", "--format=%s")).toBe("init");
+    const head = sh(m.dir, "rev-parse", "HEAD");
+    await mergeLocal(m, "Merge pinned", undefined, head);
+    expect(sh(src, "rev-parse", "HEAD^2")).toBe(head);
+  });
   test("refuses uncommitted session work, an empty branch, and a dirty or detached source", async () => {
     const a = await fixture();
     writeFileSync(path.join(a.m.dir, "x.txt"), "x");

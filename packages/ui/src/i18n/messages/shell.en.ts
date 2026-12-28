@@ -291,6 +291,7 @@ export const shellEn: typeof shellFr = {
     tipDown: "The connection is down, retrying.",
   },
   palette: {
+    subSession: "Sub-session:",
     label: "Go to a session",
     placeholder: "Go to a session, or an action…",
     filePlaceholder: "Search a file in the session…",
@@ -310,6 +311,8 @@ export const shellEn: typeof shellFr = {
     previous: "⌃Tab: back to the previous session",
   },
   sessionHeader: {
+    subSessionOf: "Sub-session of \"{title}\"",
+    openParent: "Open the session that started it",
     changes: "See the changes (not on main yet)",
     unread: "{count} turn to review | {count} turns to review",
     unreadTitle: "Review the first turn not read yet",

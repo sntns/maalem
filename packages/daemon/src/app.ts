@@ -432,9 +432,11 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
    */
   const defaultAt = new Map<string, string>();
   async function changesOf(s: Session) {
+    // where it is first: if it moves while the changes are read, the next look sees it
+    const tips = await Promise.all(s.mounts.map((m) => defaultTips(m.dir)));
     const [parts, outside] = await Promise.all([s.diff(), outsideNow(s.events, takenDirs())]);
-    for (const m of s.mounts) {
-      const [was, now] = [defaultAt.get(m.repoRoot), await defaultTips(m.dir)];
+    for (const [i, m] of s.mounts.entries()) {
+      const [was, now] = [defaultAt.get(m.repoRoot), tips[i]!];
       defaultAt.set(m.repoRoot, now);
       if (was === undefined || was === now) continue;
       for (const o of sessions.values()) if (o !== s && o.mounts.some((x) => x.repoRoot === m.repoRoot)) scheduleDiff(o);

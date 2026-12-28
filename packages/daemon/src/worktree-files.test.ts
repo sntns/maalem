@@ -82,6 +82,12 @@ describe("what a session changed", () => {
     await git(main, ["merge", "-q", "--squash", "maalem/x"], who);
     await commit(main, "squashed");
     expect(await said()).toEqual({ diff: [], changed: {} });
+    // somebody then changes the same file again: what the session did still landed
+    write(main, "a.txt", "three\n");
+    await commit(main, "more");
+    expect(await said()).toEqual({ diff: [], changed: {} });
+    write(dir, "a.txt", "mine\n");
+    expect(await said()).toEqual({ diff: ["a.txt"], changed: { "a.txt": "M" } });
   });
 
   test("what others did, brought in from the default branch, is not the session's", async () => {

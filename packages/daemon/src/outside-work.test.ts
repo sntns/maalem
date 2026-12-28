@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { SessionEvent } from "@maalem/protocol";
 import { git } from "./git.js";
-import { foldersNamed, outsideNow, outsideWork, turnTools, type OutsideSession } from "./outside-work.js";
+import { foldersNamed, outsideNow, outsideWork, toldFolders, turnTools, type OutsideSession } from "./outside-work.js";
 
 let seq = 0;
 const ev = (kind: string, data: object, ts = Date.now()): SessionEvent => ({ seq: ++seq, ts, kind, data });
@@ -40,7 +40,7 @@ describe("work outside the session's folders", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   const who = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.test" };
   const main = path.join(root, "app"), mine = path.join(root, "mine"), side = path.join(root, "side"), other = path.join(root, "other");
-  const session = (...tools: SessionEvent[]): OutsideSession => ({ cwd: mine, mounts: [{ name: "app", dir: mine, repoRoot: main }], events: [ev("user_prompt", { text: "go" }), ...tools, ev("turn_end", {})] });
+  const session = (...tools: SessionEvent[]): OutsideSession => ({ cwd: mine, mounts: [{ name: "app", dir: mine, repoRoot: main }], events: [ev("user_prompt", { text: "go" }, Date.now() - 10_000), ...tools, ev("turn_end", {})] });
   beforeAll(async () => {
     await git(root, ["init", "-q", "-b", "main", main]);
     writeFileSync(path.join(main, "a.txt"), "one\n");
@@ -84,6 +84,51 @@ describe("work outside the session's folders", () => {
     await git(main, ["merge", "-q", "--squash", "feat/side"], who);
     await git(main, ["commit", "-qm", "squashed"], who);
     expect(await outsideNow(told, [mine])).toEqual([]);
+    appendFileSync(path.join(main, "a.txt"), "changed again\n");
+    await git(main, ["commit", "-qam", "more"], who);
+    expect(await outsideNow(told, [mine])).toEqual([]);
     expect(await outsideNow([ev("outside_work", { dir: path.join(root, "gone"), name: "gone", mount: "app", files: 1 })], [])).toEqual([]);
+  });
+
+  test("the last folders told are kept, one told again among them", () => {
+    const at = (n: number) => ev("outside_work", { dir: `/f${n}`, name: `f${n}`, mount: "app", files: 1 });
+    expect(toldFolders([1, 2, 3, 4, 5, 6, 1].map(at)).map((f) => f.dir)).toEqual(["/f3", "/f4", "/f5", "/f6", "/f1"]);
+  });
+
+  test("a folder is its own whatever link leads to it", async () => {
+    const link = path.join(root, "link");
+    symlinkSync(root, link);
+    const s = session(ran(`cd ${mine} && touch m.txt`));
+    const own = path.join(link, "mine");
+    expect(await outsideWork({ ...s, cwd: own, mounts: [{ name: "app", dir: own, repoRoot: main }] }, [own])).toEqual([]);
+    expect(await outsideWork(session(ran(`touch ${other}/o.txt`)), [path.join(link, "other")])).toEqual([]);
+  });
+
+  test("a merge made here and not pushed yet is not work left in the main checkout", async () => {
+    await git(root, ["clone", "-q", "--bare", main, path.join(root, "origin.git")]);
+    await git(main, ["remote", "add", "origin", path.join(root, "origin.git")]);
+    await git(main, ["fetch", "-q", "origin"]);
+    writeFileSync(path.join(main, "landed.txt"), "x\n");
+    await git(main, ["add", "-A"]);
+    await git(main, ["commit", "-qm", "landed"], who);
+    expect(await outsideWork(session(ran(`git -C ${main} log`)), [mine])).toEqual([]);
+    writeFileSync(path.join(main, "loose.txt"), "x\n");
+    expect(await outsideWork(session(ran(`echo x > ${main}/loose.txt`)), [mine])).toMatchObject([{ dir: main, files: 1 }]);
+  });
+
+  test("runs no program the repository names, a signature's included", async () => {
+    const ranIt = path.join(root, "ran"), program = path.join(root, "gpg.sh");
+    writeFileSync(program, `#!/bin/sh\necho ran > "${ranIt}"\n`);
+    chmodSync(program, 0o755);
+    const tree = (await git(side, ["rev-parse", "HEAD^{tree}"])).trim();
+    const file = path.join(root, "signed");
+    writeFileSync(file, `tree ${tree}\nauthor t <t@example.test> 1 +0000\ncommitter t <t@example.test> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nsigned\n`);
+    const signed = (await git(side, ["hash-object", "-t", "commit", "-w", file])).trim();
+    await git(side, ["reset", "-q", "--hard", signed]);
+    await git(side, ["config", "log.showSignature", "true"]);
+    await git(side, ["config", "gpg.program", program]);
+    writeFileSync(path.join(side, "again.txt"), "x\n");
+    expect(await outsideWork(session(ran(`touch ${side}/again.txt`)), [mine])).toMatchObject([{ dir: side }]);
+    expect(existsSync(ranIt)).toBe(false);
   });
 });

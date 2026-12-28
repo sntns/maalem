@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { eventAs, startsTurn, type OutsideWork, type SessionEvent } from "@maalem/protocol";
 import { folderChanges, read } from "./folder-changes.js";
+import { defaultRefs, notLanded } from "./review-diff.js";
 
 /**
  * Work an agent does outside its session's folders, in another checkout of the same repositories (a `git worktree add` of its own, the
@@ -63,19 +64,18 @@ export function foldersNamed(tools: { commands: string[]; edited: string[] }, fo
 /** The checkouts of a repository that are there: its main one and every worktree made of it. */
 export async function checkoutsOf(repoRoot: string): Promise<string[]> {
   const list = await read(repoRoot, ["worktree", "list", "--porcelain"]).catch(() => "");
-  return list.split("\n").flatMap((l) => (l.startsWith("worktree ") ? [path.resolve(l.slice("worktree ".length))] : [])).filter((d) => existsSync(d));
+  return list.split("\n").flatMap((l) => (l.startsWith("worktree ") ? [real(l.slice("worktree ".length))] : [])).filter((d) => existsSync(d));
 }
 
 /** What a folder holds that the default branch does not have, or nothing. */
 export async function workIn(dir: string, mount: string): Promise<{ work: OutsideWork; paths: string[] } | undefined> {
   const f = await folderChanges({ id: dir, name: path.basename(dir), dir });
-  let files = f.files.filter((x) => !x.onMain);
-  if (f.error || !files.length) return undefined;
-  if (f.against && f.behind) {
-    // committed here, and there by a squash merge
-    const differs = new Set((await read(dir, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", f.against]).catch(() => "")).split("\0"));
-    files = files.filter((x) => x.pending || differs.has(x.path));
-  }
+  if (f.error) return undefined;
+  // committed here, and on the default branch too: by a squash merge, or a merge made on this machine and not pushed yet
+  const run = (args: string[]) => read(dir, args);
+  const committed = f.files.filter((x) => !x.pending).map((x) => x.path);
+  const landed = committed.length ? await notLanded(run, await defaultRefs(run), committed).then((l) => { const left = new Set(l); return new Set(committed.filter((p) => !left.has(p))); }, () => new Set<string>()) : new Set<string>();
+  const files = f.files.filter((x) => !x.onMain && !landed.has(x.path));
   if (!files.length) return undefined;
   return { work: { dir, name: path.basename(dir), mount, ...(f.branch ? { branch: f.branch } : {}), files: files.length }, paths: files.map((x) => x.path) };
 }
@@ -89,12 +89,23 @@ async function touchedSince(dir: string, paths: string[], since: number): Promis
   return false;
 }
 
+/** The folder itself, whatever link leads to it: git tells real paths, a session's may go through one. */
+const real = (dir: string) => {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return path.resolve(dir); // gone
+  }
+};
+
 /** The folders an earlier turn was told for, the last ones. */
 export function toldFolders(events: readonly SessionEvent[]): { dir: string; mount: string }[] {
   const out = new Map<string, string>();
   for (const e of events) {
     const d = eventAs(e, "outside_work")?.data;
-    if (typeof d?.dir === "string") out.set(d.dir, d.mount);
+    if (typeof d?.dir !== "string") continue;
+    out.delete(d.dir); // told again: among the last ones
+    out.set(d.dir, d.mount);
   }
   return [...out].slice(-PER_SESSION).map(([dir, mount]) => ({ dir, mount }));
 }
@@ -103,13 +114,13 @@ export function toldFolders(events: readonly SessionEvent[]): { dir: string; mou
 export async function outsideWork(s: OutsideSession, taken: readonly string[]): Promise<OutsideWork[]> {
   const tools = turnTools(s.events);
   if (!tools.commands.length && !tools.edited.length) return [];
-  const own = s.mounts.map((m) => path.resolve(m.dir));
+  const own = s.mounts.map((m) => real(m.dir));
   const told = new Set(toldFolders(s.events).map((f) => f.dir));
   const mountOf = new Map<string, string>();
   for (const m of s.mounts) for (const dir of await checkoutsOf(m.repoRoot)) if (!mountOf.has(dir)) mountOf.set(dir, m.name);
-  const others = new Set([...own, ...taken.map((d) => path.resolve(d))]);
+  const others = new Set([...own, ...taken.map(real)]);
   const out: OutsideWork[] = [];
-  for (const dir of foldersNamed(tools, [...new Set([...own, ...mountOf.keys()])], s.cwd)) {
+  for (const dir of foldersNamed(tools, [...new Set([...own, ...mountOf.keys()])], real(s.cwd))) {
     if (others.has(dir) || told.has(dir)) continue;
     const found = await workIn(dir, mountOf.get(dir)!);
     if (found && (await touchedSince(dir, found.paths, tools.since))) out.push(found.work);
@@ -119,7 +130,7 @@ export async function outsideWork(s: OutsideSession, taken: readonly string[]): 
 
 /** What the folders told before hold now: one that landed, was removed or became a session's own is left out. */
 export async function outsideNow(events: readonly SessionEvent[], taken: readonly string[]): Promise<OutsideWork[]> {
-  const held = new Set(taken.map((d) => path.resolve(d)));
+  const held = new Set(taken.map(real));
   const all = await Promise.all(toldFolders(events).map(async ({ dir, mount }) => (held.has(dir) || !existsSync(dir) ? undefined : workIn(dir, mount))));
   return all.flatMap((w) => w?.work ?? []);
 }

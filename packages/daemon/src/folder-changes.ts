@@ -10,7 +10,7 @@ import { git } from "./git.js";
  * Reads only: no lock on somebody else's index, and nothing its configuration names is run. That includes fetching an object that is missing
  * (`remote.<name>.uploadpack` is a command), and a bare repository hidden among the files of another one, whose configuration comes with a clone.
  */
-const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"];
+const SAFE = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"];
 const plain = (dir: string, args: string[], env: Record<string, string> = {}) => git(dir, [...SAFE, ...args], { GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", ...env });
 
 /**

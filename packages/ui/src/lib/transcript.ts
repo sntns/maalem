@@ -1,7 +1,7 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { readCarried, type Carried } from "@/lib/carried";
 import { describeRule } from "@/lib/protocolText";
-import { toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
+import { compactionOf, toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
   /** `carried`: no person wrote this prompt, it brought these messages of other sessions or notices of Maalem; drawn apart, never as the person's bubble. */
@@ -55,6 +55,10 @@ export type TranscriptItem =
   /** The files a turn changed, or what changed outside one (`outside`); `seq` is the log entry's, to ask for its diff; `ts` is when the picture was taken. */
   | { kind: "changes"; key: string; seq: number; ts: number; parts: TurnPart[]; outside: boolean }
   | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
+  /** The agent summed up the conversation to make room in its context (`before`, `after`: tokens): it remembers less, the log keeps everything. */
+  | { kind: "compaction"; key: string; id: string; state: "running" | "done" | "failed"; before?: number; after?: number }
+  /** Actions of the older conversation whose detail this page has not asked for yet (`whole`). */
+  | { kind: "skipped"; key: string; count: number }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
 
@@ -84,6 +88,7 @@ interface Update {
   entries?: { content: string; status: string }[];
   name?: string;
   rawInput?: unknown;
+  rawOutput?: unknown;
   locations?: { path?: string }[];
   toolName?: string;
   parentToolCallId?: string | null;
@@ -130,13 +135,17 @@ function mergeTool(t: ToolItem, u: Update): void {
 const pasts = new WeakMap<object, { lang: string; items: TranscriptItem[] }>();
 /**
  * `foreign`: a conversation kept by an agent outside Maalem, where nothing says who typed a prompt: every one stays the person's.
+ * `whole`: the seq from which the log has everything; before it, what the agent did is only counted.
  */
-export function buildTranscript(events: SessionEvent[], { foreign = false } = {}): TranscriptItem[] {
+export function buildTranscript(events: SessionEvent[], { foreign = false, whole = 0 }: { foreign?: boolean; whole?: number } = {}): TranscriptItem[] {
   const out: TranscriptItem[] = [];
   const tools = new Map<string, Extract<TranscriptItem, { kind: "tool" }>>();
   const perms = new Map<string, Extract<TranscriptItem, { kind: "permission" }>>();
+  const compactions = new Map<string, Extract<TranscriptItem, { kind: "compaction" }>>();
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
+  /** The message `streaming` is made of: two that follow each other are two answers. */
+  let streamingId: string | undefined;
   /** Where each request that waited for a person is in `out`: its outcome replaces that row. */
   const heldAt = new Map<string, number>();
   /** Each message received, to name it and quote it on the prompt that carried it. */
@@ -152,8 +161,12 @@ export function buildTranscript(events: SessionEvent[], { foreign = false } = {}
     out.push(item);
   };
 
+  /** A turn cut short says nothing more of the compaction it was at. */
+  const settle = () => { for (const c of compactions.values()) if (c.state === "running") c.state = "failed"; };
+
   for (const ev of events) {
     const key = String(ev.seq);
+    if (ev.kind === "turn_end" || ev.kind === "interrupted" || ev.kind === "agent_exit") settle();
     const d = ev.data as Record<string, unknown>;
     switch (ev.kind) {
       case "user_prompt": {
@@ -248,7 +261,8 @@ export function buildTranscript(events: SessionEvent[], { foreign = false } = {}
         }
         if (u.sessionUpdate === "agent_message_chunk" || u.sessionUpdate === "agent_thought_chunk") {
           const kind = u.sessionUpdate === "agent_thought_chunk" ? "thought" : "agent";
-          const reuse = streaming && streaming.kind === kind ? streaming : null;
+          const reuse = streaming && streaming.kind === kind && (!u.messageId || !streamingId || u.messageId === streamingId) ? streaming : null;
+          streamingId = u.messageId;
           const cur: Streaming = reuse ?? (kind === "agent" ? { kind: "agent", key, text: "", ts: ev.ts } : { kind: "thought", key, text: "" });
           if (!reuse) {
             streaming = cur;
@@ -256,6 +270,20 @@ export function buildTranscript(events: SessionEvent[], { foreign = false } = {}
           }
           if (cur.kind === "agent") cur.ts = ev.ts;
           cur.text += (Array.isArray(u.content) ? undefined : u.content?.text) ?? "";
+        } else if (u.toolCallId && compactionOf(u)) {
+          let c = compactions.get(u.toolCallId);
+          if (!c) {
+            streaming = null;
+            compactions.set(u.toolCallId, (c = { kind: "compaction", key, id: u.toolCallId, state: "running" }));
+            out.push(c);
+          }
+          Object.assign(c, compactionOf(u), u.status === "completed" ? { state: "done" } : u.status === "failed" ? { state: "failed" } : {});
+        } else if (u.sessionUpdate === "tool_call" && u.toolCallId && ev.seq < whole) {
+          if (toolMetaOf(u).parentId) break; // a subagent's: its own call is counted
+          streaming = null;
+          const last = out.at(-1);
+          if (last?.kind === "skipped") last.count++;
+          else out.push({ kind: "skipped", key, count: 1 });
         } else if (u.sessionUpdate === "tool_call" && u.toolCallId) {
           streaming = null;
           const t: ToolItem = { kind: "tool", key, id: u.toolCallId, title: "", toolKind: "other", status: "pending", diffs: [], children: [], startedAt: ev.ts };
@@ -356,13 +384,13 @@ export function buildTranscript(events: SessionEvent[], { foreign = false } = {}
         restart("resumed", { kind: "note", key, text: t("transcriptLib.resumed") });
         break;
       case "imported": {
-        const before = d as { entries?: SessionEvent[]; earlier?: number };
+        const before = d as { entries?: SessionEvent[]; earlier?: number; reduced?: boolean };
         // its numbering is its own: keep its keys apart from this log's
         const own = <T extends TranscriptItem>(i: T): T => ({ ...i, key: `i${i.key}`, ...(i.kind === "tool" ? { children: i.children.map(own) } : {}) });
         if (before.earlier) out.push({ kind: "note", key: `${key}-cut`, text: t("transcriptLib.importedCut") });
         // a whole past conversation that never changes: not read again at every word the agent writes
         const lang = i18n.global.locale.value;
-        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? [], { foreign: true }).map(own);
+        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? [], { foreign: true, ...(before.reduced ? { whole: Infinity } : {}) }).map(own);
         pasts.set(d, { lang, items: read });
         out.push(...read, { kind: "note", key, text: t("transcriptLib.importedEnd") });
         break;

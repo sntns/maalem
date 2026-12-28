@@ -233,3 +233,40 @@ describe("what agents do to other sessions", () => {
     expect(item).toMatchObject({ kind: "agentAction", role: "spawnedBy", session: "p", onBehalfOf: "u1" });
   });
 });
+
+test("two answers with nothing between them are two, one in pieces is one", () => {
+  const said = (seq: number, messageId: string | undefined, text: string): SessionEvent => ({ seq, ts: seq, kind: "update", data: { sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } } });
+  const texts = (l: SessionEvent[]) => buildTranscript(l).map((i) => ("text" in i ? i.text : i.kind));
+  expect(texts([said(1, "a", "It is "), said(2, "a", "yours."), said(3, "b", "The plan is back.")])).toEqual(["It is yours.", "The plan is back."]);
+  expect(texts([said(1, undefined, "It is "), said(2, undefined, "yours.")])).toEqual(["It is yours."]); // an agent that names none
+});
+
+describe("a context summed up by the agent", () => {
+  const up = (seq: number, data: object): SessionEvent => ({ seq, ts: seq, kind: "update", data });
+  const start = up(2, { sessionUpdate: "tool_call", toolCallId: "c", title: "Compact conversation", kind: "think", status: "in_progress", toolName: "compact" });
+  test("is a line of its own, not one more action: under way, then with its figures", () => {
+    expect(buildTranscript([start])).toEqual([{ kind: "compaction", key: "2", id: "c", state: "running" }]);
+    const done = [start, up(3, { sessionUpdate: "tool_call_update", toolCallId: "c", status: "completed", toolName: "compact" }), up(4, { sessionUpdate: "tool_call_update", toolCallId: "c", toolName: "compact", rawOutput: { trigger: "automatic", preTokens: 467713, postTokens: 34677 } })];
+    expect(buildTranscript(done)).toEqual([{ kind: "compaction", key: "2", id: "c", state: "done", before: 467713, after: 34677 }]);
+    expect(buildTranscript(done, { whole: 10 })).toHaveLength(1); // in the older part too
+  });
+  test("does not stay under way when the turn was cut short", () => {
+    expect(buildTranscript([start, { seq: 3, ts: 3, kind: "turn_end", data: { stopReason: "end_turn" } }])).toMatchObject([{ state: "failed" }]);
+  });
+  test("says when it failed", () => {
+    expect(buildTranscript([start, up(3, { sessionUpdate: "tool_call_update", toolCallId: "c", status: "failed", toolName: "compact" })])).toMatchObject([{ state: "failed" }]);
+  });
+});
+
+describe("an older conversation whose actions were not loaded", () => {
+  const up = (seq: number, data: object): SessionEvent => ({ seq, ts: seq, kind: "update", data });
+  const said = (seq: number, text: string) => up(seq, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+  const call = (seq: number, o = {}) => up(seq, { sessionUpdate: "tool_call", toolCallId: `t${seq}`, title: "Terminal", status: "pending", ...o });
+  const log = [{ seq: 1, ts: 1, kind: "user_prompt", data: { text: "go", by: "u" } }, said(2, "I look."), call(3), call(4), call(5, { parentToolCallId: "t4" }), said(6, "Found."), call(7), said(8, "Done.")];
+  test("shows what was said, and only counts what was done", () => {
+    expect(buildTranscript(log, { whole: 7 }).map((i) => (i.kind === "skipped" ? i.count : "text" in i ? i.text : i.kind))).toEqual(["go", "I look.", 2, "Found.", "tool", "Done."]);
+  });
+  test("counts nothing once everything is there", () => {
+    expect(buildTranscript(log).filter((i) => i.kind === "skipped")).toEqual([]);
+  });
+});

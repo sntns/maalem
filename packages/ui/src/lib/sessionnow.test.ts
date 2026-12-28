@@ -1,7 +1,7 @@
 import type { SessionEvent } from "@maalem/protocol";
 import { describe, expect, it } from "vitest";
 import type { AttentionItem } from "./attention";
-import { doing, lastAsked, sessionLine, sinceWhen, turnSpan } from "./sessionnow";
+import { doing, lastAsked, latestSpan, sessionLine, sinceWhen, turnSpan } from "./sessionnow";
 
 const NOW = new Date(2026, 11, 28, 15, 0).getTime();
 const MIN = 60_000, H = 60 * MIN;
@@ -27,8 +27,19 @@ describe("what a session is at", () => {
     expect(line("working", { span: { start: NOW - 6 * MIN, end: NOW - 9 * H }, unread: 4 })).toBe("Au travail, 6 min");
     expect(line("idle", { unread: 1, span: { end: NOW - 5 * MIN } })).toBe("A fini, à relire");
     expect(line("idle", { item: item("done"), span: { end: NOW - 5 * MIN } })).toBe("A fini, 5 min");
-    expect(line("suspended", { span: { end: NOW - 20 * H } })).toBe("En pause, hier");
-    expect(line("idle")).toBe("En pause, hier"); // never ran: since it was made
+    expect(line("suspended", { span: { end: NOW - 20 * H } })).toBe("A fini, hier");
+    expect(line("idle")).toBe("Prête"); // never ran, or its log is not there yet: no time is better than a wrong one
+  });
+  it("says so when the daemon stopped under its last turn", () => {
+    const o = { turnStartedAt: NOW - 5 * MIN, turnEndedAt: NOW - 3 * H };
+    expect(sessionLine(s("suspended", o), { span: latestSpan(o, {}), unread: 4, now: NOW })).toBe("Interrompue, 5 min");
+  });
+  it("is not fooled by a log that is still loading", () => {
+    const list = { turnStartedAt: NOW - 3 * MIN, turnEndedAt: NOW - 2 * MIN };
+    const span = latestSpan(list, { start: NOW - 15 * H, end: NOW - 15 * H });
+    expect(sessionLine(s("idle", list), { span, unread: 0, now: NOW })).toBe("A fini, 2 min");
+    expect(latestSpan({}, { start: 1, end: 2 })).toEqual({ start: 1, end: 2 }); // an older daemon says nothing
+    expect(latestSpan(list, { start: NOW })).toEqual({ start: NOW, end: NOW - 2 * MIN }); // the event came before the list
   });
 });
 

@@ -22,8 +22,10 @@ export const transcriptFr = {
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     older: {
-      load: "Charger les échanges plus anciens",
-      loading: "Chargement des échanges plus anciens…",
+      load: "Charger le détail des échanges plus anciens",
+      loading: "Chargement du détail…",
+      skipped: "{count} action | {count} actions",
+      show: "Voir le détail",
     },
     load: {
       connecting: "Connexion au démon…",
@@ -236,6 +238,11 @@ export const transcriptFr = {
     autoDenied: "Refusé par une règle ({rule}) : {what}",
     turnEnd: "fin du tour ({reason})",
     resumed: "session reprise, contexte de l'agent restauré",
+    compacting: "Résume la conversation pour faire de la place",
+    compacted: "Contexte résumé",
+    compactedBy: "Contexte résumé : {before} → {after} tokens",
+    compactFailed: "Le résumé du contexte n'a pas abouti",
+    compactTitle: "L'agent approchait de la limite de sa mémoire : il continue avec un résumé de la conversation, et peut avoir oublié des détails. Ici, tout est conservé.",
     contextLost: "contexte de l'agent perdu: nouvelle conversation dans le même worktree",
   },
   agentRow: {

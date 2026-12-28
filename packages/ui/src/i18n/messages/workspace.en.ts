@@ -16,8 +16,7 @@ export const workspaceEn: typeof workspaceFr = {
     unattendedTitle: "{mode} mode: agents act without asking you.",
     unattendedWarning: "Only for repositories and a machine you can afford to lose.",
     changeMode: "Change the mode",
-    previewHint: "The views shown under the title of each session, after Code, Files, Checks and Pull request. The others stay in \"More\".",
-    previewLast: "At least one tab must stay visible.",
+    previewHint: "The views always shown under the title of each session, after Code, Files, Checks and Pull request. The others stay in \"More\", and a view the agent opens is added to its session.",
     addRule: "Add a rule",
     rulesHelp: "A denial always wins. With no rule, you are asked.",
     rulesMore:

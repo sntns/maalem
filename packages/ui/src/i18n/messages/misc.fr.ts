@@ -159,7 +159,7 @@ export const miscFr = {
     preview: {
       tabs: {
         label: "Onglets des sessions",
-        description: "Les vues montrées sous le titre d'une session.",
+        description: "Les vues toujours montrées sous le titre d'une session, en plus du code. Les autres restent dans « Plus ».",
       },
     },
     review: {

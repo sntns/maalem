@@ -293,6 +293,9 @@ export interface SessionSummary {
   /** Directory the agent runs in: the worktree itself (one repo) or a folder holding one worktree per repo. */
   cwd: string;
   createdAt: number;
+  /** When its last turn was asked for and when a turn last ended: known with the list, before the page has the session's log. */
+  turnStartedAt?: number;
+  turnEndedAt?: number;
   /** Shell command that goes on with this conversation in the agent's own program, once something was said. */
   continueCommand?: string;
   pendingApprovals: number;

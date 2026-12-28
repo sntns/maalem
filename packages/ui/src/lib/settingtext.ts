@@ -25,7 +25,6 @@ export function useSettingText() {
       return o ? option(d, o) : String(v);
     }
     if (d.key === "sessions.defaultAgent") return store.agents.find((a) => a.id === v)?.label ?? String(v);
-    if (d.key === "preview.tabs") return v === "" ? t("page.all") : String(v);
     if (v === "" || (v === 0 && d.key.startsWith("budget."))) return t("page.none");
     return d.type === "number" && d.unit ? `${v} ${d.unit}` : String(v);
   }

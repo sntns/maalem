@@ -24,8 +24,10 @@ export const transcriptEn: typeof transcriptFr = {
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
     older: {
-      load: "Load older exchanges",
-      loading: "Loading older exchanges…",
+      load: "Load the detail of older exchanges",
+      loading: "Loading the detail…",
+      skipped: "{count} action | {count} actions",
+      show: "Show the detail",
     },
     load: {
       connecting: "Connecting to the daemon…",
@@ -238,6 +240,11 @@ export const transcriptEn: typeof transcriptFr = {
     autoDenied: "Denied by a rule ({rule}): {what}",
     turnEnd: "turn ended ({reason})",
     resumed: "session resumed, agent context restored",
+    compacting: "Summing up the conversation to make room",
+    compacted: "Context summarised",
+    compactedBy: "Context summarised: {before} → {after} tokens",
+    compactFailed: "The context was not summarised",
+    compactTitle: "The agent was close to the limit of its memory: it goes on with a summary of the conversation and may have forgotten details. Everything is kept here.",
     contextLost: "agent context lost: new conversation in the same worktree",
   },
   agentRow: {

@@ -81,10 +81,9 @@ const recipeText = (r: (typeof store.wsRecipes)[number]) =>
 // ---- the Preview's tabs
 const allKeys = computed(() => allPreviewEntries.value.map((e) => e.key));
 const enabledKeys = computed(() => enabledPreviewKeys(store.setting<string>("preview.tabs"), allKeys.value));
-const last = (key: string) => enabledKeys.value.length === 1 && enabledKeys.value.includes(key);
 function togglePreview(key: string) {
   const next = enabledKeys.value.includes(key) ? enabledKeys.value.filter((k) => k !== key) : allKeys.value.filter((k) => k === key || enabledKeys.value.includes(k));
-  store.setSetting("workspace", "preview.tabs", next.length === allKeys.value.length ? null : next.join(","));
+  store.setSetting("workspace", "preview.tabs", next.length ? next.join(",") : null);
 }
 
 // ---- the workspace itself
@@ -153,7 +152,7 @@ const others = computed(() => otherSettings(store.settingSchema));
   <PageSection :title="t('workspacePage.sections.preview')" place="preview" :hint="t('workspaceView.previewHint')">
     <div data-place="preview.tabs" class="grid md:grid-cols-2">
       <PageRow v-for="(e, i) in allPreviewEntries" :key="e.key" compact :label="e.label" :class="[i > 0 && 'max-md:border-t', i > 1 && 'md:border-t', i % 2 === 0 && 'md:border-r', 'border-border/80']">
-        <Switch :model-value="enabledKeys.includes(e.key)" :disabled="!store.isAdmin || last(e.key)" :aria-label="e.label" :title="last(e.key) ? t('workspaceView.previewLast') : undefined" @update:model-value="togglePreview(e.key)" />
+        <Switch :model-value="enabledKeys.includes(e.key)" :disabled="!store.isAdmin" :aria-label="e.label" @update:model-value="togglePreview(e.key)" />
       </PageRow>
     </div>
   </PageSection>

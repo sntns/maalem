@@ -163,6 +163,8 @@ describe("Session against an in-memory agent", () => {
     const end = s.events.find((e) => e.kind === "turn_end")!;
     expect(end.data).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 3 } });
     expect(s.title).toBe("add a test");
+    // the list says when, so that a page need not wait for the log
+    expect(s.summary()).toMatchObject({ turnStartedAt: s.events.find((e) => e.kind === "user_prompt")!.ts, turnEndedAt: end.ts });
   });
 
   test("a turn the agent rejects fails the session and says why", async () => {

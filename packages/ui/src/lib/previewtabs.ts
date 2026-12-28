@@ -1,9 +1,7 @@
-/** Setting `preview.tabs` (workspace scope): the views in the row of tabs of a session, comma-separated; empty = all. */
+/** Setting `preview.tabs` (workspace scope): the views always in the row of tabs of a session, comma-separated; empty = none, they are all in "More". */
 export const enabledPreviewKeys = (setting: string | undefined, all: string[]): string[] => {
-  const wanted = (setting ?? "").split(",").map((k) => k.trim()).filter(Boolean);
-  if (!wanted.length) return all;
-  const kept = all.filter((k) => wanted.includes(k));
-  return kept.length ? kept : all; // a list naming nothing that exists never hides everything
+  const wanted = (setting ?? "").split(",").map((k) => k.trim());
+  return all.filter((k) => wanted.includes(k));
 };
 
 /**

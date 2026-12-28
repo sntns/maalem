@@ -155,10 +155,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const tellWatcher = (ws: WebSocket) => {
     const open = listSessions().filter((s) => s.state !== "closed" && !s.reviewOf);
     const turnEnds: Record<string, number> = {};
-    for (const s of open) {
-      const end = sessions.get(s.id)?.events.findLast((e) => e.kind === "turn_end");
-      if (end) turnEnds[s.id] = end.ts;
-    }
+    for (const s of open) if (s.turnEndedAt !== undefined) turnEnds[s.id] = s.turnEndedAt;
     const text = JSON.stringify({ t: "waiting", sessions: open, handoffs: store.coordination.pendingHandoffs(), turnEnds } satisfies ServerMessage);
     if (told.get(ws) === text) return;
     told.set(ws, text);

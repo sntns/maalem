@@ -1,4 +1,4 @@
-import type { SessionEvent } from "@maalem/protocol";
+import { compactionOf, toolMetaOf, type SessionEvent, type ToolMetaFields } from "@maalem/protocol";
 import { slimEvent } from "./slim.js";
 
 /**
@@ -7,14 +7,16 @@ import { slimEvent } from "./slim.js";
  * session never loaded at all.
  */
 export const REPLAY_BATCH = 256 * 1024;
-/** How much of the conversation a first load brings; what was said before is sent when asked (`log_earlier`). */
+/** How much of the conversation a first load brings whole; before that, what was said comes too, and what was done only when asked (`log_earlier`). */
 export const REPLAY_RECENT = 512 * 1024;
 
-const updateOf = (ev: SessionEvent) => {
+type Update = ToolMetaFields & { sessionUpdate?: string; messageId?: string; content?: { type?: string; text?: string }; rawOutput?: unknown };
+const dataOf = (ev: SessionEvent): Update | undefined => {
   if (ev.kind !== "update") return undefined;
-  const data = ev.data as { sessionUpdate?: string; update?: { sessionUpdate?: string } } | undefined;
-  return (data?.update ?? data)?.sessionUpdate;
+  const data = ev.data as (Update & { update?: Update }) | undefined;
+  return data?.update ?? data;
 };
+const updateOf = (ev: SessionEvent) => dataOf(ev)?.sessionUpdate;
 const isCommandList = (ev: SessionEvent) => updateOf(ev) === "available_commands_update";
 
 /**
@@ -22,7 +24,25 @@ const isCommandList = (ev: SessionEvent) => updateOf(ev) === "available_commands
  * checks, turns…), so it is always sent.
  */
 const CONTENT = new Set(["tool_call_update", "agent_message_chunk", "agent_thought_chunk"]);
-const isContent = (ev: SessionEvent) => ev.kind === "agent_log" || ev.kind === "imported" || CONTENT.has(updateOf(ev) ?? "");
+const isContent = (ev: SessionEvent) => ev.kind === "agent_log" || ev.kind === "imported" || (CONTENT.has(updateOf(ev) ?? "") && !compactionOf(dataOf(ev)));
+/** What the agent told the person (not what one of its subagents said): little, and a conversation without it reads as lost. */
+const isSaid = (ev: SessionEvent) => updateOf(ev) === "agent_message_chunk" && !toolMetaOf(dataOf(ev)).parentId;
+/** What a first load leaves out of the older conversation, and `earlierBatches` brings. */
+const isLeftOut = (ev: SessionEvent) => isContent(ev) && !isSaid(ev);
+
+/**
+ * An answer is stored a few words at a time, each with ten times its weight around it: the pieces that follow each other become one
+ * event, at the place of the last (the page's cursor moves past them all).
+ */
+function joinSaid(events: SessionEvent[]): SessionEvent[] {
+  const out: SessionEvent[] = [];
+  for (const ev of events) {
+    const last = out.at(-1), a = last && isSaid(last) ? dataOf(last) : undefined, b = isSaid(ev) ? dataOf(ev) : undefined;
+    if (a && b && a.messageId === b.messageId && typeof a.content?.text === "string" && typeof b.content?.text === "string") out[out.length - 1] = { ...ev, data: { ...b, content: { ...b.content, text: a.content.text + b.content.text } } };
+    else out.push(ev);
+  }
+  return out;
+}
 
 const isMessage = (ev: SessionEvent) => ev.kind === "user_prompt" || updateOf(ev) === "user_message_chunk";
 
@@ -46,11 +66,17 @@ function recentStart(log: Sized[], budget: number): number {
   return 0;
 }
 
+/** What was said before a conversation was imported is one event: the same cut inside it (`reduced`), replaced by the whole one when asked. */
+function saidBefore(ev: SessionEvent): SessionEvent {
+  const d = ev.data as { entries?: SessionEvent[] };
+  return { ...ev, data: { ...d, entries: joinSaid((d.entries ?? []).filter((e) => !isLeftOut(e))), reduced: true } };
+}
+
 export interface ReplayBatch {
   list: SessionEvent[];
   /** How many events follow this batch. */
   left: number;
-  /** Set when older content was left out: the conversation is whole from this seq on. */
+  /** Set when older content was left out: before this seq the conversation has what was said, not what was done. */
   from?: number;
 }
 
@@ -79,8 +105,8 @@ function cut(log: Sized[], max: number, from?: number): ReplayBatch[] {
 }
 
 /**
- * The events after `after`, in batches of about `max` characters. With `recent`, a first load (`after` = 0) leaves out the
- * conversation older than about that many characters.
+ * The events after `after`, in batches of about `max` characters. With `recent`, a first load (`after` = 0) brings the last part of
+ * the conversation whole, about that many characters, and of what is older only what was said.
  */
 export function replayBatches(events: readonly SessionEvent[], after: number, { max = REPLAY_BATCH, recent }: { max?: number; recent?: number } = {}): ReplayBatch[] {
   const unseen = events.filter((e) => e.seq > after);
@@ -88,11 +114,11 @@ export function replayBatches(events: readonly SessionEvent[], after: number, { 
   const lastCommands = unseen.findLast(isCommandList);
   const fresh = sized(unseen.filter((e) => e === lastCommands || !isCommandList(e)));
   const start = recent === undefined || after > 0 ? 0 : recentStart(fresh, recent);
-  const older = new Set(fresh.slice(0, start).filter((x) => isContent(x.ev)));
-  if (!older.size) return cut(fresh, max);
-  return cut(fresh.filter((x) => !older.has(x)), max, fresh[start]!.ev.seq);
+  const older = fresh.slice(0, start).map((x) => x.ev);
+  if (!older.some(isLeftOut)) return cut(fresh, max);
+  return cut([...sized(joinSaid(older.flatMap((e) => (e.kind === "imported" ? [saidBefore(e)] : isLeftOut(e) ? [] : [e])))), ...fresh.slice(start)], max, fresh[start]!.ev.seq);
 }
 
-/** What a first load left out: the conversation before `before`. */
+/** What a first load left out of the conversation before `before`. */
 export const earlierBatches = (events: readonly SessionEvent[], before: number, max = REPLAY_BATCH): ReplayBatch[] =>
-  cut(sized(events.filter((e) => e.seq < before && isContent(e))), max);
+  cut(sized(events.filter((e) => e.seq < before && isLeftOut(e))), max);

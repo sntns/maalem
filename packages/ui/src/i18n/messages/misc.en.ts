@@ -160,7 +160,7 @@ export const miscEn: typeof miscFr = {
     preview: {
       tabs: {
         label: "Session tabs",
-        description: "The views shown under the title of a session.",
+        description: "The views always shown under a session's title, besides the code. The others stay in “More”.",
       },
     },
     review: {

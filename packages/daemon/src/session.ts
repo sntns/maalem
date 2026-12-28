@@ -147,6 +147,9 @@ export class Session {
   private options: AgentOptions;
   private changes: TurnChanges;
 
+  private turnStartedAt?: number;
+  private turnEndedAt?: number;
+
   /** The daemon is about to bring this session back (it does so one by one): a stop before its turn must not make it forget. */
   resumeDue = false;
 
@@ -165,6 +168,8 @@ export class Session {
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
     this.queued = foldPromptQueue(init.events);
+    this.turnStartedAt = init.events.findLast((e) => e.kind === "user_prompt")?.ts;
+    this.turnEndedAt = init.events.findLast((e) => e.kind === "turn_end")?.ts;
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
@@ -386,6 +391,8 @@ export class Session {
     const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
     this.events.push(e);
     this.queued = applyQueueEvent(this.queued, e);
+    if (kind === "user_prompt") this.turnStartedAt = e.ts;
+    else if (kind === "turn_end") this.turnEndedAt = e.ts;
     if (!this.deleted) {
       try {
         if (row && Object.keys(row).length) this.store.transaction(() => { this.store.sessions.updateSession(this.id, row); this.store.events.insertEvent(this.id, e); });
@@ -435,6 +442,8 @@ export class Session {
       mounts: this.mountInfos(),
       cwd: this.cwd,
       createdAt: this.createdAt,
+      ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
+      ...(this.turnEndedAt !== undefined ? { turnEndedAt: this.turnEndedAt } : {}),
       ...(this.continueCommand() ? { continueCommand: this.continueCommand()! } : {}),
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,

@@ -59,7 +59,7 @@ export const proofViews = computed<SessionView[]>(() => {
     ...(store.selected?.reviewOf ? [] : [{ key: "delivery", panel: "delivery", label: t("sessionTabs.pullRequest"), icon: GitPullRequest } as const]),
   ];
 });
-/** The views in the row, then those only named in "More": the workspace's choice, never what happens to run. */
+/** The views in the row, then those only named in "More": the workspace's choice and what the agent asked for, never what happens to run. */
 export const rowViews = computed<SessionView[]>(() => [...proofViews.value, ...rowPreviewEntries.value.map(previewView)]);
 export const moreViews = computed<SessionView[]>(() => morePreviewEntries.value.map(previewView));
 export const transcriptView = computed<SessionView>(() => ({ key: "transcript", panel: "transcript", label: t("session.transcript"), icon: MessagesSquare }));

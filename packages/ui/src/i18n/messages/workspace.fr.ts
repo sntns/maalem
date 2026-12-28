@@ -14,8 +14,7 @@ export const workspaceFr = {
     unattendedTitle: "Mode {mode} : les agents agissent sans vous demander.",
     unattendedWarning: "À réserver à des dépôts et une machine dont vous acceptez la perte.",
     changeMode: "Changer le mode",
-    previewHint: "Les vues montrées sous le titre de chaque session, après Code, Fichiers, Vérifications et Pull request. Les autres restent dans « Plus ».",
-    previewLast: "Au moins un onglet doit rester affiché.",
+    previewHint: "Les vues toujours montrées sous le titre de chaque session, après Code, Fichiers, Vérifications et Pull request. Les autres restent dans « Plus », et une vue que l'agent ouvre s'ajoute à sa session.",
     addRule: "Ajouter une règle",
     rulesHelp: "Un refus l'emporte toujours. Sans règle, la demande vous est posée.",
     rulesMore:

@@ -23,8 +23,8 @@ const row = async () => [...(await render(SessionTabs)).matchAll(/data-view="([^
 const PROOF = ["review", "files", "checks", "delivery"];
 
 describe("the row of tabs of a session", () => {
-  it("starts with the code and what judges it, then every view while the workspace chose none", async () => {
-    expect(await row()).toEqual([...PROOF, "preview:web", "preview:api", "preview:services", "preview:ext:vm:vm", "preview:ext:maps:maps", "preview:artifacts"]);
+  it("starts with the code and what judges it, and only that while the workspace chose none", async () => {
+    expect(await row()).toEqual(PROOF);
   });
   it("shows the workspace's choice and names the others in More", async () => {
     store.setting = () => "api";

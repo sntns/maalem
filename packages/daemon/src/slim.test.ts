@@ -17,4 +17,12 @@ describe("slimEvent", () => {
     expect(slimEvent(ev)).toBe(ev);
     expect(slimValue(text)).toBe(text);
   });
+  test("shortens what the agent repeats in its own `_meta`, and keeps the short facts there", () => {
+    const text = "a line of output\n".repeat(1000);
+    const ev = { seq: 1, data: { content: [{ content: { text } }], _meta: { claudeCode: { toolName: "Bash", parentToolUseId: "p", toolResponse: { stdout: text, interrupted: false } } } } };
+    const out = slimEvent(ev);
+    expect(out.data._meta.claudeCode).toEqual({ toolName: "Bash", parentToolUseId: "p", toolResponse: { stdout: "", interrupted: false } });
+    expect(out.data.content[0]!.content.text).toBe(text);
+    expect(ev.data._meta.claudeCode.toolResponse.stdout).toBe(text);
+  });
 });

@@ -53,7 +53,7 @@ describe("createSessionLog", () => {
   test("an older conversation left out is asked for once, and put back in its place", () => {
     const l = createSessionLog();
     l.replay("a", [ev(1), ev(5), ev(6)], 0, 5);
-    expect(l.conversation("a").map((e) => e.seq)).toEqual([5, 6]);
+    expect(l.partial.a).toBe(5);
     expect(l.askEarlier("a")).toBe(5);
     expect(l.askEarlier("a")).toBeUndefined();
     l.earlier("a", [ev(2), ev(3)], 1);

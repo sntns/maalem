@@ -4,7 +4,7 @@ import { openThread } from "@/lib/thread";
 import { useI18n } from "vue-i18n";
 import WorkingIndicator from "./WorkingIndicator.vue";
 import Loading from "./Loading.vue";
-import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, MessageCircleMore, X } from "@lucide/vue";
+import { Brain, CheckCircle2, Circle, ChevronRight, CircleDot, Info, Loader2, MessageCircleMore, X } from "@lucide/vue";
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
 import PromptAttachments from "./PromptAttachments.vue";
@@ -204,6 +204,11 @@ watch(leftOut, async (out) => {
   const el = box.value;
   if (el) el.scrollTop = el.scrollHeight - before;
 });
+function compactionSaid(c: { state: string; before?: number; after?: number }): string {
+  if (c.state !== "done") return t(c.state === "failed" ? "transcriptLib.compactFailed" : "transcriptLib.compacting");
+  const n = (v: number) => (Math.round(v / 1000) * 1000).toLocaleString(locale.value);
+  return c.before && c.after ? t("transcriptLib.compactedBy", { before: n(c.before), after: n(c.after) }) : t("transcriptLib.compacted");
+}
 const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_progress" ? CircleDot : Circle);
 </script>
 
@@ -240,6 +245,11 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <span v-if="b.item.held && store.pendingHandoffs.some((h) => h.id === (b.item as { id: string }).id)" class="shrink-0 text-amber-300">({{ t("transcriptView.messageHeld") }})</span> ·
             <button type="button" class="shrink-0 text-sky-400 hover:underline" :aria-label="t('transcriptView.seeThreadOf', { title: b.item.title || store.sessionLabel(b.item.session) })" @click="openThread(b.item.id)">{{ t("transcriptView.seeThread") }}</button>
           </p>
+          <p v-else-if="b.item.kind === 'compaction'" class="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border" :title="t('transcriptLib.compactTitle')">{{ compactionSaid(b.item) }}</p>
+          <!-- looks like a folded group of actions: opening it asks for them -->
+          <button v-else-if="b.item.kind === 'skipped'" type="button" class="flex w-fit items-center gap-2 rounded px-1.5 py-0.5 text-[0.8125rem] text-muted-foreground hover:bg-accent/50 disabled:opacity-60" :title="t('transcriptView.older.show')" :disabled="!!fetching" @click="loadOlder">
+            <ChevronRight class="size-3.5" aria-hidden="true" />{{ t("transcriptView.older.skipped", { count: b.item.count }, b.item.count) }}
+          </button>
           <AgentActionRow v-else-if="b.item.kind === 'agentAction'" :item="b.item" />
           <div v-else-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
             <!-- named only when it is somebody else -->

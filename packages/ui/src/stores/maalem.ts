@@ -26,7 +26,7 @@ import { t } from "@/i18n";
 import { buildTranscript } from "@/lib/transcript";
 import { byLog } from "@/lib/bylog";
 import { checksState } from "@/lib/checkstate";
-import { turnSpan } from "@/lib/sessionnow";
+import { latestSpan, turnSpan } from "@/lib/sessionnow";
 import { turnsOf, unreadTurns } from "@/lib/turns";
 import { sessionMeta } from "@/lib/sessionmeta";
 import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
@@ -142,17 +142,12 @@ export const useMaalem = defineStore("maalem", () => {
   const quota = ref<QuotaPoolInfo[] | null>(null);
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
-  const transcript = computed(() => buildTranscript(log.conversation(selectedId.value ?? "")));
+  const transcript = computed(() => buildTranscript(log.events[selectedId.value ?? ""] ?? [], { whole: log.partial[selectedId.value ?? ""] }));
   /**
-   * The selected session's turns, for the turn-by-turn review (lib/turns.ts). Counted over the whole log the page holds: a long
-   * session's first load leaves out only the older conversation's text (`partial`), never its prompts and turns, so the numbers
-   * and what is left to read do not depend on how much of the conversation is drawn (older turns just have no opening sentence).
+   * The selected session's turns, for the turn-by-turn review (lib/turns.ts). A long session's first load leaves out only the detail
+   * of older actions (`partial`), never the prompts, the answers nor the turns: the numbers do not depend on what was loaded.
    */
-  const turns = computed(() => {
-    const id = selectedId.value ?? "";
-    const whole = log.partial[id] === undefined ? transcript.value : buildTranscript(log.events[id] ?? []);
-    return turnsOf((selected.value?.mounts.length ?? 0) > 1, whole);
-  });
+  const turns = computed(() => turnsOf((selected.value?.mounts.length ?? 0) > 1, transcript.value));
   const { attention, everywhere, markSeen, turnOffered, markOffered, notificationOpened, countsOf, elsewhere, openElsewhere, answer } = createAttention({ send, relay: relaySlice, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspaces, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon });
   /** The last turn of each session that ended while this page was open. */
   const liveTurn = ref<Record<string, number>>({});
@@ -166,8 +161,8 @@ export const useMaalem = defineStore("maalem", () => {
   /** The last result of each check in a listed session, and what they come to. */
   const checksOf = (s: { id: string }) => (log.events[s.id]?.length ? checksIn(s.id, log.events[s.id]!) : []);
   const checkStateOf = (s: { id: string }) => checksState(wsChecks.value, checksOf(s));
-  /** When a listed session's current or last turn began and ended. */
-  const spanOf = (s: { id: string }) => (log.events[s.id]?.length ? spanIn(s.id, log.events[s.id]!) : {});
+  /** When a listed session's current or last turn began and ended: from the list, or from the log when it is ahead of it. */
+  const spanOf = (s: SessionSummary) => latestSpan(s, log.events[s.id]?.length ? spanIn(s.id, log.events[s.id]!) : {});
   /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
   const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));
   const cancelQueued = (id: string) => selectedId.value && send({ t: "prompt_cancel", session: selectedId.value, id });

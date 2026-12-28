@@ -28,7 +28,18 @@ export function slimValue(v: unknown): unknown {
   return v;
 }
 
+/** `_meta` is the agent's own (Claude's repeats there the whole result of each command): the page reads short facts in it, never a long text. */
+const META_BIG = 2_000;
+function shortMeta(v: unknown): unknown {
+  if (typeof v === "string") return v.length > META_BIG ? "" : v;
+  if (Array.isArray(v)) return v.map(shortMeta);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shortMeta(x)]));
+  return v;
+}
+
 export const slimEvent = <T extends { data: unknown }>(ev: T): T => {
   const data = slimValue(ev.data);
+  const meta = (data as { _meta?: unknown } | null | undefined)?._meta;
+  if (meta && JSON.stringify(meta).length > META_BIG) return { ...ev, data: { ...(data as object), _meta: shortMeta(meta) } };
   return data === ev.data ? ev : { ...ev, data };
 };

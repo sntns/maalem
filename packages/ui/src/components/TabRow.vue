@@ -4,7 +4,7 @@ import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import Counts from "./Counts.vue";
-import { openMenuUnder } from "@/lib/contextmenu";
+import { openMenuUnder, type MenuItem } from "@/lib/contextmenu";
 import type { TabState, TabTone } from "@/lib/sessionviews";
 import { fitTabs } from "@/lib/tabfit";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ export interface RowTab {
   /** The person cannot drag it. */
   fixed?: boolean;
 }
-const props = defineProps<{ tabs: RowTab[]; more?: RowTab[]; active?: string; label: string; movable?: boolean }>();
+const props = defineProps<{ tabs: RowTab[]; more?: RowTab[]; active?: string; label: string; movable?: boolean; /** What "More" offers after its views. */ also?: MenuItem[] }>();
 const emit = defineEmits<{ pick: [key: string]; menu: [e: MouseEvent, key: string]; move: [key: string, before: string] }>();
 const { t } = useI18n();
 
@@ -50,7 +50,7 @@ function measure() {
     separator: 1,
     gap: Number.parseFloat(style.columnGap) || 0,
     more: Math.max(...width("more")),
-    always: !!props.more?.length,
+    always: !!(props.more?.length || props.also?.length),
     room: row.value.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
   });
 }
@@ -59,7 +59,7 @@ useResizeObserver(row, measure);
 useResizeObserver(ruler, measure); // the font, the zoom or the language changed
 watch(() => [props.tabs, props.more].map((l) => l?.map((x) => `${x.key}${x.keep}`).join()).join("|"), () => nextTick(measure));
 
-const others = (e: MouseEvent) => openMenuUnder(e, hidden.value.map((x) => ({ label: x.label, ...(x.icon ? { icon: x.icon } : {}), ...(x.state ? { hint: x.state.text, waits: x.state.tone === "wait" } : {}), ...(x.key === props.active ? { current: true } : {}), action: () => emit("pick", x.key) })), true);
+const others = (e: MouseEvent) => openMenuUnder(e, hidden.value.map((x) => ({ label: x.label, ...(x.icon ? { icon: x.icon } : {}), ...(x.state ? { hint: x.state.text, waits: x.state.tone === "wait" } : {}), ...(x.key === props.active ? { current: true } : {}), action: () => emit("pick", x.key) } as MenuItem)).concat(props.also?.length ? [{ separator: true }, ...props.also] : []), true);
 
 const dragging = ref(""), over = ref("");
 function drop(before: string) {
@@ -99,7 +99,7 @@ const look = (on: boolean) => cn(TAB, on ? "font-semibold text-foreground shadow
         </button>
       </template>
     </div>
-    <button v-if="hidden.length" type="button" data-more :class="cn(look(!!opened), !opened && 'text-muted-foreground')" aria-haspopup="menu" :title="opened ? t('sessionTabs.moreTitle') : undefined" @click="others">{{ opened?.label ?? t("sessionTabs.more") }}<ChevronDown class="size-3.5" /></button>
+    <button v-if="hidden.length || also?.length" type="button" data-more :class="cn(look(!!opened), !opened && 'text-muted-foreground')" aria-haspopup="menu" :title="opened ? t('sessionTabs.moreTitle') : undefined" @click="others">{{ opened?.label ?? t("sessionTabs.more") }}<ChevronDown class="size-3.5" /></button>
     <!-- every name at its widest, never seen: what the row's room is measured with -->
     <div ref="ruler" class="pointer-events-none invisible absolute left-0 top-0 flex h-0" aria-hidden="true">
       <span v-for="x in tabs" :key="x.key" data-tab :class="cn(TAB, 'font-semibold')">{{ x.label }}<span v-if="x.longest" :class="cn(STATE, 'grid')"><span v-for="l in x.longest" :key="l" class="col-start-1 row-start-1">{{ l }}</span></span></span>

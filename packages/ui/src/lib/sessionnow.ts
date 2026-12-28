@@ -13,10 +13,20 @@ export function turnSpan(events: SessionEvent[]): { start?: number; end?: number
   return { ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) };
 }
 
+/**
+ * The daemon says both times with the list of sessions; the log says them too, but while it loads its last turn is an old one ("15 h" for
+ * a session that had just answered): whichever is later is right.
+ */
+export function latestSpan(s: Pick<SessionSummary, "turnStartedAt" | "turnEndedAt">, log: { start?: number; end?: number }): { start?: number; end?: number } {
+  const start = Math.max(s.turnStartedAt ?? 0, log.start ?? 0), end = Math.max(s.turnEndedAt ?? 0, log.end ?? 0);
+  return { ...(start ? { start } : {}), ...(end ? { end } : {}) };
+}
+
 /** What the agent's running call says it does, "" between two calls (`roots`: the worktrees, left out of the paths). */
 export function doing(events: SessionEvent[], roots: string[]): string {
   const from = events.findLastIndex((e) => e.kind === "user_prompt");
-  const running = buildTranscript(events.slice(from + 1)).findLast((i) => i.kind === "tool" && (i.status === "in_progress" || i.status === "pending"));
+  const running = buildTranscript(events.slice(from + 1)).findLast((i) => (i.kind === "tool" && (i.status === "in_progress" || i.status === "pending")) || (i.kind === "compaction" && i.state === "running"));
+  if (running?.kind === "compaction") return t("transcriptLib.compacting");
   if (running?.kind !== "tool") return "";
   const { verb, target } = toolLabel(running, roots);
   return [verb, target].filter(Boolean).join(" ");
@@ -47,7 +57,7 @@ export function sinceWhen(ts: number | undefined, now: number): string {
 }
 
 /** The state of a session in words with since when; what it waits on (`item`, its entry in `attentionItems`) first. */
-export function sessionLine(s: Pick<SessionSummary, "state" | "createdAt" | "pendingApprovals">, o: { item?: AttentionItem; span: { start?: number; end?: number }; unread: number; now: number }): string {
+export function sessionLine(s: Pick<SessionSummary, "state" | "turnStartedAt" | "turnEndedAt" | "pendingApprovals">, o: { item?: AttentionItem; span: { start?: number; end?: number }; unread: number; now: number }): string {
   const since = (what: string, ts?: number) => [t(`sessionNow.${what}`), sinceWhen(ts, o.now)].filter(Boolean).join(", ");
   if (s.state === "closed") return t("sessionNow.closed");
   if (o.item?.kind === "approval" || s.state === "waiting-approval" || s.pendingApprovals > 0) return t("sessionNow.approval");
@@ -55,6 +65,8 @@ export function sessionLine(s: Pick<SessionSummary, "state" | "createdAt" | "pen
   if (o.item?.kind === "handoff") return t("sessionNow.handoff");
   if (s.state === "starting") return t("sessionNow.starting");
   if (s.state === "working") return since("working", o.span.start);
+  // both times of the same list: the turn that was asked for never ended (the daemon stopped under it)
+  if (s.turnStartedAt !== undefined && s.turnStartedAt > (s.turnEndedAt ?? 0)) return since("interrupted", s.turnStartedAt);
   if (o.unread) return t("sessionNow.toReview");
-  return since(o.item?.kind === "done" ? "done" : "paused", o.span.end ?? s.createdAt);
+  return o.span.end === undefined ? t("sessionNow.ready") : since("done", o.span.end);
 }

@@ -104,7 +104,8 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
 export interface StartedSession {
   id: string;
   state: string;
-  setConfigOption(configId: string, value: string | boolean): Promise<void>;
+  /** `grant`: a person chose it (see `Session.setConfigOption`). */
+  setConfigOption(configId: string, value: string | boolean, grant?: { by: string; via: "create" }): Promise<void>;
   note(kind: "error", data: { message: string }): void;
   prompt(text: string, onAccepted: undefined, by: string, origin: undefined, attachments?: AttachmentRef[]): Promise<void>;
   saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]>;
@@ -157,11 +158,12 @@ export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan,
     if (sess.state !== "idle") return;
     const model = plan.racers[i]?.model;
     const { mode, ...others } = plan.options;
-    const set = (id: string, value: string | boolean, what: string) => sess.setConfigOption(id, value).catch((e) => sess.note("error", { message: `could not select the ${what} "${String(value)}": ${msg(e)}` }));
+    const set = (id: string, value: string | boolean, what: string, grant?: { by: string; via: "create" }) => sess.setConfigOption(id, value, grant).catch((e) => sess.note("error", { message: `could not select the ${what} "${String(value)}": ${msg(e)}` }));
     const go = async () => {
       if (model) await set("model", model, "model");
       for (const [id, value] of Object.entries(others)) await set(id, value, `option ${id}`);
-      if (mode !== undefined) await set("mode", mode, "mode");
+      // the person who starts it chooses the mode (theirs or their recipe's, checked by `planStart`): a grant in their name
+      if (mode !== undefined) await set("mode", mode, "mode", { by, via: "create" });
       if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, undefined, await sess.saveAttachments(plan.attachments));
     };
     go().catch(fail);

@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, isUnattendedMode, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -39,6 +39,24 @@ export interface Adoption {
   unattended?: boolean | undefined;
 }
 
+/** What a new session is, besides its repositories. */
+export interface CreateOptions {
+  taskId?: string | undefined;
+  /** User id of whoever starts it (for a sub-session: the person its parent acts for). */
+  createdBy?: string | undefined;
+  workspaceId?: string | undefined;
+  /** Id of the agent provider (default: Claude Code). */
+  agentId?: string | undefined;
+  raceId?: string | undefined;
+  /** A reviewer session: the session it reviews. */
+  reviewOf?: string | undefined;
+  adopt?: Adoption | undefined;
+  /** A sub-session: the session whose agent starts it (recorded on the row and as a `spawned` event). */
+  parentId?: string | undefined;
+  /** The idempotency key the parent's agent gave for it. */
+  spawnKey?: string | undefined;
+}
+
 /** What a session needs from the daemon around it. The app builds one and hands it to every session; tests hand in a fake. */
 export interface SessionServices {
   /** Finds the agent provider (an extension's contribution) by id. */
@@ -57,6 +75,8 @@ export interface SessionServices {
   rulesFor?(workspaceId: string | undefined): ApprovalRule[];
   /** The permission mode the settings ask new sessions to start in (undefined: manual). */
   defaultMode?(workspaceId: string | undefined): string | undefined;
+  /** Who granted that default: `setting:<scope>` of the layer that sets it (undefined: none, or not known). */
+  defaultModeBy?(workspaceId: string | undefined): string | undefined;
   /** Whether a permission request is one of our own coordination tools (their real gate is the human handoff approval). */
   /** `toolName`: the agent's name for the tool, as its provider reads it. */
   isOwnTool?(params: acp.RequestPermissionRequest, toolName?: string): boolean;
@@ -95,6 +115,8 @@ export class Session {
   raceId?: string;
   /** A reviewer session: the id of the session whose diff it reads. */
   reviewOf?: string;
+  /** A sub-session: the session whose agent started it. */
+  readonly parentId?: string;
   /** The outside session it goes on with (the agent's own id for it, which stays the same when the agent loses the context and begins another). */
   adoptedId?: string;
 
@@ -140,6 +162,7 @@ export class Session {
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
     this.reviewOf = row.review_of ?? undefined;
+    if (row.parent_id) this.parentId = row.parent_id;
     const repoPath = new Map(store.workspaces.listRepos().map((r) => [r.id, r.path]));
     this.mounts = store.sessions.listMounts(row.id).map((m) => ({
       name: m.name, repoId: m.repo_id, repoRoot: repoPath.get(m.repo_id) ?? row.repo_root, dir: m.worktree_dir, branch: m.branch, base: m.base,
@@ -163,6 +186,7 @@ export class Session {
         if (!this.deleted) this.store.sessions.updateSession(this.id, { config: JSON.stringify(chosen) });
       },
       defaultMode: () => this.services.defaultMode?.(this.workspaceId),
+      defaultModeBy: () => this.services.defaultModeBy?.(this.workspaceId),
     }, row.config);
     this.changes = new TurnChanges({ id: this.id, mounts: this.mounts, emit, deleted: () => this.deleted });
     const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
@@ -178,7 +202,8 @@ export class Session {
    * (`<data>/sessions/<id>/<repoName>`), so paths are `<repoName>/<path>`.
    * What fails before the agent is started leaves nothing behind: no worktree, no branch, no transcript prepared for the agent.
    */
-  static async create(repos: RepoInfo[], store: Store, services: SessionServices, taskId?: string, createdBy?: string, workspaceId?: string, agentId = DEFAULT_AGENT, raceId?: string, reviewOf?: string, adopt?: Adoption): Promise<Session> {
+  static async create(repos: RepoInfo[], store: Store, services: SessionServices, o: CreateOptions = {}): Promise<Session> {
+    const { taskId, createdBy, workspaceId, agentId = DEFAULT_AGENT, raceId, reviewOf, adopt, parentId } = o;
     if (!repos.length) throw new Error("a session needs at least one repository");
     const id = randomUUID().slice(0, 8);
     const multi = repos.length > 1;
@@ -256,6 +281,7 @@ export class Session {
       agent: agentId,
       race_id: raceId ?? null,
       review_of: reviewOf ?? null,
+      parent_id: parentId ?? null,
     };
     try {
       store.sessions.createSession(row, made.map((m) => ({ name: m.name, repo_id: m.repoId, worktree_dir: m.dir, branch: m.branch, base: m.base })));
@@ -264,6 +290,7 @@ export class Session {
       throw err;
     }
     const s = new Session(store, services, { row, events: [] });
+    if (parentId) s.emit("spawned", { parent: parentId, by: `agent:${parentId}`, onBehalfOf: createdBy ?? "", ...(o.spawnKey ? { key: o.spawnKey } : {}) });
     if (adopt) {
       s.adoptedId = adopt.id;
       // what an extension read from a record the agent wrote: only plain, short names
@@ -395,6 +422,7 @@ export class Session {
       ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
       ...(this.raceId ? { raceId: this.raceId } : {}),
       ...(this.reviewOf ? { reviewOf: this.reviewOf } : {}),
+      ...(this.parentId ? { parentId: this.parentId } : {}),
       agent: this.agentId,
       mounts: this.mountInfos(),
       cwd: this.cwd,
@@ -580,8 +608,41 @@ export class Session {
     return this.approvals.modeOf(id, optionId);
   }
 
+  /** A person's answer that switches the agent's mode is a grant of that mode (see `unattended`). */
   resolvePermission(id: string, optionId: string | null, by?: string): boolean {
-    return this.approvals.resolve(id, optionId, by);
+    let mode: string | undefined;
+    try {
+      mode = by && optionId ? this.approvals.modeOf(id, optionId) : undefined;
+    } catch {
+      mode = undefined; // not one of the choices shown: never a grant
+    }
+    const answered = this.approvals.resolve(id, optionId, by);
+    if (answered && mode && by) this.emit("mode_granted", { mode, by, via: "permission" });
+    return answered;
+  }
+
+  /** The permission mode the session is in now, as far as Maalem knows (chosen by a person, or switched to by the agent). */
+  get permissionMode(): string | undefined {
+    return this.options.mode;
+  }
+
+  /** How many permission requests wait for a person, and the oldest one. */
+  get pendingApprovals(): number {
+    return this.approvals.size;
+  }
+  get waitingAsk(): PendingAsk | undefined {
+    return this.approvals.first;
+  }
+
+  /**
+   * Does this session's agent act without asking, by a person's will? Only when a person granted it a mode that stops asking
+   * (`mode_granted`: a person, or the admins' default-mode setting; never the agent itself or an adoption), it still runs in such a mode (the agent may have
+   * lowered it), and whoever started it is an active admin now (read at each call: a demoted or revoked owner stops it at once).
+   */
+  unattended(): boolean {
+    const owner = this.createdBy ? this.store.users.getUser(this.createdBy) : undefined;
+    if (!owner || owner.revoked || !isAdminRole(owner.role)) return false;
+    return isUnattendedMode(foldGrantedMode(this.events)?.mode) && isUnattendedMode(this.options.mode);
   }
 
   // ---------- lifecycle ----------
@@ -922,8 +983,16 @@ export class Session {
     this.emit("check_override", { mount, reason, by, detail: describeGate(gate) });
   }
 
-  /** Model, effort, permission mode… : whatever the agent lists in its config options. */
-  async setConfigOption(configId: string, value: string | boolean): Promise<void> {
+  /**
+   * Model, effort, permission mode… : whatever the agent lists in its config options. `grant`: a person chose this (a mode then becomes
+   * a `mode_granted` entry once it is taken, or kept for the end of the turn).
+   */
+  async setConfigOption(configId: string, value: string | boolean, grant?: { by: string; via: "create" | "config" }): Promise<void> {
+    await this.changeOption(configId, value);
+    if (grant && configId === "mode" && typeof value === "string" && value) this.emit("mode_granted", { mode: value, by: grant.by, via: grant.via });
+  }
+
+  private async changeOption(configId: string, value: string | boolean): Promise<void> {
     if (!canChangeOptions(this.state)) {
       this.options.remember(configId, value); // saved at once: a restart during the turn keeps it
       this.options.pending.delete(configId);
@@ -979,6 +1048,7 @@ export function repairRow(row: SessionRow, events: SessionEvent[], store: Pick<S
   if (f.title && f.title !== row.title) patch.title = f.title;
   if (f.mode && f.mode !== row.mode) patch.mode = f.mode;
   if (f.acpSessionId && f.acpSessionId !== row.acp_session_id) patch.acp_session_id = f.acpSessionId;
+  if (f.parent && f.parent !== row.parent_id) patch.parent_id = f.parent;
   // a session closed in the log stays closed even if its row never heard
   if (f.state === "closed" && row.state !== "closed") patch.state = "closed";
   if (!Object.keys(patch).length) return row;

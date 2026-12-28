@@ -137,7 +137,7 @@ async function go(s: Session, text: string, agent = 0): Promise<void> {
   await waitFor("the agent to get the prompt", () => s.state === "working" && (agents[agent]?.turns.length ?? 0) > 0);
 }
 async function start(): Promise<Session> {
-  const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", undefined, "fake");
+  const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: "tester", agentId: "fake" });
   open.push(s);
   return s;
 }
@@ -298,7 +298,7 @@ describe("Session against an in-memory agent", () => {
     const history = { list: async () => [], digest: async () => "", open: async () => { throw new Error("not readable"); }, prepare: async (id: string, _cwd: string, kept?: string) => { asked.push(`prepare ${id} ${kept}`); return id; }, discard: async (id: string, cwd: string) => void asked.push(`discard ${id} ${existsSync(cwd)}`) };
     services.agentFor = (id) => ({ ...base(id)!, history });
     services.keptDir = (agent, id) => `/kept/${agent}/${id}`;
-    const go = (carry: boolean) => Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", "no-such-workspace", "fake", undefined, undefined, { id: "ext-1", carry });
+    const go = (carry: boolean) => Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: "tester", workspaceId: "no-such-workspace", agentId: "fake", adopt: { id: "ext-1", carry } });
     await expect(go(false)).rejects.toThrow();
     expect(asked).toEqual(["prepare ext-1 /kept/fake/ext-1", "discard ext-1 true"]);
     // without the conversation, nobody knows whose uncommitted work it is: nothing is guessed
@@ -553,7 +553,7 @@ describe("Session against an in-memory agent", () => {
       setup(make);
       const plain = services.agentFor;
       services.agentFor = (id) => ({ ...plain(id)!, history: { list: async () => [], digest: async () => "", prepare: async () => "acp-copy", lastOptions: async () => ranWith } });
-      const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", undefined, "fake", undefined, undefined, { id: "ext-1", unattended });
+      const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: "tester", agentId: "fake", adopt: { id: "ext-1", unattended } });
       open.push(s);
       return { s, saved: JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config ?? "{}") as Record<string, unknown> };
     };
@@ -565,6 +565,9 @@ describe("Session against an in-memory agent", () => {
       expect(saved).toEqual({ model: "opus", mode: "auto" });
       expect(s.events.find((e) => e.kind === "adopted")!.data).toMatchObject({ externalId: "ext-1", ranWith: { model: "claude-opus-5-6", mode: "auto" } });
       expect(s.events.filter((e) => e.kind === "mode").at(-1)!.data).toEqual({ mode: "auto" });
+      // the mode it last ran in outside Maalem was nobody's grant here, even with a default-mode setting in place
+      expect(s.events.some((e) => e.kind === "mode_granted")).toBe(false);
+      expect(s.unattended()).toBe(false);
     });
     test("for whoever may not use an unattended mode, it starts in the default one", async () => {
       const { saved } = await adopt(false);
@@ -655,5 +658,128 @@ describe("Session against an in-memory agent", () => {
     const s = await start();
     expect(s.state).toBe("failed");
     expect(s.events.find((e) => e.kind === "error")!.data).toMatchObject({ message: expect.stringContaining("not available") });
+  });
+});
+
+describe("unattended: a mode that stops asking, granted by a person, for an admin's session", () => {
+  const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "d" }, { id: "acceptEdits", name: "e" }, { id: "bypassPermissions", name: "b" }] };
+  const optionMode = (id: string) => (id === "exit-bypass" ? "bypassPermissions" : id === "exit-edits" ? "acceptEdits" : undefined);
+  const user = (id: string, role: "admin" | "member") => {
+    if (store.users.getUser(id)) store.users.updateUser(id, { role });
+    else store.users.insertUser({ id, name: id, role, token: `token-${id}` });
+  };
+  async function startAs(owner: string, o: { parentId?: string; spawnKey?: string } = {}, defaults?: { mode: string; by?: string }): Promise<Session> {
+    setup(() => new FakeAgent({ modes, resume: true }));
+    if (defaults) Object.assign(services, { defaultMode: () => defaults.mode, defaultModeBy: () => defaults.by });
+    const agentFor = services.agentFor;
+    services.agentFor = (id) => ({ ...agentFor(id)!, permissionOptionMode: optionMode });
+    const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, { createdBy: owner, agentId: "fake", ...o });
+    open.push(s);
+    return s;
+  }
+  const agentMode = (_s: Session, mode: string) => agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "current_mode_update", currentModeId: mode } } as acp.SessionNotification);
+
+  test("a person's choice grants it; the agent may lower the mode it runs in, never raise what was granted", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    expect(s.unattended()).toBe(false); // the default mode
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "boss", via: "config" }]);
+    expect(s.unattended()).toBe(true);
+    agentMode(s, "default"); // the agent lowers it
+    await waitFor("the mode", () => s.permissionMode === "default");
+    expect(s.unattended()).toBe(false);
+    agentMode(s, "bypassPermissions"); // and back up, within what was granted
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(true);
+    await s.setConfigOption("mode", "default", { by: "boss", via: "config" }); // a person lowers the grant
+    agentMode(s, "bypassPermissions"); // the agent cannot raise it again
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(false);
+  });
+
+  test("an agent that switches itself to such a mode was granted nothing; nor is a choice made without a person", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    agentMode(s, "bypassPermissions");
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(false);
+    await s.setConfigOption("mode", "bypassPermissions"); // no grant given (a restore, a recipe applied without a person)
+    expect(s.unattended()).toBe(false);
+    expect(s.events.some((e) => e.kind === "mode_granted")).toBe(false);
+  });
+
+  test("the owner's role is read at each call: a demoted or revoked owner, or a member's session, is never unattended", async () => {
+    user("boss", "admin");
+    user("mia", "member");
+    const s = await startAs("boss");
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(s.unattended()).toBe(true);
+    store.users.updateUser("boss", { role: "member" });
+    expect(s.unattended()).toBe(false);
+    store.users.updateUser("boss", { role: "admin" });
+    expect(s.unattended()).toBe(true);
+    const m = await startAs("mia");
+    await m.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" }); // an admin chose it for a member's session
+    expect(m.unattended()).toBe(false);
+    const nobody = await startAs("ghost"); // an account that does not exist
+    await nobody.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(nobody.unattended()).toBe(false);
+  });
+
+  test("a person's answer that switches the mode is a grant; one that does not, or a rule's, is not", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    await go(s, "plan it");
+    const ask = (id: string) => void agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: id, title: "Leave plan mode" }, options: [{ optionId: "exit-bypass", kind: "allow_always", name: "Bypass" }, { optionId: "exit-edits", kind: "allow_once", name: "Edits" }, { optionId: "plain", kind: "allow_once", name: "Yes" }] } as acp.RequestPermissionRequest);
+    ask("t1");
+    await waitFor("the question", () => s.state === "waiting-approval");
+    s.resolvePermission(s.waitingAsk!.id, "plain", "boss");
+    expect(s.events.some((e) => e.kind === "mode_granted")).toBe(false);
+    ask("t2");
+    await waitFor("the question", () => s.state === "waiting-approval");
+    s.resolvePermission(s.waitingAsk!.id, "exit-bypass", "boss");
+    expect(s.events.filter((e) => e.kind === "mode_granted").at(-1)!.data).toEqual({ mode: "bypassPermissions", by: "boss", via: "permission" });
+    agentMode(s, "bypassPermissions"); // the agent reports the switch the answer made
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(true);
+  });
+
+  test("the admins' default-mode setting is a grant in the name of its layer, once; the owner must still be an admin", async () => {
+    user("boss", "admin");
+    user("mia", "member");
+    const s = await startAs("boss", {}, { mode: "bypassPermissions", by: "setting:workspace" });
+    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default" }]);
+    expect(s.unattended()).toBe(true);
+    await s.suspend();
+    await s.resume(); // the mode is now the session's own choice: no second grant
+    expect(s.events.filter((e) => e.kind === "mode_granted")).toHaveLength(1);
+    expect(s.unattended()).toBe(true);
+    const m = await startAs("mia", {}, { mode: "bypassPermissions", by: "setting:application" });
+    expect(m.events.filter((e) => e.kind === "mode_granted")).toHaveLength(1);
+    expect(m.unattended()).toBe(false);
+    // a default nobody can be named for (the MAALEM_MODE way, or an unknown layer) grants nothing
+    const anon = await startAs("boss", {}, { mode: "bypassPermissions" });
+    expect(anon.permissionMode).toBe("bypassPermissions");
+    expect(anon.unattended()).toBe(false);
+  });
+
+  test("the grant is in the log: a restored session keeps it; a sub-session names its parent on the row and in the log", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    const child = await startAs("boss", { parentId: s.id, spawnKey: "k1" });
+    expect(child.parentId).toBe(s.id);
+    expect(child.summary().parentId).toBe(s.id);
+    expect(child.events.find((e) => e.kind === "spawned")!.data).toEqual({ parent: s.id, by: `agent:${s.id}`, onBehalfOf: "boss", key: "k1" });
+    for (const x of [s, child]) {
+      await x.suspend();
+      open.splice(open.indexOf(x), 1); // the copies restored below own their logs from now on
+    }
+    const rows = store.sessions.listSessions();
+    expect(rows.find((r) => r.id === child.id)!.parent_id).toBe(s.id);
+    const back = Session.restore(rows.find((r) => r.id === s.id)!, store, services);
+    expect(back.unattended()).toBe(true);
+    expect(Session.restore(rows.find((r) => r.id === child.id)!, store, services).parentId).toBe(s.id);
   });
 });

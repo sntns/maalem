@@ -25,7 +25,7 @@ const launchAgent: AgentLauncher = (o) => {
     confinement: { mode: "off" },
     link: {
       initialize: async () => ({ protocolVersion: 1, agentCapabilities: {} }) as never,
-      newSession: async () => ({ sessionId: "a1" }) as never,
+      newSession: async () => ({ sessionId: "a1", modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "bypassPermissions", name: "Bypass" }] } }) as never,
       resumeSession: async () => ({}) as never,
       loadSession: async () => ({}) as never,
       setMode: async () => undefined,
@@ -111,6 +111,7 @@ describe("a member", () => {
       [{ t: "session_task", session, taskId: null }, "only the person who started"],
       [{ t: "create", workspaceId: w, repo: root }, "only an admin"],
       [{ t: "create", repoIds: [repoId] }, "choose a workspace"],
+      [{ t: "create", workspaceId: w, options: { mode: "bypassPermissions" } }, "only an admin"],
       [{ t: "task_create", title: "x", repoIds: [repoId] }, "choose a workspace"],
       [{ t: "delivery_merge", session, mount: "api", message: "m" }, "only an admin"],
     ];
@@ -136,5 +137,48 @@ describe("a branch landed from a forge", () => {
     await admin.ask({ t: "ext", ext: "github", type: "merge" });
     app.extHost.handle = handle;
     expect(() => check!()).toThrow("checks are not green");
+  });
+});
+
+describe("a mode that stops asking", () => {
+  const grants = (id: string) => app.sessions.get(id)!.events.filter((e) => e.kind === "mode_granted").map((e) => e.data);
+  const newest = (by: string) => [...app.sessions.values()].filter((x) => x.createdBy === by).sort((a, b) => b.createdAt - a.createdAt)[0]!;
+
+  test("is granted in the name of the admin who chose it, and makes the session unattended only while its owner is an admin", async () => {
+    await admin.ask({ t: "create", workspaceId: w, options: { mode: "bypassPermissions" } });
+    const mine = newest(admin.user.id);
+    await waitFor(() => grants(mine.id).length > 0);
+    expect(grants(mine.id)).toEqual([{ mode: "bypassPermissions", by: admin.user.id, via: "create" }]);
+    expect(mine.unattended()).toBe(true);
+    app.store.users.updateUser(admin.user.id, { role: "member" });
+    expect(mine.unattended()).toBe(false); // read at each call: no restart, no new event needed
+    app.store.users.updateUser(admin.user.id, { role: "admin" });
+    expect(mine.unattended()).toBe(true);
+  });
+
+  test("chosen by an admin for a member's session, it is recorded but leaves that session attended", async () => {
+    await member.ask({ t: "create", workspaceId: w });
+    const theirs = newest("ana");
+    await waitFor(() => theirs.state === "idle");
+    await admin.ask({ t: "session_config", session: theirs.id, configId: "mode", value: "bypassPermissions" });
+    expect(grants(theirs.id)).toEqual([{ mode: "bypassPermissions", by: admin.user.id, via: "config" }]);
+    expect(theirs.unattended()).toBe(false);
+  });
+
+  test("set as the workspace's default by an admin, it is granted in the name of that setting, for admins' sessions only", async () => {
+    await admin.ask({ t: "setting_set", key: "sessions.defaultMode", scope: "workspace", workspaceId: w, value: "bypassPermissions" });
+    try {
+      await admin.ask({ t: "create", workspaceId: w });
+      const mine = newest(admin.user.id);
+      await waitFor(() => grants(mine.id).length > 0);
+      expect(grants(mine.id)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default" }]);
+      expect(mine.unattended()).toBe(true);
+      await member.ask({ t: "create", workspaceId: w });
+      const theirs = newest("ana");
+      await waitFor(() => grants(theirs.id).length > 0);
+      expect(theirs.unattended()).toBe(false);
+    } finally {
+      await admin.ask({ t: "setting_set", key: "sessions.defaultMode", scope: "workspace", workspaceId: w, value: null });
+    }
   });
 });

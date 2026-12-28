@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { foldSessionFacts } from "./sessionfacts.js";
+import { foldGrantedMode, foldSessionFacts } from "./sessionfacts.js";
 
 let seq = 0;
 const ev = (kind: string, data: unknown) => ({ seq: ++seq, ts: seq, kind, data });
@@ -24,5 +24,26 @@ describe("foldSessionFacts", () => {
   });
   test("odd payloads and unknown kinds are skipped", () => {
     expect(foldSessionFacts([ev("titled", null), ev("mode", "x"), ev("state", { state: 3 }), ev("session_created", {}), ev("whatever", { title: "t" })])).toEqual({});
+  });
+});
+
+describe("foldSessionFacts: parent", () => {
+  test("a spawned session names its parent", () => {
+    expect(foldSessionFacts([ev("spawned", { parent: "p1", by: "agent:p1", onBehalfOf: "u1", key: "k" })]).parent).toBe("p1");
+    expect(foldSessionFacts([ev("spawned", { parent: 3 })]).parent).toBeUndefined();
+  });
+});
+
+describe("foldGrantedMode", () => {
+  test("only a person's grant counts; the agent's own mode changes and the default do not", () => {
+    expect(foldGrantedMode([ev("mode", { mode: "bypassPermissions" }), ev("update", { sessionUpdate: "current_mode_update", currentModeId: "auto" })])).toBeUndefined();
+  });
+  test("the latest grant wins, so a stricter choice lowers it", () => {
+    const log = [ev("mode_granted", { mode: "bypassPermissions", by: "admin", via: "create" }), ev("mode_granted", { mode: "default", by: "admin", via: "config" })];
+    expect(foldGrantedMode(log)).toEqual({ mode: "default", by: "admin" });
+    expect(foldGrantedMode(log.slice(0, 1))).toEqual({ mode: "bypassPermissions", by: "admin" });
+  });
+  test("a grant without a person or a mode is skipped", () => {
+    expect(foldGrantedMode([ev("mode_granted", { mode: "auto", by: "a", via: "config" }), ev("mode_granted", { mode: "default" }), ev("mode_granted", { by: "x" })])).toEqual({ mode: "auto", by: "a" });
   });
 });

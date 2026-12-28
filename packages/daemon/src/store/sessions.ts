@@ -14,10 +14,10 @@ export class SessionRepo extends Repo {
   insertSession(r: SessionRow): void {
     this.db
       .query(
-        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent, race_id, review_of)
-         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent, $race_id, $review_of)`,
+        `INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, acp_session_id, mode, created_at, updated_at, cwd, task_id, created_by, workspace_id, agent, race_id, review_of, parent_id)
+         VALUES ($id, $repo_root, $worktree_dir, $branch, $base, $title, $state, $acp_session_id, $mode, $created_at, $updated_at, $cwd, $task_id, $created_by, $workspace_id, $agent, $race_id, $review_of, $parent_id)`,
       )
-      .run(toParams({ created_by: null, workspace_id: null, agent: null, race_id: null, review_of: null, ...r }));
+      .run(toParams({ created_by: null, workspace_id: null, agent: null, race_id: null, review_of: null, parent_id: null, ...r }));
     if (r.task_id) this.setSessionTask(r.id, r.task_id);
   }
 

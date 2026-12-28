@@ -377,6 +377,33 @@ export const MIGRATIONS: Migration[] = [
       SELECT scope, owner, 'coordination.delivery', CASE value WHEN 'true' THEN '"linked"' ELSE '"approve"' END FROM settings WHERE key = 'coordination.linkedDirect'`);
     db.exec("DELETE FROM settings WHERE key = 'coordination.linkedDirect'");
   },
+  // v22: a session another session's agent started keeps its parent (sub-sessions; the limits on depth and children read it), and a
+  // proposal may be an agent's request to act on a session (kind 'action'): SQLite cannot widen a CHECK, so the table is rebuilt
+  `
+  ALTER TABLE sessions ADD COLUMN parent_id TEXT;
+  CREATE INDEX sessions_by_parent ON sessions (parent_id);
+  CREATE TABLE handoffs_v22 (
+    id           TEXT PRIMARY KEY,
+    task_id      TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('message','contract','action')),
+    from_session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    to_session   TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    text         TEXT NOT NULL,
+    summary      TEXT NOT NULL DEFAULT '',
+    base_version INTEGER,
+    status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+    reason       TEXT,
+    created_at   INTEGER NOT NULL,
+    decided_at   INTEGER,
+    decided_by   TEXT,
+    workspace_id TEXT
+  );
+  INSERT INTO handoffs_v22 (id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id)
+    SELECT id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id FROM handoffs;
+  DROP TABLE handoffs;
+  ALTER TABLE handoffs_v22 RENAME TO handoffs;
+  CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
+  `,
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

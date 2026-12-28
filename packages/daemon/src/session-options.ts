@@ -10,6 +10,8 @@ export interface OptionsHost {
   /** Saves what was chosen with the session (not for one being deleted). */
   save(chosen: Record<string, string | boolean>): void;
   defaultMode(): string | undefined;
+  /** Who granted the default mode (see `SessionServices.defaultModeBy`). */
+  defaultModeBy?(): string | undefined;
 }
 
 /** The values a `select` config option offers (flat, or in groups). */
@@ -50,6 +52,11 @@ export class AgentOptions {
     } catch {
       this.chosen = {};
     }
+  }
+
+  /** The permission mode as last chosen or reported (by a person or by the agent itself). */
+  get mode(): string | undefined {
+    return typeof this.chosen.mode === "string" ? this.chosen.mode : undefined;
   }
 
   remember(configId: string, value: string | boolean): void {
@@ -103,7 +110,8 @@ export class AgentOptions {
     const available = modes?.availableModes?.map((m) => m.id) ?? [];
     const adopted = this.adoptedMode && available.includes(this.adoptedMode) ? this.adoptedMode : undefined;
     this.adoptedMode = undefined;
-    const wanted = chosen ?? adopted ?? this.host.defaultMode() ?? process.env.MAALEM_MODE ?? "default";
+    const fromSetting = chosen === undefined && adopted === undefined ? this.host.defaultMode() : undefined;
+    const wanted = chosen ?? adopted ?? fromSetting ?? process.env.MAALEM_MODE ?? "default";
     let mode = modes?.currentModeId;
     if (mode !== wanted && available.includes(wanted)) {
       const agent = this.host.agent()!;
@@ -112,7 +120,12 @@ export class AgentOptions {
     }
     this.host.emit("mode", { mode }, mode ? { mode } : undefined);
     // the mode a session started in is its own from then on: changing the default later does not move it
-    if (mode === wanted && available.includes(wanted)) this.remember("mode", wanted);
+    if (mode === wanted && available.includes(wanted)) {
+      this.remember("mode", wanted);
+      // the admins' default-mode setting is their grant (once: from then on the mode is the session's own choice); an adopted mode is not
+      const by = fromSetting !== undefined && wanted === fromSetting ? this.host.defaultModeBy?.() : undefined;
+      if (by) this.host.emit("mode_granted", { mode: wanted, by, via: "default" });
+    }
   }
 
   /** The model goes first: what the other options offer depends on it. A change the agent refuses is reported, not retried. */

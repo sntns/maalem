@@ -6,8 +6,8 @@ import { keepRace } from "../keep-race.js";
 import { reviewDiff } from "../review-diff.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
-import { Session } from "../session.js";
-import { kickOff, planStart, startSessions } from "../start-sessions.js";
+import type { Session } from "../session.js";
+import { planStart } from "../start-sessions.js";
 import type { Handlers } from "./types.js";
 
 /** Only whoever queued a prompt, or an admin, may take it back or reorder it. */
@@ -44,28 +44,13 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
       workspaceById: app.workspaceById, registerRepo: app.registerRepo, defaultRepo: app.defaultRepo, provider: (id) => app.extHost.provider(id),
     }).catch(refused);
-    const { started } = await startSessions(plan, {
-      workspaceFor: (ids) => app.workspaceFor(ids),
-      insertTask: (t) => {
-        store.tasks.insertTask({ ...t, description: "", status: "open", createdAt: Date.now() });
-        app.pushTasks();
+    await app.startPlanned(plan, me, {
+      fail,
+      // before the first prompt goes: the page that asked opens the session it gets here
+      onStarted: (started) => {
+        if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
       },
-      deleteTask: (id) => {
-        store.tasks.deleteTask(id);
-        app.pushTasks();
-      },
-      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt ? { id: o.adopt, carry: o.carry, unattended: can.manageRepos(me) } : undefined),
-      track: (s) => app.track(s),
-      forget: (s) => app.sessions.delete(s.id),
-    }).catch((err) => {
-      app.broadcast({ t: "sessions", list: app.listSessions() });
-      return refused(err);
-    });
-    app.broadcast({ t: "sessions", list: app.listSessions() });
-    for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
-    if (plan.adopt) app.pushKept(); // the kept copy says which session goes on with it
-    if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
-    kickOff(started, plan, me.id, fail);
+    }).catch(refused);
   },
   async race_keep(_m, { app, me, s }) {
     await keepRace(s, me, {
@@ -152,7 +137,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     // Maalem is about control: only an admin may switch the agent to a mode that stops asking or decides for itself.
     if (m.configId === "mode" && !canUseMode(m.value, can.manageRepos(me)))
       throw forbidden("only an admin can let the agent act without asking");
-    await s.setConfigOption(m.configId, m.value);
+    await s.setConfigOption(m.configId, m.value, { by: me.id, via: "config" });
     app.broadcast({ t: "sessions", list: app.listSessions() });
   },
   async quota_status(_m, { s, reply }) {
@@ -176,15 +161,6 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   },
   async close(m, { app, me, s }) {
     if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can close or remove it");
-    await s.close(Boolean(m.remove));
-    if (s.adoptedId) app.pushKept();
-    if (m.remove) {
-      app.sessions.delete(s.id);
-      app.coordinator.forget(s.id);
-      app.pushHandoffs();
-      app.pushLinks();
-      if (s.taskId) void app.pushDelivery(s.taskId);
-    }
-    app.broadcast({ t: "sessions", list: app.listSessions() });
+    await app.closeSession(s, Boolean(m.remove));
   },
 };

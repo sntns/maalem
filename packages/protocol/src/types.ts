@@ -188,7 +188,8 @@ export interface MountInfo {
   branch: string;
 }
 
-export type HandoffKind = "message" | "contract";
+/** `action`: something an agent asked to do to another session (see `agent-actions.ts`), waiting for a person. */
+export type HandoffKind = "message" | "contract" | "action";
 export type HandoffStatus = "pending" | "approved" | "rejected";
 
 /** Something one session wants to send across: a message to a peer, or a new version of the task contract. Nothing moves until a human approves. */
@@ -279,6 +280,8 @@ export interface SessionSummary {
   raceId?: string;
   /** Set on a reviewer session: the session whose diff it reviews. */
   reviewOf?: string;
+  /** Set on a session another session's agent started: that session. */
+  parentId?: string;
   /** Id of the agent provider running this session. */
   agent: string;
   mounts: MountInfo[];

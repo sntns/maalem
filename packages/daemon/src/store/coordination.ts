@@ -1,9 +1,9 @@
-import type { ContractVersion, HandoffInfo, HandoffStatus } from "@maalem/protocol";
+import type { ContractVersion, HandoffInfo, HandoffKind, HandoffStatus } from "@maalem/protocol";
 import { Repo, toParams } from "./shared.js";
 
 /** Shared contracts, handoffs between sessions and the inbox of messages waiting for a session. */
 type HandoffRow = {
-  id: string; task_id: string | null; workspace_id: string | null; kind: "message" | "contract"; from_session: string; to_session: string | null; text: string; summary: string;
+  id: string; task_id: string | null; workspace_id: string | null; kind: HandoffKind; from_session: string; to_session: string | null; text: string; summary: string;
   base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
 };
 

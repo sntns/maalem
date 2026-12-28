@@ -22,6 +22,7 @@ import { ChecksPolicy } from "./checks-policy.js";
 import { Bus, projector, reactor } from "./bus.js";
 import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
+import { kickOff, startSessions, type StartPlan } from "./start-sessions.js";
 import { lastActivity } from "./session-rules.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { REPLAY_RECENT, replayBatches } from "./replay.js";
@@ -105,6 +106,14 @@ export interface App {
   repoById(id: string): RepoInfo;
   /** Starts tracking a session: its events and state changes reach every page. */
   track(s: Session): void;
+  /**
+   * Starts what `planStart` allowed, as `me` (a race all or nothing), tells every page, then sets the options and sends the first prompt.
+   * `onStarted` runs once the sessions exist, before their first prompt; `parentId`/`spawnKey`: they are sub-sessions of that session.
+   * Shared by the `create` handler and the tools agents use to start sessions.
+   */
+  startPlanned(plan: StartPlan, me: UserInfo, o: { fail(e: unknown): void; onStarted?(started: Session[]): void; parentId?: string; spawnKey?: string }): Promise<Session[]>;
+  /** Closes a session (`remove`: its worktree and branch too, and it is forgotten) and tells every page. Who may do it is the caller's to check. */
+  closeSession(s: Session, remove: boolean): Promise<void>;
 }
 
 /** At most this many sessions are brought back at start (each one is an agent process). */
@@ -341,7 +350,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     defaultAgent: DEFAULT_AGENT,
     startReviewer: async (target, agent, me, title) => {
       const repos = store.workspaces.listRepos().filter((r) => target.mounts.some((x) => x.repoId === r.id));
-      const reviewer = await Session.create(repos, store, sessionServices, target.taskId, me.id, target.workspaceId, agent, undefined, target.id);
+      const reviewer = await Session.create(repos, store, sessionServices, { taskId: target.taskId, createdBy: me.id, workspaceId: target.workspaceId, agentId: agent, reviewOf: target.id });
       reviewer.setTitle(title, "review");
       track(reviewer);
       broadcast({ t: "sessions", list: listSessions() });
@@ -390,6 +399,11 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       const mode = workspaceSetting<string>(w, "sessions.defaultMode");
       return mode === "default" ? undefined : mode;
     },
+    // settings do not record who wrote them: the grant names the layer the value comes from (both are written by admins only)
+    defaultModeBy: (w) => {
+      if (w && store.settings.settingsOf("workspace", w)["sessions.defaultMode"] !== undefined) return "setting:workspace";
+      return store.settings.settingsOf("application", "")["sessions.defaultMode"] !== undefined ? "setting:application" : undefined;
+    },
     confinementMode,
     budgetBlock: (s) => budgets.block(s),
     keptDir: (agent, id) => kept.dirOf(agent, id),
@@ -431,6 +445,49 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     });
   }
 
+  async function startPlanned(plan: StartPlan, me: UserInfo, o: { fail(e: unknown): void; onStarted?(started: Session[]): void; parentId?: string; spawnKey?: string }): Promise<Session[]> {
+    const { started } = await startSessions(plan, {
+      workspaceFor: (ids) => workspaceFor(ids),
+      insertTask: (t) => {
+        store.tasks.insertTask({ ...t, description: "", status: "open", createdAt: Date.now() });
+        pushTasks();
+      },
+      deleteTask: (id) => {
+        store.tasks.deleteTask(id);
+        pushTasks();
+      },
+      create: (c) =>
+        Session.create(c.repos, store, sessionServices, {
+          taskId: c.taskId, createdBy: me.id, workspaceId: c.workspaceId, agentId: c.agent, raceId: c.raceId, parentId: o.parentId, spawnKey: o.spawnKey,
+          adopt: c.adopt ? { id: c.adopt, carry: c.carry, unattended: isAdminRole(me.role) } : undefined,
+        }),
+      track: (s) => track(s),
+      forget: (s) => sessions.delete(s.id),
+    }).catch((err) => {
+      broadcast({ t: "sessions", list: listSessions() });
+      throw err;
+    });
+    broadcast({ t: "sessions", list: listSessions() });
+    for (const sess of started) broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
+    if (plan.adopt) pushKept(); // the kept copy says which session goes on with it
+    o.onStarted?.(started);
+    kickOff(started, plan, me.id, o.fail);
+    return started;
+  }
+
+  async function closeSession(s: Session, remove: boolean): Promise<void> {
+    await s.close(remove);
+    if (s.adoptedId) pushKept();
+    if (remove) {
+      sessions.delete(s.id);
+      coordinator.forget(s.id);
+      pushHandoffs();
+      pushLinks();
+      if (s.taskId) void pushDelivery(s.taskId);
+    }
+    broadcast({ t: "sessions", list: listSessions() });
+  }
+
   const peerAttach: { fn?: (sock: PeerSocket, user: UserInfo) => void } = {};
   const relay = new RelayClient({
     dataDir: store.dataDir,
@@ -452,7 +509,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
-    registerRepo, workspaces, workspaceFor, workspaceById, repoById, track,
+    registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession,
   };
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).

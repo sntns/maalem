@@ -64,6 +64,15 @@ export interface EventPayloads {
   /** The session got a title without a person naming it: from the first prompt, from the agent, or for a review. */
   titled: { title: string; source: "prompt" | "agent" | "review" };
   suspended: { reason: string; active: boolean };
+  /**
+   * A person gave the session a permission mode (`via`: in the request that started it, by choosing it later, by answering a permission
+   * request with an option that switches mode, or `default`: the admins' `sessions.defaultMode` setting it started in; `by` is then
+   * `setting:<scope>`, the layer that set it, since settings do not record who wrote them). Only people write it: a mode the agent switches to by itself never does, so it can lower
+   * what the session runs in but never raise what was granted (`foldGrantedMode`, `Session.unattended`).
+   */
+  mode_granted: { mode: string; by: string; via: "create" | "config" | "permission" | "default" };
+  /** On a session another session's agent started: its parent, `by` = `agent:<parent id>`, the person it acts for, and the idempotency key it gave. */
+  spawned: { parent: string; by: string; onBehalfOf: string; key?: string };
   interrupted: { reason: string };
   // ---- turns and prompts
   /** `origin`: the prompt carries messages of other sessions (no person wrote it); see `messages.ts`. */
@@ -96,6 +105,13 @@ export interface EventPayloads {
   race_kept: { by: string; discarded: { id: string; agent: string; title: string }[] };
   handoff_decided: { handoffId: string; kind: string; to?: string; decision: "approve" | "reject"; summary: string; by: string; reason?: string };
   /** On the sender. `id` (the handoff's when it waits), titles and `hop` since the shared thread; `held`: it waits for a person, and why. */
+  /** On the session whose agent started another one (`id`); `key` makes a retried creation find it again. */
+  session_spawned: { id: string; key: string; by: string; onBehalfOf: string };
+  /**
+   * On the session whose agent acted on another session (`target`) through Maalem's tools. `held`: the handoff it waits on; `approvedBy`:
+   * the person who let it run; `failed` with `message`: it was refused or did not work.
+   */
+  agent_action: { id: string; action: AgentAction; target?: string; by: string; onBehalfOf: string; held?: string; approvedBy?: string; failed?: boolean; message?: string };
   message_sent: { id?: string; to: string; toTitle?: string; toWorkspace?: string; direct: boolean; text: string; hop?: number; held?: HeldReason };
   /** The session's agent showed or hid a Preview panel (tool `preview`). */
   preview: { panel: string; action: "show" | "hide"; url?: string };
@@ -115,6 +131,9 @@ export interface BudgetNote {
   mode: string;
 }
 
+/** What an agent may do to another session through Maalem's tools. */
+export type AgentAction = "create" | "prompt" | "stop" | "close" | "deliver" | "race_keep";
+
 export type EventKind = keyof EventPayloads;
 export type EventData<K extends EventKind> = EventPayloads[K];
 
@@ -122,13 +141,13 @@ export type EventData<K extends EventKind> = EventPayloads[K];
 export type TypedEvent = { [K in EventKind]: { seq: number; ts: number; kind: K; data: EventData<K> } }[EventKind];
 
 /** The kinds a human action records through `Session.note`: not the agent's or the session's own bookkeeping. */
-export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "delivery" | "task_deleted" | "handoff_decided" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
+export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "delivery" | "task_deleted" | "handoff_decided" | "session_spawned" | "agent_action" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
 
 const KINDS: Record<EventKind, 1> = {
   adopted: 1, imported: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
-  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, interrupted: 1, user_prompt: 1, turn_end: 1, turn_changes: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
+  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, turn_changes: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
   permission: 1, permission_resolved: 1, auto_approved: 1, auto_denied: 1, check_started: 1, check_finished: 1, check_override: 1, review_comment: 1,
-  review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, race_kept: 1, handoff_decided: 1, message_sent: 1, message_received: 1, preview: 1,
+  review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, race_kept: 1, handoff_decided: 1, session_spawned: 1, agent_action: 1, message_sent: 1, message_received: 1, preview: 1,
   task_deleted: 1, budget_warning: 1, budget_reached: 1,
 };
 

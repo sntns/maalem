@@ -153,3 +153,35 @@ describe("migration v21", () => {
     store.close();
   });
 });
+
+describe("migration v22", () => {
+  test("existing sessions keep no parent, a new one keeps its own; proposals are kept and may be agent requests", () => {
+    const dir = tmp();
+    const old = new Database(path.join(dir, "maalem.db"), { create: true });
+    old.exec("PRAGMA foreign_keys = ON;");
+    for (let v = 0; v < 21; v++) {
+      const m = MIGRATIONS[v]!;
+      if (typeof m === "string") old.exec(m);
+      else m(old);
+    }
+    old.exec("PRAGMA user_version = 21");
+    old.exec("INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, created_at, updated_at) VALUES ('old', '/x', '/w', 'b', 'a', 'Old', 'idle', 1, 1)");
+    old.exec("INSERT INTO handoffs (id, kind, from_session, text, summary, status, created_at, decided_by, workspace_id) VALUES ('h0', 'message', 'old', 'hi', '', 'approved', 1, 'u1', 'w1')");
+    old.close();
+    const store = new Store(dir);
+    expect(existsSync(path.join(dir, "maalem.db.before-v21"))).toBe(true);
+    const row = { repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: "S", state: "idle" as const, acp_session_id: null, mode: null, created_at: 2, updated_at: 2, cwd: null, task_id: null };
+    store.sessions.insertSession({ id: "child", ...row, parent_id: "old" });
+    const rows = store.sessions.listSessions();
+    expect(rows.find((r) => r.id === "old")!.parent_id).toBeNull();
+    expect(rows.find((r) => r.id === "child")!.parent_id).toBe("old");
+    // the proposals kept everything, and one may now be an agent's request to act on a session
+    expect(store.coordination.getHandoff("h0")).toMatchObject({ kind: "message", from: "old", text: "hi", status: "approved", decidedBy: "u1", workspaceId: "w1" });
+    store.coordination.insertHandoff({ id: "h1", kind: "action", from: "child", text: "{}", summary: "archive", status: "pending", createdAt: 3 });
+    expect(store.coordination.getHandoff("h1")!.kind).toBe("action");
+    store.close();
+    const db = new Database(path.join(dir, "maalem.db"));
+    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'sessions_by_parent'").get()).toBeTruthy();
+    db.close();
+  });
+});

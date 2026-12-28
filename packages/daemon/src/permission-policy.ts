@@ -1,5 +1,5 @@
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import { decide, toolCallPaths, type ApprovalRule } from "@maalem/protocol";
+import { decide, isUnattendedMode, toolCallPaths, type ApprovalRule } from "@maalem/protocol";
 
 export interface RuleNote {
   id: string;
@@ -15,12 +15,14 @@ export type PermissionDecision =
 
 /**
  * The only place that turns "own coordination tool" and workspace rules into an answer. Rules can take a question away from the
- * human, never invent an answer: no match, or no fitting option, means ask.
+ * human, never invent an answer: no match, or no fitting option, means ask. Neither ever picks an option that switches the agent to a
+ * mode that stops asking (`optionMode`: the provider's reading of its option ids): only a person grants such a mode.
  */
-export function decidePermission(params: acp.RequestPermissionRequest, o: { isOwnTool: boolean; rules: ApprovalRule[]; roots: string[] }): PermissionDecision {
+export function decidePermission(params: acp.RequestPermissionRequest, o: { isOwnTool: boolean; rules: ApprovalRule[]; roots: string[]; optionMode?: (optionId: string) => string | undefined }): PermissionDecision {
+  const options = params.options.filter((x) => !isUnattendedMode(o.optionMode?.(x.optionId)));
   if (o.isOwnTool) {
     // Calling our own proposal tools is harmless: nothing happens until a human approves the handoff itself.
-    const allow = params.options.find((x) => x.kind === "allow_once") ?? params.options.find((x) => x.kind === "allow_always");
+    const allow = options.find((x) => x.kind === "allow_once") ?? options.find((x) => x.kind === "allow_always");
     if (allow) return { kind: "answer", event: "auto_approved", optionId: allow.optionId };
   }
   if (!o.rules.length) return { kind: "ask" };
@@ -28,7 +30,7 @@ export function decidePermission(params: acp.RequestPermissionRequest, o: { isOw
   const d = decide(o.rules, { kind: tc.kind, paths: toolCallPaths(tc) }, o.roots);
   if (!d.rule) return { kind: "ask" };
   const rule: RuleNote = { id: d.rule.id, tool: d.rule.tool, scope: d.rule.scope, action: d.rule.action };
-  const option = d.action === "allow" ? params.options.find((x) => x.kind === "allow_once") : d.action === "deny" ? params.options.find((x) => x.kind === "reject_once") : undefined;
+  const option = d.action === "allow" ? options.find((x) => x.kind === "allow_once") : d.action === "deny" ? options.find((x) => x.kind === "reject_once") : undefined;
   if (!option) return { kind: "ask", rule };
   return { kind: "answer", event: d.action === "allow" ? "auto_approved" : "auto_denied", optionId: option.optionId, rule };
 }

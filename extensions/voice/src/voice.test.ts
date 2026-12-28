@@ -173,6 +173,10 @@ describe("what one person says in one go", () => {
     expect(await all("ready?", 0.2, "it", "works.")).toBe("ready it works."); // no silence: the engine decides
     expect(await all("we", "could.", 0.8, "wait.")).toBe("we could wait."); // looking for a word
     expect(await all("Done.", 1.5, "Next", "one.")).toBe("Done. Next one.");
+    const { take, sound } = said("Done.", 2);
+    const seen: string[] = [];
+    for (let at = 0; at < sound.length; at += rate / 2) (take.push(sound.slice(at, at + rate / 2)), seen.push(await take.soFar()));
+    expect(seen).toEqual(["", "", "Done", "Done", "Done.", "Done."]); // its full stop shows once it is over
     expect(await all("done?", 3)).toBe("done?"); // the silence left at the end is not read
   });
   test("next to no sound never reaches the engine, which would abort", async () => {

@@ -94,7 +94,8 @@ export class Take implements SpeechTake {
     const sure = alike(now, this.before);
     if (sure >= this.shown.length) this.shown = now.slice(0, sure);
     this.before = now;
-    return this.joined(this.shown.join(" "));
+    // the engine ends any reading with a full stop: it is shown once a silence or the next sentence says that this one is over
+    return this.joined(this.shown.join(" ").replace(/\.$/, ""));
   }
   async all(): Promise<string> {
     return this.joined(await this.reading());

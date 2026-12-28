@@ -60,8 +60,7 @@ export function createDictation(d: {
     mute.value = false;
     phase.value = "off";
   }
-  // every unfinished sentence comes with a full stop of its own, that the next words take away
-  const follow = (mine: number) => (writing = d.write(recording!, (text) => { if (mine === turn) live.value = text.trim().replace(/\.$/, ""); }));
+  const follow = (mine: number) => (writing = d.write(recording!, (text) => { if (mine === turn) live.value = text.trim(); }));
 
   async function start(where: (text: string, send: boolean) => void) {
     if (phase.value !== "off" && phase.value !== "failed") return;

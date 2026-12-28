@@ -25,6 +25,7 @@ import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 import { buildTranscript } from "@/lib/transcript";
 import { sessionMeta } from "@/lib/sessionmeta";
+import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
 import * as extensionHost from "@/extensions/host";
 
 export const useMaalem = defineStore("maalem", () => {
@@ -158,6 +159,7 @@ export const useMaalem = defineStore("maalem", () => {
       case "sessions":
         listedSessions.value = msg.list;
         if (scoped) listed.value = true;
+        { const ws = listWorkspace(msg.list); if (ws) pruneDrafts(ws, new Set(msg.list.map((s) => s.id))); } // composer drafts of deleted sessions
         break;
       case "event":
         log.add(msg.session, msg.ev);

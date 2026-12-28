@@ -1,5 +1,6 @@
 import { formatTag, locale, t } from "@/i18n";
 import type { SessionEvent, SessionSummary } from "@maalem/protocol";
+import { parseCommands, type AgentCommand } from "@/lib/composermenu";
 
 export interface ConfigChoice {
   value: string;
@@ -27,6 +28,8 @@ export interface SessionMeta {
   modelId?: string;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
   turns: number;
+  /** The slash commands the agent last announced (`available_commands_update`), for the composer's `/` menu. */
+  commands: AgentCommand[];
   /** The agent's guess at what the user will say next, until they say something. */
   suggestion?: string;
   /** What the agent process was allowed to reach when it last started (`mode: off` = nothing is restricted). */
@@ -71,7 +74,7 @@ export function startingOptions(events: SessionEvent[]): ConfigOption[] | undefi
 
 /** What the header of a session shows, folded from its event log: options (model…), usage, cost. */
 export function sessionMeta(events: SessionEvent[]): SessionMeta {
-  const meta: SessionMeta = { options: [], tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, turns: 0 };
+  const meta: SessionMeta = { options: [], commands: [], tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, turns: 0 };
   for (const ev of events) {
     const d = ev.data as Raw | null;
     if (!d) continue;
@@ -84,6 +87,8 @@ export function sessionMeta(events: SessionEvent[]): SessionMeta {
       if (d.sessionUpdate === "config_option_update") {
         const o = parseOptions(d.configOptions);
         if (o) meta.options = o;
+      } else if (d.sessionUpdate === "available_commands_update") {
+        meta.commands = parseCommands(d.availableCommands);
       } else if (d.sessionUpdate === "prompt_suggestions_update") {
         const first = (Array.isArray(d.suggestions) ? (d.suggestions as Raw[]) : [])[0];
         const t = (Array.isArray(first?.prompt) ? (first!.prompt as Raw[]) : []).flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("");

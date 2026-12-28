@@ -7,6 +7,7 @@ import AgentSelect from "./AgentSelect.vue";
 import Composer from "./Composer.vue";
 import SelectMenu from "./SelectMenu.vue";
 import SessionOptions from "./SessionOptions.vue";
+import { newSessionDraftKey, putDraft, takeDraft } from "@/lib/composerdraft";
 import { draftOptions, optionsToSend, type OptionValue } from "@/lib/draftoptions";
 import { draftTask, drafts, knownOptions } from "@/lib/newsession";
 import { withPending } from "@/lib/sessionmeta";
@@ -46,6 +47,16 @@ watch(
 watch([taskId, () => task.value?.repoIds.join()], () => {
   if (task.value?.repoIds.length) chosen.value = [...task.value.repoIds];
 });
+// `@` in the composer: the chosen repositories' checkouts, read when first asked; named as the session's worktrees will be (a repository's
+// own folder first when there are several)
+const mentionFiles = computed(() => {
+  const lists = chosen.value.map((id) => ({ name: store.wsRepos.find((r) => r.id === id)?.name ?? id, files: store.repoFiles[id]?.files }));
+  if (lists.every((l) => !l.files)) return undefined;
+  return lists.flatMap((l) => (l.files ?? []).map((f) => (lists.length > 1 ? `${l.name}/${f}` : f)));
+});
+function loadMentionFiles() {
+  for (const id of chosen.value) if (!store.repoFiles[id]) store.refreshRepo(id);
+}
 function toggle(id: string) {
   chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id];
 }
@@ -88,13 +99,17 @@ async function send(text: string) {
   if (!canSend.value || (!text && !emptyOk.value)) return;
   const key = taskId.value;
   const sent = drafts[key];
+  // The stored draft goes now: once the session exists this view (and its composer) is gone before `send` resumes, and a reload or the
+  // next new session must not bring back what was sent. It comes back if the session could not be made.
+  const taken = takeDraft(newSessionDraftKey(key));
   const options = optionsToSend(base.value, picked.value);
   const common = { repoIds: chosen.value, taskId: taskId.value || undefined, prompt: text, recipeId: recipeId.value, input: input.value, options };
   const id = race.value
     ? await store.createSession({ ...common, racers: racers.value.map((r) => ({ agent: r.agent, ...(r.model.trim() ? { model: r.model.trim() } : {}) })) })
     : await store.createSession({ ...common, agent: recipe.value?.agent ? undefined : agent.value || undefined });
-  if (!id) return; // the error is shown apart; what was written stays
+  if (!id) return putDraft(newSessionDraftKey(key), taken); // the error is shown apart; what was written stays
   if (drafts[key] === sent) delete drafts[key];
+  else if (drafts[key]) putDraft(newSessionDraftKey(key), { text: drafts[key]!, pastes: taken.pastes }); // written meanwhile: kept
   input.value = "";
   race.value = false;
   picked.value = {};
@@ -145,7 +160,7 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
       </div>
     </div>
 
-    <Composer v-model:text="prompt" draft :placeholder="placeholder" :can-send="canSend" :empty-ok="emptyOk" @send="send" @cycle-mode="cycleMode">
+    <Composer v-model:text="prompt" draft :draft-key="taskId" :files="mentionFiles" :placeholder="placeholder" :can-send="canSend" :empty-ok="emptyOk" @send="send" @cycle-mode="cycleMode" @need-files="loadMentionFiles">
       <template #left><SessionOptions part="left" :options="shown" @set="pick" /></template>
       <template #right><SessionOptions part="right" :options="shown" @set="pick" /></template>
     </Composer>

@@ -325,6 +325,12 @@ export class Coordinator implements McpHandler {
     const text = editedText?.trim() ? editedText : undefined;
     if (text && text.length > (h.kind === "contract" ? 100_000 : MAX_TEXT)) throw new Error("text too long");
     const sender = this.host.session(h.from);
+    if (decision === "approve" && h.kind === "message") {
+      // the thread would show it delivered while no agent can take it: let the person refuse it instead
+      const to = h.to ? this.host.session(h.to) : undefined;
+      if (!to) throw new Error("the receiving session no longer exists: refuse this message");
+      if (to.state === "closed") throw new Error("the receiving session is closed: refuse this message");
+    }
 
     if (decision === "reject") {
       this.host.store.transaction(() => {

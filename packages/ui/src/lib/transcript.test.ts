@@ -131,3 +131,28 @@ describe("turn changes", () => {
     expect(items).toMatchObject([{ kind: "changes", seq: 7, outside: true, parts }]);
   });
 });
+
+describe("messages between sessions", () => {
+  test("a prompt that carried messages names their sessions, not the text; a person's prompt stays a bubble", () => {
+    const items = buildTranscript([
+      ev("message_received", { id: "m1", from: "s2", fromTitle: "Toasts", direct: true, text: "the API moved", hop: 1 }),
+      ev("user_prompt", { text: "Message from session …", origin: { kind: "peer", messages: [{ id: "m1", from: "s2" }, { id: "m9", from: "s3" }], hop: 1 } }),
+      ev("user_prompt", { text: "go on", by: "u1" }),
+    ]);
+    const users = items.filter((i) => i.kind === "user");
+    expect(users[0]).toMatchObject({ kind: "user", peers: [{ id: "m1", title: "Toasts" }, { id: "m9", title: "s3" }] });
+    expect(users[1]).toMatchObject({ kind: "user", text: "go on", by: "u1" });
+    expect((users[1] as { peers?: unknown }).peers).toBeUndefined();
+  });
+  test("a message the session sent is one line to its receiver, held or not; old ones without an id are not drawn", () => {
+    const items = buildTranscript([
+      ev("message_sent", { id: "m2", to: "s2", toTitle: "Toasts", direct: true, text: "x", hop: 1 }),
+      ev("message_sent", { id: "m3", to: "s3", direct: false, text: "y", hop: 11, held: "loop" }),
+      ev("message_sent", { to: "s3", direct: true, text: "old" }),
+    ]);
+    expect(items.filter((i) => i.kind === "message")).toEqual([
+      expect.objectContaining({ kind: "message", id: "m2", title: "Toasts" }),
+      expect.objectContaining({ kind: "message", id: "m3", title: "s3", held: true }),
+    ]);
+  });
+});

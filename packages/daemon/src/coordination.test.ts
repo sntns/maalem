@@ -397,3 +397,19 @@ describe("Coordinator: delivery modes and guards", () => {
     expect(o.messages).toHaveLength(2);
   });
 });
+
+describe("Coordinator: a message whose receiver is gone", () => {
+  test("approving it is refused while it stays pending, so the thread never shows it delivered", async () => {
+    const { coord, store, sess, notes } = setup();
+    await coord.call("solo", "send_message", { to: "c", text: "hi" });
+    const h = store.coordination.listHandoffs()[0]!;
+    (sess.c as any).state = "closed";
+    expect(() => coord.decide(h.id, "approve", undefined, undefined, "u1")).toThrow("closed");
+    expect(store.coordination.getHandoff(h.id)!.status).toBe("pending");
+    expect((notes.c ?? []).filter((n) => n.kind === "message_received")).toHaveLength(0);
+    delete (sess as any).c;
+    expect(() => coord.decide(h.id, "approve", undefined, undefined, "u1")).toThrow("no longer exists");
+    coord.decide(h.id, "reject", undefined, undefined, "u1"); // it can still be refused
+    expect(store.coordination.getHandoff(h.id)!.status).toBe("rejected");
+  });
+});

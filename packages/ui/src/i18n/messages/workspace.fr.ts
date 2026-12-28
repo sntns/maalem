@@ -194,6 +194,7 @@ export const workspaceFr = {
   handoff: {
     contractProposal: "Proposition de contrat",
     message: "Message",
+    agentRequest: "Demande d'un agent",
     approved: "approuvé",
     refused: "refusé",
     stale: "Rédigée sur la version {base}, le contrat est maintenant en version {current}: relisez le diff avant d'approuver.",

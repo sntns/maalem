@@ -151,8 +151,12 @@ export async function startSessions<S extends StartedSession>(plan: StartPlan, d
   return { started, workspaceId, ...(taskId ? { taskId } : {}), ...(madeTask ? { madeTask } : {}) };
 }
 
-/** The model, the other options (the mode last), then the first prompt, on every session that came up idle. Errors of the options are noted in the log, the prompt's are returned. */
-export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan, by: string, fail: (e: unknown) => void): void {
+/**
+ * The model, the other options (the mode last), then the first prompt (as `by`), on every session that came up idle. Errors of the
+ * options are noted in the log, the prompt's are returned. `grantBy`: the person who chose the mode, which makes it their grant; an
+ * agent starting a session passes none, so its mode is nobody's grant.
+ */
+export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan, by: string, fail: (e: unknown) => void, grantBy?: string): void {
   const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
   started.forEach((sess, i) => {
     if (sess.state !== "idle") return;
@@ -163,7 +167,7 @@ export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan,
       if (model) await set("model", model, "model");
       for (const [id, value] of Object.entries(others)) await set(id, value, `option ${id}`);
       // the person who starts it chooses the mode (theirs or their recipe's, checked by `planStart`): a grant in their name
-      if (mode !== undefined) await set("mode", mode, "mode", { by, via: "create" });
+      if (mode !== undefined) await set("mode", mode, "mode", grantBy ? { by: grantBy, via: "create" } : undefined);
       if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, undefined, await sess.saveAttachments(plan.attachments));
     };
     go().catch(fail);

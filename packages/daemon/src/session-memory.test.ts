@@ -662,7 +662,7 @@ describe("Session against an in-memory agent", () => {
 });
 
 describe("unattended: a mode that stops asking, granted by a person, for an admin's session", () => {
-  const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "d" }, { id: "acceptEdits", name: "e" }, { id: "bypassPermissions", name: "b" }] };
+  const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "d" }, { id: "acceptEdits", name: "e" }, { id: "auto", name: "a" }, { id: "bypassPermissions", name: "b" }] };
   const optionMode = (id: string) => (id === "exit-bypass" ? "bypassPermissions" : id === "exit-edits" ? "acceptEdits" : undefined);
   const user = (id: string, role: "admin" | "member") => {
     if (store.users.getUser(id)) store.users.updateUser(id, { role });
@@ -684,7 +684,7 @@ describe("unattended: a mode that stops asking, granted by a person, for an admi
     const s = await startAs("boss");
     expect(s.unattended()).toBe(false); // the default mode
     await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
-    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "boss", via: "config" }]);
+    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "boss", via: "config", ownerAdmin: true }]);
     expect(s.unattended()).toBe(true);
     agentMode(s, "default"); // the agent lowers it
     await waitFor("the mode", () => s.permissionMode === "default");
@@ -739,17 +739,52 @@ describe("unattended: a mode that stops asking, granted by a person, for an admi
     ask("t2");
     await waitFor("the question", () => s.state === "waiting-approval");
     s.resolvePermission(s.waitingAsk!.id, "exit-bypass", "boss");
-    expect(s.events.filter((e) => e.kind === "mode_granted").at(-1)!.data).toEqual({ mode: "bypassPermissions", by: "boss", via: "permission" });
+    expect(s.events.filter((e) => e.kind === "mode_granted").at(-1)!.data).toEqual({ mode: "bypassPermissions", by: "boss", via: "permission", ownerAdmin: true });
     agentMode(s, "bypassPermissions"); // the agent reports the switch the answer made
     await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
     expect(s.unattended()).toBe(true);
+  });
+
+  test("auto granted does not cover bypassPermissions: the agent cannot raise one into the other, live or after a restart", async () => {
+    user("boss", "admin");
+    const s = await startAs("boss");
+    await s.setConfigOption("mode", "auto", { by: "boss", via: "config" });
+    expect(s.unattended()).toBe(true);
+    agentMode(s, "bypassPermissions");
+    await waitFor("the mode", () => s.permissionMode === "bypassPermissions");
+    expect(s.unattended()).toBe(false);
+    await s.suspend();
+    open.splice(open.indexOf(s), 1);
+    const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+    expect(back.permissionMode).toBe("bypassPermissions");
+    expect(back.unattended()).toBe(false);
+    const down = await startAs("boss");
+    await down.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    agentMode(down, "auto"); // lower is within the grant
+    await waitFor("the mode", () => down.permissionMode === "auto");
+    expect(down.unattended()).toBe(true);
+  });
+
+  test("a grant made while the owner was not an admin stays void after they become one", async () => {
+    user("mia", "member");
+    const s = await startAs("mia");
+    await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" });
+    expect(s.events.find((e) => e.kind === "mode_granted")!.data).toMatchObject({ ownerAdmin: false });
+    store.users.updateUser("mia", { role: "admin" });
+    try {
+      expect(s.unattended()).toBe(false);
+      await s.setConfigOption("mode", "bypassPermissions", { by: "boss", via: "config" }); // granted again, now that she is one
+      expect(s.unattended()).toBe(true);
+    } finally {
+      store.users.updateUser("mia", { role: "member" });
+    }
   });
 
   test("the admins' default-mode setting is a grant in the name of its layer, once; the owner must still be an admin", async () => {
     user("boss", "admin");
     user("mia", "member");
     const s = await startAs("boss", {}, { mode: "bypassPermissions", by: "setting:workspace" });
-    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default" }]);
+    expect(s.events.filter((e) => e.kind === "mode_granted").map((e) => e.data)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default", ownerAdmin: true }]);
     expect(s.unattended()).toBe(true);
     await s.suspend();
     await s.resume(); // the mode is now the session's own choice: no second grant

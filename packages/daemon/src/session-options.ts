@@ -12,6 +12,8 @@ export interface OptionsHost {
   defaultMode(): string | undefined;
   /** Who granted the default mode (see `SessionServices.defaultModeBy`). */
   defaultModeBy?(): string | undefined;
+  /** Records the default mode as granted by `by` (a `mode_granted` entry). */
+  grant?(mode: string, by: string): void;
 }
 
 /** The values a `select` config option offers (flat, or in groups). */
@@ -124,7 +126,7 @@ export class AgentOptions {
       this.remember("mode", wanted);
       // the admins' default-mode setting is their grant (once: from then on the mode is the session's own choice); an adopted mode is not
       const by = fromSetting !== undefined && wanted === fromSetting ? this.host.defaultModeBy?.() : undefined;
-      if (by) this.host.emit("mode_granted", { mode: wanted, by, via: "default" });
+      if (by) this.host.grant?.(wanted, by);
     }
   }
 

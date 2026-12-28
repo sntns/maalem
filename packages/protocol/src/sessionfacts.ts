@@ -38,13 +38,15 @@ export function foldSessionFacts(events: SessionEvent[]): SessionFacts {
 
 /**
  * The permission mode a person last gave the session, and who (`mode_granted`, including the admins' default-mode setting it started in).
- * Undefined when nobody ever granted one: an adopted session's last mode or a mode the agent switched to by itself are not grants. Latest grant wins, so a
+ * Undefined when nobody ever granted one: an adopted session's last mode or a mode the agent switched to by itself are not grants, and an
+ * entry in an agent's name (`by` = `agent:<id>`) is skipped whoever wrote it. `ownerAdmin` false when the entry does not say. Latest grant wins, so a
  * person choosing a stricter mode lowers it.
  */
-export function foldGrantedMode(events: SessionEvent[]): { mode: string; by: string } | undefined {
+export function foldGrantedMode(events: SessionEvent[]): { mode: string; by: string; ownerAdmin: boolean } | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     const g = eventAs(events[i]!, "mode_granted");
-    if (g && typeof g.data.mode === "string" && g.data.mode && typeof g.data.by === "string" && g.data.by) return { mode: g.data.mode, by: g.data.by };
+    if (g && typeof g.data.mode === "string" && g.data.mode && typeof g.data.by === "string" && g.data.by && !g.data.by.startsWith("agent:"))
+      return { mode: g.data.mode, by: g.data.by, ownerAdmin: g.data.ownerAdmin === true };
   }
   return undefined;
 }

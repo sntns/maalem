@@ -8,6 +8,8 @@ import type { WebSocket } from "ws";
 import type { AgentLauncher, ClientSide } from "./agent-link.js";
 import { createApp, type App } from "./app.js";
 import { handlers, type Call } from "./handlers/index.js";
+import type { Session } from "./session.js";
+import type { StartPlan } from "./start-sessions.js";
 
 // What a member may not do, through the daemon's own handlers: a real store, real repositories and the real extensions;
 // the agent is in memory and no port is opened.
@@ -148,7 +150,7 @@ describe("a mode that stops asking", () => {
     await admin.ask({ t: "create", workspaceId: w, options: { mode: "bypassPermissions" } });
     const mine = newest(admin.user.id);
     await waitFor(() => grants(mine.id).length > 0);
-    expect(grants(mine.id)).toEqual([{ mode: "bypassPermissions", by: admin.user.id, via: "create" }]);
+    expect(grants(mine.id)).toEqual([{ mode: "bypassPermissions", by: admin.user.id, via: "create", ownerAdmin: true }]);
     expect(mine.unattended()).toBe(true);
     app.store.users.updateUser(admin.user.id, { role: "member" });
     expect(mine.unattended()).toBe(false); // read at each call: no restart, no new event needed
@@ -161,7 +163,7 @@ describe("a mode that stops asking", () => {
     const theirs = newest("ana");
     await waitFor(() => theirs.state === "idle");
     await admin.ask({ t: "session_config", session: theirs.id, configId: "mode", value: "bypassPermissions" });
-    expect(grants(theirs.id)).toEqual([{ mode: "bypassPermissions", by: admin.user.id, via: "config" }]);
+    expect(grants(theirs.id)).toEqual([{ mode: "bypassPermissions", by: admin.user.id, via: "config", ownerAdmin: false }]);
     expect(theirs.unattended()).toBe(false);
   });
 
@@ -171,7 +173,7 @@ describe("a mode that stops asking", () => {
       await admin.ask({ t: "create", workspaceId: w });
       const mine = newest(admin.user.id);
       await waitFor(() => grants(mine.id).length > 0);
-      expect(grants(mine.id)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default" }]);
+      expect(grants(mine.id)).toEqual([{ mode: "bypassPermissions", by: "setting:workspace", via: "default", ownerAdmin: true }]);
       expect(mine.unattended()).toBe(true);
       await member.ask({ t: "create", workspaceId: w });
       const theirs = newest("ana");
@@ -180,5 +182,58 @@ describe("a mode that stops asking", () => {
     } finally {
       await admin.ask({ t: "setting_set", key: "sessions.defaultMode", scope: "workspace", workspaceId: w, value: null });
     }
+  });
+});
+
+describe("starting and closing sessions for the tools agents will use", () => {
+  const plan = (o: Partial<StartPlan> = {}): StartPlan => ({ repos: [app.repoById(repoId)], workspace: app.workspaceById(w), racers: [{ agent: "claude-code" }], isRace: false, options: {}, prompt: "hello", ...o });
+  const listed = (id: string) => admin.got.some((m) => m.t === "sessions" && m.list.some((x) => x.id === id));
+
+  test("startPlanned makes a sub-session: parent and key recorded, pages told and onStarted run before its first prompt, its mode nobody's grant", async () => {
+    const parent = [...app.sessions.values()].find((x) => x.createdBy === admin.user.id && x.state !== "closed")!;
+    let seen: { listed: boolean; prompted: boolean } | undefined;
+    const [child] = await app.startPlanned(plan({ options: { mode: "bypassPermissions" } }), admin.user, {
+      fail: (e) => { throw e; },
+      parentId: parent.id,
+      spawnKey: "k1",
+      promptBy: `agent:${parent.id}`,
+      onStarted: (started) => void (seen = { listed: listed(started[0]!.id), prompted: started[0]!.events.some((e) => e.kind === "user_prompt") }),
+    });
+    expect(seen).toEqual({ listed: true, prompted: false });
+    expect(child!.summary().parentId).toBe(parent.id);
+    expect(child!.events.find((e) => e.kind === "spawned")!.data).toEqual({ parent: parent.id, by: `agent:${parent.id}`, onBehalfOf: admin.user.id, key: "k1" });
+    expect(app.store.sessions.listSessions().find((r) => r.id === child!.id)!.parent_id).toBe(parent.id);
+    await waitFor(() => child!.events.some((e) => e.kind === "user_prompt"));
+    expect(child!.events.find((e) => e.kind === "user_prompt")!.data).toMatchObject({ text: "hello", by: `agent:${parent.id}` });
+    expect(child!.permissionMode).toBe("bypassPermissions");
+    expect(child!.events.some((e) => e.kind === "mode_granted")).toBe(false);
+    expect(child!.unattended()).toBe(false);
+  });
+
+  test("startPlanned leaves nothing behind when a session cannot be made: no task, no session, and the pages told", async () => {
+    const before = app.sessions.size;
+    const told = admin.got.length;
+    await expect(app.startPlanned(plan({ repos: [{ id: "bad", name: "bad", path: path.join(root, "missing"), createdAt: 1 }], recipeTaskTitle: "Throwaway task" }), admin.user, { fail: () => {} })).rejects.toThrow();
+    expect(app.sessions.size).toBe(before);
+    expect(app.store.tasks.listTasks().some((t) => t.title === "Throwaway task")).toBe(false);
+    expect(admin.got.slice(told).some((m) => m.t === "sessions")).toBe(true);
+  });
+
+  test("closeSession archives a parent, but removes it only once its sub-sessions are gone; removing forgets and tells the pages", async () => {
+    const child = [...app.sessions.values()].find((x) => x.parentId)! as Session;
+    const parent = app.sessions.get(child.parentId!)!;
+    await expect(app.closeSession(parent, true)).rejects.toThrow("1 sub-session(s)");
+    await expect(admin.ask({ t: "close", session: parent.id, remove: true })).rejects.toThrow("sub-session");
+    expect(app.sessions.has(parent.id)).toBe(true);
+    await app.closeSession(child, false); // archived: it still holds its row, so the parent still cannot go
+    expect(child.state).toBe("closed");
+    await expect(app.closeSession(parent, true)).rejects.toThrow("sub-session");
+    const told = admin.got.length;
+    await app.closeSession(child, true);
+    expect(app.sessions.has(child.id)).toBe(false);
+    const last = admin.got.slice(told).findLast((m) => m.t === "sessions");
+    expect(last && last.t === "sessions" && last.list.some((x) => x.id === child.id)).toBe(false);
+    await app.closeSession(parent, true);
+    expect(app.sessions.has(parent.id)).toBe(false);
   });
 });

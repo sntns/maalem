@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HandoffInfo } from "@maalem/protocol";
-import { ArrowRight, Check, FileText, MessageSquare, X } from "@lucide/vue";
+import { ArrowRight, Bot, Check, FileText, MessageSquare, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Badge } from "@/components/ui/badge";
@@ -38,8 +38,8 @@ const SIGN = { add: "+", del: "-", ctx: " " } as const;
 <template>
   <div :class="cn('rounded-lg border bg-card', pending && 'border-amber-500/40')">
     <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
-      <component :is="h.kind === 'contract' ? FileText : MessageSquare" class="size-4 shrink-0" :class="pending ? 'text-amber-400' : 'text-muted-foreground'" />
-      <span class="font-medium">{{ h.kind === "contract" ? t("handoff.contractProposal") : t("handoff.message") }}</span>
+      <component :is="h.kind === 'contract' ? FileText : h.kind === 'action' ? Bot : MessageSquare" class="size-4 shrink-0" :class="pending ? 'text-amber-400' : 'text-muted-foreground'" />
+      <span class="font-medium">{{ h.kind === "contract" ? t("handoff.contractProposal") : h.kind === "action" ? t("handoff.agentRequest") : t("handoff.message") }}</span>
       <span class="min-w-0 truncate text-xs text-muted-foreground">
         {{ store.sessionLabel(h.from) }}
         <template v-if="h.kind === 'message'"><ArrowRight class="mx-1 inline size-3" />{{ store.sessionLabel(h.to) }}</template>
@@ -75,7 +75,8 @@ const SIGN = { add: "+", del: "-", ctx: " " } as const;
         <div v-else class="flex items-center gap-2">
           <Button size="sm" @click="approve"><Check class="size-4" /> {{ changedText ? t("handoff.approveEdited") : t("handoff.approve") }}</Button>
           <Button size="sm" variant="outline" @click="rejecting = true"><X class="size-4" /> {{ t("handoff.refuse") }}</Button>
-          <Button size="sm" variant="ghost" class="ml-auto" @click="editing = !editing">{{ editing ? t("handoff.closeEdit") : t("handoff.editFirst") }}</Button>
+          <!-- an agent's request runs as it is: the daemon refuses an edited one -->
+          <Button v-if="h.kind !== 'action'" size="sm" variant="ghost" class="ml-auto" @click="editing = !editing">{{ editing ? t("handoff.closeEdit") : t("handoff.editFirst") }}</Button>
         </div>
       </template>
       <p v-else class="text-xs text-muted-foreground">{{ h.status === "approved" ? t("handoff.approvedCap") : t("handoff.refusedCap") }}<template v-if="h.decidedBy">{{ t("handoff.by", { name: store.userName(h.decidedBy) }) }}</template><template v-if="h.reason">{{ t("handoff.reason", { reason: h.reason }) }}</template></p>

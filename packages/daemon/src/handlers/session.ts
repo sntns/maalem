@@ -46,6 +46,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     }).catch(refused);
     await app.startPlanned(plan, me, {
       fail,
+      grantBy: me.id, // the person chose the mode
       // before the first prompt goes: the page that asked opens the session it gets here
       onStarted: (started) => {
         if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });

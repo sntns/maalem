@@ -40,10 +40,20 @@ describe("foldGrantedMode", () => {
   });
   test("the latest grant wins, so a stricter choice lowers it", () => {
     const log = [ev("mode_granted", { mode: "bypassPermissions", by: "admin", via: "create" }), ev("mode_granted", { mode: "default", by: "admin", via: "config" })];
-    expect(foldGrantedMode(log)).toEqual({ mode: "default", by: "admin" });
-    expect(foldGrantedMode(log.slice(0, 1))).toEqual({ mode: "bypassPermissions", by: "admin" });
+    expect(foldGrantedMode(log)).toMatchObject({ mode: "default", by: "admin" });
+    expect(foldGrantedMode(log.slice(0, 1))).toMatchObject({ mode: "bypassPermissions", by: "admin" });
   });
   test("a grant without a person or a mode is skipped", () => {
-    expect(foldGrantedMode([ev("mode_granted", { mode: "auto", by: "a", via: "config" }), ev("mode_granted", { mode: "default" }), ev("mode_granted", { by: "x" })])).toEqual({ mode: "auto", by: "a" });
+    expect(foldGrantedMode([ev("mode_granted", { mode: "auto", by: "a", via: "config" }), ev("mode_granted", { mode: "default" }), ev("mode_granted", { by: "x" })])).toMatchObject({ mode: "auto", by: "a" });
+  });
+});
+
+describe("foldGrantedMode: only people grant", () => {
+  test("a grant written in an agent's name is skipped, the person's before it stands", () => {
+    const log = [ev("mode_granted", { mode: "auto", by: "admin", via: "config", ownerAdmin: true }), ev("mode_granted", { mode: "bypassPermissions", by: "agent:p1", via: "create" })];
+    expect(foldGrantedMode(log)).toEqual({ mode: "auto", by: "admin", ownerAdmin: true });
+  });
+  test("it says whether the owner was an admin when it was granted (absent: not known, so not)", () => {
+    expect(foldGrantedMode([ev("mode_granted", { mode: "auto", by: "admin", via: "config" })])).toEqual({ mode: "auto", by: "admin", ownerAdmin: false });
   });
 });

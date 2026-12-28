@@ -107,9 +107,11 @@ describe("planStart", () => {
 class Fake implements StartedSession {
   state = "idle";
   log: string[] = [];
+  grants: unknown[] = [];
   constructor(public id: string, private failOn: string[] = []) {}
-  async setConfigOption(k: string, v: string | boolean) {
+  async setConfigOption(k: string, v: string | boolean, grant?: unknown) {
     this.log.push(`${k}=${v}`);
+    if (grant) this.grants.push({ [k]: v, ...(grant as object) });
     if (this.failOn.includes(k)) throw new Error("refused");
   }
   note(_k: "error", d: { message: string }) {
@@ -197,6 +199,16 @@ describe("kickOff", () => {
     kickOff([s], p, "ana", () => {});
     await settle();
     expect(s.log).toEqual(["model=big", "effort=low", "fast=true", "mode=plan", "prompt:go:ana"]);
+  });
+  test("the mode is a person's grant only when the caller names them (`grantBy`): an agent's start grants nothing", async () => {
+    const p = await planStart(req({ workspaceId: "w1", prompt: "go", options: { mode: "plan" } }), member, deps());
+    const [mine, theirs] = [new Fake("a"), new Fake("b")];
+    kickOff([mine], p, "ana", () => {}, "ana");
+    kickOff([theirs], p, "agent:p1", () => {});
+    await settle();
+    expect(mine.grants).toEqual([{ mode: "plan", by: "ana", via: "create" }]);
+    expect(theirs.log).toEqual(["mode=plan", "prompt:go:agent:p1"]);
+    expect(theirs.grants).toEqual([]);
   });
   test("a refused model is noted in the log and the prompt still goes", async () => {
     const s = new Fake("s", ["model"]);

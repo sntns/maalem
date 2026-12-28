@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, isUnattendedMode, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -187,6 +187,7 @@ export class Session {
       },
       defaultMode: () => this.services.defaultMode?.(this.workspaceId),
       defaultModeBy: () => this.services.defaultModeBy?.(this.workspaceId),
+      grant: (mode, by) => this.grantMode(mode, by, "default"),
     }, row.config);
     this.changes = new TurnChanges({ id: this.id, mounts: this.mounts, emit, deleted: () => this.deleted });
     const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
@@ -617,7 +618,7 @@ export class Session {
       mode = undefined; // not one of the choices shown: never a grant
     }
     const answered = this.approvals.resolve(id, optionId, by);
-    if (answered && mode && by) this.emit("mode_granted", { mode, by, via: "permission" });
+    if (answered && mode && by) this.grantMode(mode, by, "permission");
     return answered;
   }
 
@@ -636,13 +637,26 @@ export class Session {
 
   /**
    * Does this session's agent act without asking, by a person's will? Only when a person granted it a mode that stops asking
-   * (`mode_granted`: a person, or the admins' default-mode setting; never the agent itself or an adoption), it still runs in such a mode (the agent may have
-   * lowered it), and whoever started it is an active admin now (read at each call: a demoted or revoked owner stops it at once).
+   * (`mode_granted`: a person, or the admins' default-mode setting; never the agent itself or an adoption), it still runs in such a mode
+   * and no freer one (the agent may lower it, never raise it: auto granted does not cover bypassPermissions), and whoever started it was
+   * an active admin when it was granted and is one now (read at each call: a demoted or revoked owner stops it at once).
    */
   unattended(): boolean {
+    if (!this.ownerIsAdmin()) return false;
+    const granted = foldGrantedMode(this.events);
+    if (!granted?.ownerAdmin) return false; // granted while the owner was not an admin: void, even once they are
+    const now = unattendedRank(this.options.mode);
+    return now > 0 && now <= unattendedRank(granted.mode); // auto granted never covers bypassPermissions
+  }
+
+  private ownerIsAdmin(): boolean {
     const owner = this.createdBy ? this.store.users.getUser(this.createdBy) : undefined;
-    if (!owner || owner.revoked || !isAdminRole(owner.role)) return false;
-    return isUnattendedMode(foldGrantedMode(this.events)?.mode) && isUnattendedMode(this.options.mode);
+    return !!owner && !owner.revoked && isAdminRole(owner.role);
+  }
+
+  /** Records a person's grant of a mode, with whether the owner is an admin at this moment. */
+  private grantMode(mode: string, by: string, via: EventData<"mode_granted">["via"]): void {
+    this.emit("mode_granted", { mode, by, via, ownerAdmin: this.ownerIsAdmin() });
   }
 
   // ---------- lifecycle ----------
@@ -989,7 +1003,7 @@ export class Session {
    */
   async setConfigOption(configId: string, value: string | boolean, grant?: { by: string; via: "create" | "config" }): Promise<void> {
     await this.changeOption(configId, value);
-    if (grant && configId === "mode" && typeof value === "string" && value) this.emit("mode_granted", { mode: value, by: grant.by, via: grant.via });
+    if (grant && configId === "mode" && typeof value === "string" && value) this.grantMode(value, grant.by, grant.via);
   }
 
   private async changeOption(configId: string, value: string | boolean): Promise<void> {

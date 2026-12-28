@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionEvent } from "@maalem/protocol";
-import { AGENT_LIMITS, ActionRefused, SpawnSlots, actionTarget, ancestors, checkClose, depthOf, rootOf, sessionNodes, spawnedByKey, spawnedThisTurn, type CreateRequest, type SessionNode } from "./agent-actions.js";
+import { AGENT_LIMITS, ActionRefused, SpawnSlots, actionTarget, ancestors, capChildMode, checkClose, checkRemovable, depthOf, rootOf, sessionNodes, spawnedByKey, spawnedThisTurn, type CreateRequest, type SessionNode } from "./agent-actions.js";
 
 const NOW = 10 * 3_600_000;
 const node = (id: string, parentId?: string, o: Partial<SessionNode> = {}): SessionNode => ({ id, workspaceId: "w", parentId, open: true, createdAt: NOW - 1000, ...o });
@@ -123,6 +123,21 @@ describe("SpawnSlots", () => {
     s.done("c1");
     expect("slot" in slots.reserve(ask(nodes, { key: "b" }))).toBe(true);
   });
+  test("after a restart, starts of the last hour are still counted from the logs of the tree, even of sessions since removed", () => {
+    const slots = new SpawnSlots({ ...AGENT_LIMITS, perHourPerRoot: 2 }); // a fresh book: nothing remembered
+    const nodes = map(node("p"), node("c", "p", { createdAt: NOW - 2 * 3_600_000 }));
+    const logs: Record<string, SessionEvent[]> = {
+      p: [{ ...spawned("c", "k0"), ts: NOW - 2 * 3_600_000 }],
+      c: [{ ...spawned("gone1", "a"), ts: NOW - 60_000 }, { ...spawned("gone2", "b"), ts: NOW - 30_000 }],
+    };
+    expect(() => slots.reserve(ask(nodes, { logOf: (id) => logs[id] ?? [] }))).toThrow("2 sessions were already started from this tree");
+    expect("slot" in slots.reserve(ask(nodes))).toBe(true); // without the logs those starts are not seen
+  });
+  test("an agent starts one session at a time: a race is refused", () => {
+    const slots = new SpawnSlots();
+    expect(() => slots.reserve(ask(map(node("p")), { racers: 2 }))).toThrow("cannot start a race");
+    expect("slot" in slots.reserve(ask(map(node("p")), { racers: 1 }))).toBe(true);
+  });
   test("a closed or unknown caller starts nothing", () => {
     const slots = new SpawnSlots();
     expect(() => slots.reserve(ask(map(node("p", undefined, { open: false }))))).toThrow("unknown session");
@@ -140,5 +155,26 @@ describe("checkClose", () => {
     expect(() => checkClose(true, [{ mount: "api", unpushed: 0, uncommitted: 0 }, { mount: "web", unpushed: 2, uncommitted: 1 }])).toThrow("web: 2 unpushed commit(s), 1 uncommitted file(s)");
     expect(() => checkClose(true, [{ mount: "api", unpushed: 0, uncommitted: 4 }])).toThrow("archive it instead");
     expect(() => checkClose(true, undefined)).toThrow("could not be read");
+  });
+});
+
+describe("capChildMode", () => {
+  test("a mode that asks is always allowed; one that does not, only up to what the parent itself runs unattended", () => {
+    expect(capChildMode("plan", undefined)).toBe("plan");
+    expect(capChildMode(undefined, "bypassPermissions")).toBeUndefined();
+    expect(capChildMode("bypassPermissions", "bypassPermissions")).toBe("bypassPermissions");
+    expect(capChildMode("auto", "bypassPermissions")).toBe("auto");
+    expect(capChildMode("bypassPermissions", "auto")).toBe("auto"); // lowered to the parent's level
+    expect(capChildMode("auto", undefined)).toBeUndefined(); // the parent asks: the child starts in its default mode
+    expect(capChildMode("bypassPermissions", "default")).toBeUndefined();
+  });
+});
+
+describe("checkRemovable", () => {
+  test("a session that started others, open or archived, is not removed (its row keeps the tree whole); a leaf is", () => {
+    const nodes = map(node("p"), node("c", "p"), node("g", "c", { open: false }));
+    expect(() => checkRemovable("c", nodes)).toThrow("1 sub-session");
+    expect(() => checkRemovable("p", nodes)).toThrow("1 sub-session");
+    expect(() => checkRemovable("g", nodes)).not.toThrow();
   });
 });

@@ -23,6 +23,7 @@ import { Bus, projector, reactor } from "./bus.js";
 import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
 import { kickOff, startSessions, type StartPlan } from "./start-sessions.js";
+import { checkRemovable, sessionNodes } from "./agent-actions.js";
 import { lastActivity } from "./session-rules.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { REPLAY_RECENT, replayBatches } from "./replay.js";
@@ -109,11 +110,25 @@ export interface App {
   /**
    * Starts what `planStart` allowed, as `me` (a race all or nothing), tells every page, then sets the options and sends the first prompt.
    * `onStarted` runs once the sessions exist, before their first prompt; `parentId`/`spawnKey`: they are sub-sessions of that session.
+   * `grantBy`: the person who chose the mode (a person's request); an agent's start leaves it out, so the mode is nobody's grant.
    * Shared by the `create` handler and the tools agents use to start sessions.
    */
-  startPlanned(plan: StartPlan, me: UserInfo, o: { fail(e: unknown): void; onStarted?(started: Session[]): void; parentId?: string; spawnKey?: string }): Promise<Session[]>;
-  /** Closes a session (`remove`: its worktree and branch too, and it is forgotten) and tells every page. Who may do it is the caller's to check. */
+  startPlanned(plan: StartPlan, me: UserInfo, o: StartOptions): Promise<Session[]>;
+  /**
+   * Closes a session (`remove`: its worktree and branch too, and it is forgotten) and tells every page. Who may do it is the caller's to
+   * check; a session whose sub-sessions still exist is not removed (`checkRemovable`).
+   */
   closeSession(s: Session, remove: boolean): Promise<void>;
+}
+
+export interface StartOptions {
+  fail(e: unknown): void;
+  onStarted?(started: Session[]): void;
+  parentId?: string;
+  spawnKey?: string;
+  grantBy?: string;
+  /** Who the first prompt is from (default: `me`). */
+  promptBy?: string;
 }
 
 /** At most this many sessions are brought back at start (each one is an agent process). */
@@ -445,7 +460,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     });
   }
 
-  async function startPlanned(plan: StartPlan, me: UserInfo, o: { fail(e: unknown): void; onStarted?(started: Session[]): void; parentId?: string; spawnKey?: string }): Promise<Session[]> {
+  async function startPlanned(plan: StartPlan, me: UserInfo, o: StartOptions): Promise<Session[]> {
     const { started } = await startSessions(plan, {
       workspaceFor: (ids) => workspaceFor(ids),
       insertTask: (t) => {
@@ -471,11 +486,12 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     for (const sess of started) broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
     if (plan.adopt) pushKept(); // the kept copy says which session goes on with it
     o.onStarted?.(started);
-    kickOff(started, plan, me.id, o.fail);
+    kickOff(started, plan, o.promptBy ?? me.id, o.fail, o.grantBy);
     return started;
   }
 
   async function closeSession(s: Session, remove: boolean): Promise<void> {
+    if (remove) checkRemovable(s.id, sessionNodes(sessions.values())); // its sub-sessions' rows need it: archive it instead
     await s.close(remove);
     if (s.adoptedId) pushKept();
     if (remove) {

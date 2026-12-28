@@ -1,4 +1,4 @@
-import { eventAs, type SessionEvent } from "@maalem/protocol";
+import { eventAs, unattendedRank, type SessionEvent } from "@maalem/protocol";
 
 /**
  * What an agent may do to other sessions through Maalem's tools, as pure rules: which sessions it may act on, how many it may start,
@@ -97,6 +97,10 @@ export interface CreateRequest {
   /** The caller's log: its earlier creations by key, and those of this turn. */
   events: readonly SessionEvent[];
   now: number;
+  /** The log of a session of the tree: its `session_spawned` entries count for the hourly limit, also for children since removed. */
+  logOf?(id: string): readonly SessionEvent[];
+  /** How many sessions at once (a race): agents start one. */
+  racers?: number;
 }
 
 /** A place held for a session being started: `done` once it exists and the caller's log names it (`session_spawned`), `release` if it could not be started. */
@@ -114,8 +118,8 @@ interface Held {
 
 /**
  * The places of the sessions agents are starting. `reserve` checks the limits and holds a place in the same synchronous step, so two
- * calls that both wait on a slow start cannot both pass the last free place. Starts it remembers (`done`) keep counting towards the hourly
- * limit even once those sessions are removed (until the daemon restarts; the sessions that remain count from their own rows).
+ * calls that both wait on a slow start cannot both pass the last free place. The hourly limit counts the rows of the tree, the
+ * `session_spawned` entries of their logs (`logOf`: they outlive a restart and a removed child) and the starts this book saw (`done`).
  */
 export class SpawnSlots {
   private held = new Set<Held>();
@@ -128,6 +132,7 @@ export class SpawnSlots {
   reserve(r: CreateRequest): { existing: string } | { slot: Slot } {
     const key = r.key.trim();
     if (!key || key.length > MAX_KEY) throw new ActionRefused(`"key" is required: a short text of yours (at most ${MAX_KEY} characters) that names this creation, so a retry does not start a second session`);
+    if ((r.racers ?? 1) > 1) throw new ActionRefused("An agent cannot start a race: start one session at a time.");
     const caller = r.nodes.get(r.caller);
     if (!caller?.open) throw new ActionRefused("unknown session");
     if (!caller.workspaceId) throw new ActionRefused("This session belongs to no workspace: it cannot start sessions.");
@@ -146,7 +151,13 @@ export class SpawnSlots {
     if (spawnedThisTurn(r.events) + held.filter((h) => h.caller === r.caller).length >= L.perTurn) throw new ActionRefused(`You already started ${L.perTurn} sessions in this turn: wait for them, or finish the turn.`);
     const root = rootOf(r.caller, r.nodes);
     const since = r.now - HOUR;
-    const recent = new Set(nodes.filter((n) => n.parentId && n.createdAt > since && rootOf(n.id, r.nodes) === root).map((n) => n.id));
+    const tree = nodes.filter((n) => rootOf(n.id, r.nodes) === root);
+    const recent = new Set(tree.filter((n) => n.parentId && n.createdAt > since).map((n) => n.id));
+    // what the sessions of the tree say they started (a removed child is gone from the rows, not from its parent's log)
+    for (const n of tree) for (const e of r.logOf?.(n.id) ?? []) {
+      const sp = e.ts > since ? eventAs(e, "session_spawned") : undefined;
+      if (sp && typeof sp.data.id === "string") recent.add(sp.data.id);
+    }
     for (const [id, at] of this.started.get(root) ?? []) if (at > since) recent.add(id);
     if (recent.size + held.filter((h) => h.root === root).length >= L.perHourPerRoot) throw new ActionRefused(`${L.perHourPerRoot} sessions were already started from this tree in the last hour: wait, or ask the human.`);
     const h: Held = { caller: r.caller, key, workspace, root };
@@ -164,6 +175,28 @@ export class SpawnSlots {
       },
     };
   }
+}
+
+/**
+ * The mode a sub-session may start in: a mode that asks, as requested; one that does not, at most what its parent runs unattended now
+ * (`parentUnattended`: the parent's mode when `Session.unattended()`, else undefined), lowered to that level, or to the default mode
+ * (undefined) when the parent itself asks.
+ */
+export function capChildMode(requested: string | undefined, parentUnattended: string | undefined): string | undefined {
+  const want = unattendedRank(requested);
+  if (want === 0) return requested;
+  const cap = unattendedRank(parentUnattended);
+  if (cap === 0) return undefined;
+  return want <= cap ? requested : parentUnattended;
+}
+
+/**
+ * A session that started others is never removed, by a person or an agent, while one of them remains (open or archived): the rows are
+ * what the depth and hourly limits read, and a missing middle row would let a grandchild count as a child. Archiving stays possible.
+ */
+export function checkRemovable(id: string, nodes: Nodes): void {
+  const kids = [...nodes.values()].filter((n) => n.parentId === id).length;
+  if (kids) throw new ActionRefused(`This session started ${kids} sub-session(s) that still exist: remove them first, or archive it instead.`);
 }
 
 /** What a session's worktree holds that removing it would lose. */

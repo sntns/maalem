@@ -67,10 +67,11 @@ export interface EventPayloads {
   /**
    * A person gave the session a permission mode (`via`: in the request that started it, by choosing it later, by answering a permission
    * request with an option that switches mode, or `default`: the admins' `sessions.defaultMode` setting it started in; `by` is then
-   * `setting:<scope>`, the layer that set it, since settings do not record who wrote them). Only people write it: a mode the agent switches to by itself never does, so it can lower
-   * what the session runs in but never raise what was granted (`foldGrantedMode`, `Session.unattended`).
+   * `setting:<scope>`, the layer that set it, since settings do not record who wrote them). Only people write it: a mode the agent
+   * switches to by itself never does, so it can lower what the session runs in but never raise what was granted (`foldGrantedMode`,
+   * `Session.unattended`). `ownerAdmin`: whoever started the session was an active admin then (a grant counts only if they were, and still are).
    */
-  mode_granted: { mode: string; by: string; via: "create" | "config" | "permission" | "default" };
+  mode_granted: { mode: string; by: string; via: "create" | "config" | "permission" | "default"; ownerAdmin?: boolean };
   /** On a session another session's agent started: its parent, `by` = `agent:<parent id>`, the person it acts for, and the idempotency key it gave. */
   spawned: { parent: string; by: string; onBehalfOf: string; key?: string };
   interrupted: { reason: string };

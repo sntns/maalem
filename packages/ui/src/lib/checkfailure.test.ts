@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkFailurePrompt, FAILURE_OUTPUT } from "./checkfailure";
+import { FAILURE_OUTPUT } from "@maalem/protocol";
+import { checkFailurePrompt } from "./checkfailure";
 
 const r = { name: "tests", command: "bun test", mount: "app", status: "failed" as const, exitCode: 1 };
 

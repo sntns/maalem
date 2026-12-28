@@ -185,6 +185,14 @@ export const miscEn: typeof miscFr = {
       },
       remote: { label: "Messages between machines", description: "With the sessions of your other machines.", details: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine always waits for your approval, whatever \"Messages between sessions\" says. Off: this machine neither sends nor receives them." },
     },
+    ci: {
+      follow: {
+        label: "Pull request follow-up",
+        description: "What Maalem does when a session's CI is over.",
+        details: "Failed: the error is sent to the agent, which fixes it; at the third failure in a row, Maalem stops and tells you. Passed: merged by itself if the session is in a mode that acts without asking, otherwise Maalem asks you. A pull request that touches the CI, or work not pushed yet, always waits for you. A draft is never merged.",
+        options: { merge: "Fix and merge", fix: "Fix only", off: "Do nothing" },
+      },
+    },
     checks: {
       runOnTurnEnd: {
         label: "Run at the end of each turn",

@@ -67,3 +67,27 @@ export function ciStateOf(jobs: readonly Pick<CiJob, "state">[]): CiRun["state"]
   if (some("queued")) return some("passed") ? "running" : "queued";
   return some("passed") ? "passed" : "none";
 }
+
+/** Quoted in a fence longer than any it holds, so that nothing in it can close it. */
+export function fenced(text: string): string {
+  const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return `${fence}\n${text}\n${fence}`;
+}
+
+/** The end of an output is what says why it failed; a whole build log would drown the request. */
+export const FAILURE_OUTPUT = 4000;
+
+/** What failed jobs say, as one block of quoted data: names, notes and logs come from what ran there. */
+export function ciFailureData(jobs: readonly { name: string; step?: string | undefined; notes?: readonly CiNote[]; log?: string | undefined }[]): string {
+  return fenced(
+    jobs
+      .map((j) =>
+        [
+          `${j.name}${j.step ? ` > ${j.step}` : ""}`,
+          ...(j.notes ?? []).map((n) => `${n.path ? `${n.path}${n.line ? `:${n.line}` : ""}: ` : ""}${n.message}`),
+          ...(j.log ? ["", j.log.trimEnd().slice(-FAILURE_OUTPUT)] : []),
+        ].join("\n"),
+      )
+      .join("\n\n"),
+  );
+}

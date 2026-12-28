@@ -33,6 +33,7 @@ import { Ci } from "./ci.js";
 import { branchFacts, unsavedWork } from "./delivery.js";
 import type { AgentVia } from "./session.js";
 import { lastActivity } from "./session-rules.js";
+import { CiFollow, type FollowMode } from "./ci-follow.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { REPLAY_RECENT, replayBatches } from "./replay.js";
 import { slimEvent } from "./slim.js";
@@ -148,6 +149,8 @@ export interface StartOptions {
   via?: AgentVia;
 }
 
+/** Failed jobs quoted to the agent: the first ones say enough. */
+const FAILED_JOBS = 3;
 /** At most this many sessions are brought back at start (each one is an agent process). */
 const RESUME_MAX = 8;
 /** How often the kept copies of outside sessions are brought up to date. */
@@ -216,22 +219,55 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   };
   const prSession = (s: Session) => ({ id: s.id, events: s.events, recorded: s.mounts.flatMap((m) => store.sessions.getDelivery(s.id, m.name).prUrl ?? []), dirs: [...new Set(s.mounts.map((m) => m.repoRoot))] });
   const pullRequests = new PullRequests({
-    sessions: () => [...sessions.values()].filter((s) => s.state !== "closed" && !s.reviewOf).map(prSession),
+    sessions: () => (store.closed ? [] : [...sessions.values()].filter((s) => s.state !== "closed" && !s.reviewOf).map(prSession)), // the timer may fire while the daemon stops
     forge: (url) => {
       const found = extHost.pullRequest(url);
       return found && { number: found.number, glance: (dir) => (found.access.glance ?? found.access.status).call(found.access, dir, found.number) };
     },
     record: (id, url) => void sessions.get(id)?.note("pull_request", { url }),
-    watched: () => !store.closed && clients.size > 0,
+    watched: (id) => !store.closed && (clients.size > 0 || ciFollow.follows(id)),
+    looked: (id, pr, look) => void ciFollow.see(id, pr, look),
     changed: () => { if (!store.closed) broadcast({ t: "sessions", list: listSessions() }); }, // the forge may answer while the daemon stops
     log: (m) => console.warn(`maalem: ${m}`),
     now: () => Date.now(),
   });
   const ci = new Ci({ forges: () => extHost.ci(), now: () => Date.now() });
+  const ciFollow: CiFollow = new CiFollow({
+    session: (id) => {
+      const s = store.closed ? undefined : sessions.get(id);
+      return s && {
+        id, events: s.events, state: s.state, busy: s.busy, hasNext: s.hasNext,
+        submit: (text, accepted) => s.submit(text, undefined, [], undefined, accepted),
+        note: (data) => s.note("ci_followed", data),
+      };
+    },
+    mode: (id) => workspaceSetting<FollowMode>(sessions.get(id)?.workspaceId, "ci.follow") ?? "off",
+    overBudget: (id) => !!budgets.block(sessions.get(id)!),
+    failure: async (_id, pr, look) => {
+      const at = { dirs: [look.dir], number: pr.number, url: pr.url };
+      const run = await ci.run(at);
+      const failed = run.jobs.filter((j) => j.state === "failed").slice(0, FAILED_JOBS);
+      return Promise.all(failed.map(async (j) => {
+        const step = j.steps?.find((x) => x.state === "failed")?.name;
+        return { name: j.name, step, notes: j.notes ?? [], log: j.log && (await ci.log(at, j.id, step).catch(() => undefined)) };
+      }));
+    },
+    land: async (id, pr, look) => {
+      const did = await agentControl.landFollowed(sessions.get(id)!, { url: pr.url, ...look });
+      if (did.did === "merged") {
+        pullRequests.due(id);
+        setTimeout(() => void pullRequests.tick(), 0); // once this look is over: the page shows it merged
+      }
+      return did;
+    },
+    withdraw: (id, url, sha) => ((s) => s && agentControl.withdrawFollowed(s, url, sha))(sessions.get(id)),
+    log: (m) => console.warn(`maalem: ${m}`),
+    now: () => Date.now(),
+  });
   const sessionOfPull = (url: string) => [...sessions.values()].find((s) => s.state !== "closed" && pullRequests.of(prSession(s)).some((p) => p.url === url));
   const listSessions = () =>
     [...sessions.values()].map((s) => {
-      const prs = s.state === "closed" ? [] : pullRequests.of(prSession(s));
+      const prs = s.state === "closed" ? [] : pullRequests.of(prSession(s)).map((p) => ((stopped) => (stopped ? { ...p, stopped } : p))(ciFollow.stopped(s, p)));
       return { ...s.summary(), ...(prs.length ? { pullRequests: prs } : {}) };
     });
   const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
@@ -544,6 +580,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     if (remove) {
       sessions.delete(s.id);
       coordinator.forget(s.id);
+      ciFollow.forget(s.id);
       pushHandoffs();
       pushLinks();
       if (s.taskId) void pushDelivery(s.taskId);

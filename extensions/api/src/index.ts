@@ -180,7 +180,7 @@ export interface PullRequestStatus {
 }
 
 /** What can be asked often: how a pull request stands, without its files nor its reviews. `mergeable` is false for a conflict only, not for a rule to meet. */
-export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable">;
+export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable" | "headSha" | "mergeState">;
 
 /** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
 export interface PullRequestAccess {
@@ -193,6 +193,8 @@ export interface PullRequestAccess {
   /** `sha`: only if the branch still points there. */
   merge(dir: string, number: number, method: "merge" | "squash" | "rebase", sha?: string): Promise<void>;
   mergeMethods: readonly ("merge" | "squash" | "rebase")[];
+  /** Those of them this repository lets one use, when the forge tells. */
+  allowedMethods?(dir: string): Promise<("merge" | "squash" | "rebase")[]>;
 }
 
 /** What a forge runs on the commits of a repository. Every call runs for the repository whose checkout is `dir`. */

@@ -5,11 +5,13 @@ import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Uploa
 import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import CiRun from "./CiRun.vue";
+import RequestAnswer from "./RequestAnswer.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { currentPull, pullSaid } from "@/lib/pullrequests";
+import { mergeAsked, requestSaid } from "@/lib/requests";
 import { TAB_TONE } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -25,6 +27,9 @@ const pulls = computed(() => [...(store.sessions.find((s) => s.id === props.sess
 const untold = ref(new Set<string>());
 const live = computed(() => { const p = currentPull(store.sessions.find((s) => s.id === props.session)); return p?.state === "open" && p.ci !== "none" && !untold.value.has(p.url) ? p : undefined; });
 const others = computed(() => pulls.value.filter((p) => p !== live.value));
+/** Maalem's questions about this session's pull requests. */
+const asked = computed(() => store.pendingHandoffs.filter((h) => h.from === props.session && mergeAsked(h)));
+const stuck = computed(() => pulls.value.find((p) => p.stopped));
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
 const key = (i: DeliveryItem) => `${i.session}/${i.mount}`;
 const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string; override: string }>>({});
@@ -92,6 +97,11 @@ const toggle = (i: DeliveryItem, what: string) => {
 
 <template>
   <section class="flex flex-col gap-3">
+    <div v-for="h in asked" :key="h.id" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-3 text-[0.84375rem]">
+      <p class="min-w-0 flex-1 basis-60">{{ requestSaid(h) }}</p>
+      <RequestAnswer :request="h" />
+    </div>
+    <p v-if="session && stuck" class="rounded-xl border bg-card px-4 py-3 text-[0.84375rem] text-amber-300">{{ t(`requests.stopped.${stuck.stopped}`, { number: stuck.number }) }}</p>
     <!-- the pull request that counts, with what the forge runs for it; the others are a line each -->
     <CiRun v-if="session && live" :key="live.url" class="mb-3" :target="{ session, url: live.url }" :session="session" @untold="untold = new Set([...untold, live.url])" />
     <div :class="cn('flex gap-2', session ? 'items-start' : 'items-center')">

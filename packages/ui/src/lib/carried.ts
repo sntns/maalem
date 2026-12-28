@@ -8,7 +8,7 @@ export type Carried =
   | { kind: "message"; /** Its id in the shared thread, when the log has it. */ id?: string; title: string; session?: string; text: string }
   | { kind: "notice"; text: string; about: NoticeKind };
 /** `other`: a notice with no short wording of its own; its first sentence is shown. */
-export type NoticeKind = "restarted" | "contractApproved" | "contractChanged" | "refused" | "approved" | "other";
+export type NoticeKind = "restarted" | "contractApproved" | "contractChanged" | "refused" | "approved" | "ciFailed" | "other";
 
 const DIRECT = /^Message from session "(.+)" \((?:approved by the human|the two sessions are linked, so it was delivered directly)\):\n\n([\s\S]+)$/;
 const WITH_ID = /^Message from session "(.+)" \(id ([^\s,)]+)(?:, approved by the human)?\)\. Answer with send_message if it needs one:\n\n([\s\S]+)$/;
@@ -19,6 +19,7 @@ const NOTICES: [NoticeKind, RegExp][] = [
   ["contractChanged", /^The shared contract of task ".*" is now version \d+.* Read it with contract_get and adapt your work if needed\.$/],
   ["refused", /^The human rejected your (?:contract proposal|request \(|message to ")[\s\S]* Nothing was (?:done|sent)\.$/],
   ["approved", /^The human approved your request [\w-]+[:,] /],
+  ["ciFailed", /^\[Maalem\] The CI of pull request #\d+ failed on commit /],
   ["other", /^\[Maalem\] (?!Message from )\S/],
 ];
 

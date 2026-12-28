@@ -15,7 +15,7 @@ const GROUPS: Record<SettingsTab, Record<string, string[]>> = {
   },
   application: {
     newSessions: ["sessions.defaultAgent", "sessions.defaultMode"],
-    autonomy: ["coordination.delivery", "coordination.remote", "agents.confinement"],
+    autonomy: ["ci.follow", "coordination.delivery", "coordination.remote", "agents.confinement"],
     checks: ["checks.runOnTurnEnd", "checks.requireForMerge"],
     budgets: ["budget.session.cost", "budget.weekly.cost", "budget.warnAt", "budget.mode"],
     updates: ["update.autoCheck", "update.prerelease"],

@@ -149,7 +149,14 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
     },
     async glance(dir, n) {
       const pr = await json(dir, P(`pulls/${n}`));
-      return { ...toSummary(pr), checks: await checksOn(dir, pr.head.sha), mergeable: pr.merged_at ? false : (pr.mergeable ?? null) };
+      return {
+        ...toSummary(pr), checks: await checksOn(dir, pr.head.sha), mergeable: pr.merged_at ? false : (pr.mergeable ?? null),
+        headSha: pr.head.sha, ...(typeof pr.mergeable_state === "string" ? { mergeState: pr.mergeable_state } : {}),
+      };
+    },
+    async allowedMethods(dir) {
+      const r = await json(dir, "repos/{owner}/{repo}");
+      return CAPS.mergeMethods.filter((m) => r[{ merge: "allow_merge_commit", squash: "allow_squash_merge", rebase: "allow_rebase_merge" }[m]] === true);
     },
     diff: (dir, n) => call(dir, "GET", P(`pulls/${n}`), { accept: "application/vnd.github.diff" }),
     async comment(dir, n, body) {

@@ -62,6 +62,7 @@ export function sessionLine(s: Pick<SessionSummary, "state" | "turnStartedAt" | 
   if (s.state === "closed") return t("sessionNow.closed");
   if (o.item?.kind === "approval" || s.state === "waiting-approval" || s.pendingApprovals > 0) return t("sessionNow.approval");
   if (s.state === "failed") return t("sessionNow.failed");
+  if (o.item?.kind === "pull") return t("sessionNow.pull");
   if (o.item?.kind === "handoff") return t("sessionNow.handoff");
   if (s.state === "starting") return t("sessionNow.starting");
   if (atWork(s)) return since("working", o.span.start);

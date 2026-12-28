@@ -283,6 +283,8 @@ export interface SessionPullRequest {
   conflict?: true;
   /** What its checks on the forge come to (`none`: it has none, or none counted). */
   ci: "running" | "passed" | "failed" | "none";
+  /** Maalem gave up on it, a person has to look: its CI keeps failing, or the forge refused the merge. */
+  stopped?: "ci" | "merge";
 }
 
 /** Something the agent started that goes on without it: a subagent, a watch on something, a wake-up it set, a command. */

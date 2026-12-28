@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { decideDelivery, farSender, foldChecks, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type PeerOrigin } from "@maalem/protocol";
 import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
 import { depthOf, isDescendant, sessionNodes } from "./agent-actions.js";
-import { AGENT_TOOLS, AGENT_TOOL_NAMES } from "./agent-control.js";
+import { AGENT_TOOLS, AGENT_TOOL_NAMES, followedBy } from "./agent-control.js";
 import { digestSession } from "./digest.js";
 import { PANEL_KEYS } from "./preview-panels.js";
 import { loopbackTarget } from "./preview.js";
@@ -532,7 +532,7 @@ export class Coordinator implements McpHandler {
         audit?.(h);
       });
       const what = h.kind === "contract" ? "contract proposal" : h.kind === "action" ? `request (${h.summary})` : `message to "${this.titleOf(h.to)}"`;
-      if (sender) this.tell(sender, `The human rejected your ${what}${reason ? `: ${reason}` : "."} ${h.kind === "action" ? "Nothing was done." : "Nothing was sent."}`, "human");
+      if (sender && !followedBy(h)) this.tell(sender, `The human rejected your ${what}${reason ? `: ${reason}` : "."} ${h.kind === "action" ? "Nothing was done." : "Nothing was sent."}`, "human");
     } else {
       this.host.store.transaction(() => {
         if (!this.host.store.coordination.decideHandoff(id, "approved", text, undefined, by)) throw new Error("this proposal was already decided");
@@ -555,7 +555,7 @@ export class Coordinator implements McpHandler {
             return `The human approved your request ${h.id}, but it could not run: ${why}`;
           })
           .then((result) => {
-            if (sender) this.tell(sender, result, "human");
+            if (sender && !followedBy(h)) this.tell(sender, result, "human"); // no agent asked: none has to be told
           })
           .catch((e: unknown) => console.warn(`maalem: agent request ${h.id}: the agent could not be told: ${e instanceof Error ? e.message : e}`));
       } else if (h.kind === "message") {

@@ -22,7 +22,7 @@ function fake(o: { recorded?: string[]; dirs?: string[]; answer?: (dir: string) 
     log: (m) => void it.logs.push(m),
     now: () => it.now,
   };
-  return { it, session, prs: new PullRequests(deps), events };
+  return { it, deps, session, prs: new PullRequests(deps), events };
 }
 const call = (o: object): SessionEvent => ({ seq: 1, ts: 1, kind: "update", data: { sessionUpdate: "tool_call_update", toolCallId: "t1", ...o } });
 
@@ -109,4 +109,15 @@ test("a pull request only read about is not the session's", () => {
   for (const [i, command] of ['grep -rn "gh pr create" CLAUDE.md', "gh pr create --help && gh pr list", "echo gh pr create"].entries()) prs.see("s", call({ toolCallId: `q${i}`, rawInput: { command }, status: "completed", rawOutput: URL1 }));
   prs.see("s", call({ toolCallId: "t3", rawInput: { command: "gh pr create" }, status: "completed", rawOutput: "https://example.test/pull/7" }));
   expect(events).toEqual([]);
+});
+
+test("tells what it takes to act on a pull request, when the forge gave its commit", async () => {
+  const { it, deps, prs } = fake({ recorded: [URL1] });
+  const seen: unknown[] = [];
+  deps.looked = (id, pr, look) => void seen.push([id, pr.ci, look]);
+  await prs.tick();
+  it.now += PR_POLL_MS;
+  it.answer = () => glance({ headSha: "abc", mergeState: "blocked", checks: [{ name: "a", status: "failure" }, { name: "b", status: "pending" }] });
+  await prs.tick();
+  expect(seen).toEqual([["s", "running", undefined], ["s", "failed", { dir: "/app", head: "b", sha: "abc", pending: true, failed: ["a"], landable: false }]]);
 });

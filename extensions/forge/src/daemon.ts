@@ -52,12 +52,13 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     },
     async glance(dir, number) { // polled: a forge that is not signed in says so by failing
       const pr = await (adapter.glance ?? adapter.detail).call(adapter, dir, number);
-      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, checks: checksOf(pr.checks), mergeable: pr.mergeable };
+      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, checks: checksOf(pr.checks), mergeable: pr.mergeable, ...(pr.headSha ? { headSha: pr.headSha } : {}), ...(pr.mergeState ? { mergeState: pr.mergeState } : {}) };
     },
     async merge(dir, number, method, sha) {
       if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
       await adapter.merge(dir, number, method, sha);
     },
+    ...(adapter.allowedMethods ? { allowedMethods: (dir: string) => adapter.allowedMethods!(dir) } : {}),
   };
   const ci: CiAccess | undefined = adapter.ci && {
     ...adapter.ci,

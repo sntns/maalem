@@ -478,6 +478,11 @@ export class Session {
     return this.state === "working" || this.state === "waiting-approval" || this.worksAlone;
   }
 
+  /** Something will make it work again by itself: a prompt that waits, an answer to give, or what the agent started and comes back to. */
+  get hasNext(): boolean {
+    return this.turnClaimed || this.queued.length > 0 || this.approvals.size > 0 || (this.background.summary().background ?? []).some((b) => b.returns);
+  }
+
   /** Its state as another agent should read it: "idle" does not say that it is still at work, or waits for something. */
   get stateSaid(): string {
     if (this.state !== "idle") return this.state;

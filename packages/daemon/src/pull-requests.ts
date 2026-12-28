@@ -2,6 +2,7 @@ import type { SessionEvent, SessionPullRequest } from "@maalem/protocol";
 import { eventAs } from "@maalem/protocol";
 import type { PullRequestGlance } from "@maalem/ext-api";
 import { toolOutput } from "./artifacts.js";
+import type { Look } from "./ci-follow.js";
 
 /** How often an open pull request is looked at, and one the forge would not answer for. */
 export const PR_POLL_MS = 60_000;
@@ -16,12 +17,17 @@ export interface PullRequestDeps {
   forge(url: string): { number: number; glance(dir: string): Promise<PullRequestGlance> } | undefined;
   /** The session's agent opened this pull request by itself. */
   record(session: string, url: string): void;
-  /** Is anybody looking? The forge is not asked for nobody. */
-  watched(): boolean;
+  /** Does anybody need to know, for this session? The forge is not asked for nobody. */
+  watched(session: string): boolean;
+  /** The forge was just asked: how the pull request stands, and what it takes to act on it (when the forge gave its commit). */
+  looked?(session: string, pr: SessionPullRequest, look?: Look): void;
   changed(): void;
   log(message: string): void;
   now(): number;
 }
+
+/** GitHub's words for a merge it would accept; the others are a rule still to meet, or an answer not worked out yet. */
+const LANDABLE = ["clean", "unstable", "has_hooks"];
 
 /** What a pull request's checks come to: one failure is a failure, whatever still runs. */
 export function ciOf(checks: PullRequestGlance["checks"]): SessionPullRequest["ci"] {
@@ -93,21 +99,23 @@ export class PullRequests {
   }
 
   private async look(): Promise<void> {
-    if (!this.d.watched()) return;
     let changed = false;
     const live = new Set<string>();
     for (const s of this.d.sessions()) {
       for (const url of this.urls(s)) {
         if (live.has(url)) continue;
         live.add(url);
+        if (!this.d.watched(s.id)) continue;
         const was = this.known.get(url);
         if (was?.pr?.state === "merged") continue; // for good; a closed one may be reopened
         if (was && this.d.now() - was.at < (was.failed || was.pr?.state === "closed" ? PR_RETRY_MS : PR_POLL_MS)) continue;
         const at = this.d.now();
         try {
-          const pr = await this.ask(url, s.dirs);
+          const got = await this.ask(url, s.dirs);
+          const pr = got?.pr;
           this.known.set(url, { at, ...(pr ? { pr } : { failed: true }) });
           changed ||= JSON.stringify(pr) !== JSON.stringify(was?.pr);
+          if (got) this.d.looked?.(s.id, got.pr, got.look);
         } catch (e) {
           // what was known stays: a forge out of reach does not make a green pull request unknown
           if (!was?.failed) this.d.log(`could not read ${url}: ${e instanceof Error ? e.message : e}`);
@@ -120,7 +128,7 @@ export class PullRequests {
   }
 
   /** The forge answers by number, for a repository: it is this pull request only if the address is the same. */
-  private async ask(url: string, dirs: string[]): Promise<SessionPullRequest | undefined> {
+  private async ask(url: string, dirs: string[]): Promise<{ pr: SessionPullRequest; look?: Look } | undefined> {
     const forge = this.d.forge(url);
     if (!forge) return undefined;
     let error: unknown;
@@ -128,7 +136,10 @@ export class PullRequests {
       try {
         const g = await forge.glance(dir);
         if (!same(g.url, url)) continue;
-        return { number: g.number, url: g.url, state: g.state, ci: ciOf(g.checks), ...(g.draft ? { draft: true } : {}), ...(g.state === "open" && g.mergeable === false ? { conflict: true } : {}) };
+        const pr: SessionPullRequest = { number: g.number, url: g.url, state: g.state, ci: ciOf(g.checks), ...(g.draft ? { draft: true } : {}), ...(g.state === "open" && g.mergeable === false ? { conflict: true } : {}) };
+        if (!g.headSha) return { pr };
+        const named = (status: string) => g.checks.filter((c) => c.status === status).map((c) => c.name);
+        return { pr, look: { dir, head: g.head, sha: g.headSha, pending: named("pending").length > 0, failed: named("failure"), landable: g.mergeable === true && (g.mergeState === undefined || LANDABLE.includes(g.mergeState)) } };
       } catch (e) {
         error = e;
       }

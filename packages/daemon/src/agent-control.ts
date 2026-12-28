@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MAX_PEER_HOPS, describeGate, isAdminRole, turnHop, type AgentAction, type HandoffInfo, type UserInfo } from "@maalem/protocol";
 import type { PullRequestAccess, PullRequestStatus } from "@maalem/ext-api";
-import { ActionRefused, actionTarget, capChildMode, checkClose, checkRemovable, localMergeBlockers, prMergeBlockers, scriptsNamedIn, sessionNodes, spawnedByKey, type SpawnSlots, type WorkFacts } from "./agent-actions.js";
+import { ActionRefused, actionTarget, capChildMode, blockerCodes, checkClose, checkRemovable, localMergeBlockers, prMergeBlockers, scriptsNamedIn, sessionNodes, spawnedByKey, type SpawnSlots, type WorkFacts } from "./agent-actions.js";
 import { can } from "./auth.js";
 import type { ChecksPolicy } from "./checks-policy.js";
 import type { DeliveryService } from "./delivery.js";
@@ -42,7 +42,8 @@ export type ActionArgs =
   | { action: "stop"; target: string }
   | { action: "close"; target: string; remove: boolean }
   | { action: "deliver"; target: string; mount: string; step: "commit" | "push" | "pr" | "merge"; message?: string; title?: string; body?: string; remote?: string }
-  | { action: "pr_merge"; target: string; mount: string; method: MergeMethod };
+  /** `followed`: asked by Maalem itself for the session's own pull request, at this address, once its CI passed (never by a tool call: `parseAction` drops it). */
+  | { action: "pr_merge"; target: string; mount: string; method: MergeMethod; followed?: string };
 
 const target = { type: "string", description: "Id of one of your sub-sessions (session_list)" };
 const mount = { type: "string", description: "Repository name of that session (session_list shows them)" };
@@ -145,6 +146,8 @@ interface Assessment {
   card: string;
   /** A merge: the head it was assessed on and whether nothing kept it from going alone, kept with a held request. */
   pin?: Pin;
+  /** Maalem's own question: what the page needs to say it. */
+  asked?: { number: number; why: string[] };
 }
 /** What a merge decision was made on. */
 interface Pin {
@@ -203,6 +206,25 @@ export function parseAction(tool: string, args: Record<string, unknown>): Action
   }
 }
 
+/** A held request as it was stored, validated again. */
+function storedAction(text: string): ActionArgs {
+  const stored = JSON.parse(text) as ActionArgs;
+  const a = parseAction(toolOf(stored), toolArgs(stored));
+  // `hold` only writes what `parseAction` let through, so this mark was put there by the daemon
+  return a.action === "pr_merge" && stored.action === "pr_merge" && typeof stored.followed === "string" ? { ...a, followed: stored.followed } : a;
+}
+
+/** The pull request a held request is about when Maalem asked by itself: no agent waits for the answer. */
+export function followedBy(h: Pick<HandoffInfo, "kind" | "text">): { url: string; headSha: string } | undefined {
+  if (h.kind !== "action") return undefined;
+  try {
+    const { followed, headSha } = JSON.parse(h.text) as { followed?: unknown; headSha?: unknown };
+    return typeof followed === "string" ? { url: followed, headSha: String(headSha ?? "") } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const ACTION_OF: Record<ActionArgs["action"], AgentAction> = { create: "create", prompt: "prompt", stop: "stop", close: "close", deliver: "deliver", pr_merge: "pr_merge" };
 
 /** A pull request's checks pass only when at least one passed and none is pending, failed or skipped (as `prMergeBlockers` reads them). */
@@ -255,7 +277,8 @@ export class AgentControl {
       const mode = capChildMode(a.mode, unattended ? caller.permissionMode : undefined);
       return { alone: unattended, card: `Session ${who} asks to start a sub-session (agent ${a.agent ?? "default"}, mode ${mode ?? "default"}${a.repos ? `, repositories ${a.repos.join(", ")}` : ""}) with the prompt shown below, for ${owner.name}.` };
     }
-    const t = this.host.session(actionTarget(caller.id, a.target, nodes).id);
+    const followed = a.action === "pr_merge" && a.target === caller.id ? a.followed : undefined;
+    const t = followed ? caller : this.host.session(actionTarget(caller.id, a.target, nodes).id);
     if (!t) throw new ActionRefused("Unknown session in your workspace.");
     if (t.state === "closed" && a.action !== "close") throw new ActionRefused("That session is closed.");
     const of = `"${line(t.title || t.id, 60)}" (${t.id}, ${t.state})`;
@@ -284,7 +307,7 @@ export class AgentControl {
         return { target: t, alone: unattended && !f.blockers.length, card: `Session ${who} asks to merge the branch of ${of} in ${a.mount} (head ${short(f.head)}) into the source repository: ${why}.`, pin: { headSha: f.head, green: !f.blockers.length } };
       }
       case "pr_merge": {
-        const f = await this.prMerge(t, mountOf(a.mount));
+        const f = await this.prMerge(t, mountOf(a.mount), followed);
         const { status } = f;
         if (status.state !== "open") throw new ActionRefused(`Pull request #${status.number} is ${status.state}.`);
         const facts = [
@@ -292,36 +315,44 @@ export class AgentControl {
           `checks: ${status.checks.length ? status.checks.map((c) => `${line(c.name, 40)} ${c.status}`).join(", ") : "none reported"}`,
           `the forge says it ${status.mergeable === true ? "can merge" : status.mergeable === false ? "cannot merge" : "has not decided whether it can merge"}${status.mergeState ? ` (${line(status.mergeState, 20)})` : ""}`,
           `workspace checks: ${!f.gate ? "not required" : f.gate.ok ? "green" : `not green (${describeGate(f.gate)})`}`,
-          f.blockers.length ? `it waits for the human because ${f.blockers.join("; ")}` : "nothing keeps it from going alone",
+          f.blockers.length ? `it waits for the human because ${f.blockers.join("; ")}` : followed ? "the session asks before it acts" : "nothing keeps it from going alone",
         ];
-        return { target: t, alone: unattended && !f.blockers.length, card: `Session ${who} asks to merge pull request #${status.number} (${f.forge}, ${a.method}) of ${of}: ${facts.join("; ")}.`, pin: { headSha: status.headSha ?? "", green: !f.blockers.length } };
+        return { target: t, alone: unattended && !f.blockers.length, card: `${followed ? `The CI of pull request #${status.number} of ${who} passed. Merge it (${f.forge}, ${a.method})?` : `Session ${who} asks to merge pull request #${status.number} (${f.forge}, ${a.method}) of ${of}:`} ${facts.join("; ")}.`, pin: { headSha: status.headSha ?? "", green: !f.blockers.length }, ...(followed ? { asked: { number: status.number, why: [...(unattended ? [] : ["mode"]), ...blockerCodes(f.blockers)] } } : {}) };
       }
     }
   }
 
-  /** The pull request recorded for this session's repository, and where it stands. */
   /**
    * The pull request recorded for this session's repository, and where it stands. It must be that one: the forge's own URL for it is
-   * the recorded one and its head is the session's branch (a number alone could name another repository's pull request).
+   * the recorded one and its head is the session's branch (a number alone could name another repository's pull request). `followed`: the
+   * address its agent opened, whatever the branch (`prMerge` then keeps it from going alone).
    */
-  private async pr(t: Session, m: Mount): Promise<{ forge: string; number: number; access: PullRequestAccess; status: PullRequestStatus }> {
-    const url = this.host.store.sessions.getDelivery(t.id, m.name).prUrl;
+  private async pr(t: Session, m: Mount, followed?: string): Promise<{ forge: string; number: number; access: PullRequestAccess; status: PullRequestStatus }> {
+    const url = followed ?? this.host.store.sessions.getDelivery(t.id, m.name).prUrl;
     if (!url) throw new ActionRefused("No pull request is recorded for that repository: open one with session_deliver (step pr).");
     const found = this.host.pullRequest(url);
     if (!found) throw new ActionRefused("No enabled forge extension knows that pull request.");
     const status = await found.access.status(m.repoRoot, found.number).catch((e) => { throw new ActionRefused(`The forge could not be read: ${msg(e)}`); });
     const same = (x: string) => x.trim().replace(/\/+$/, "");
-    if (same(status.url) !== same(url) || status.head !== m.branch) throw new ActionRefused(`That is not the pull request of this session: the forge answers for ${line(status.url, 100)} on ${line(status.head, 60)}, not ${line(url, 100)} on ${m.branch}.`);
+    if (same(status.url) !== same(url) || (!followed && status.head !== m.branch)) throw new ActionRefused(`That is not the pull request of this session: the forge answers for ${line(status.url, 100)} on ${line(status.head, 60)}, not ${line(url, 100)} on ${m.branch}.`);
     return { forge: found.extension, number: found.number, access: found.access, status };
   }
 
   /** A pull request merge as it stands now: the pull request and why an agent could not merge it alone. */
-  private async prMerge(t: Session, m: Mount) {
-    const pr = await this.pr(t, m);
+  private async prMerge(t: Session, m: Mount, followed?: string) {
+    const pr = await this.pr(t, m, followed);
     const gate = this.host.checksPolicy.gate(t, m.name);
     const { status } = pr;
     const blockers = prMergeBlockers({ state: status.state, checks: status.checks, mergeable: status.mergeable, mergeState: status.mergeState, files: status.files, filesComplete: status.filesComplete, gateOk: !gate || gate.ok });
     if (!status.headSha) blockers.push("the forge did not give the head commit");
+    if (followed) {
+      if (status.draft) blockers.push("it is a draft");
+      // an agent can print any address: only the session's own branch proves that the work is its own
+      if (status.head !== m.branch) blockers.push(`it comes from ${line(status.head, 60)}, not from the session's branch`);
+      const left = await this.host.unsavedWork(t).then((all) => all.find((w) => w.mount === m.name), () => undefined);
+      if (!left) blockers.push("what the session holds could not be read");
+      else if (left.unpushed || left.uncommitted) blockers.push(`the session holds work that is not in it (${left.unpushed} unpushed commit(s), ${left.uncommitted} uncommitted file(s))`);
+    }
     return { ...pr, gate, blockers };
   }
 
@@ -354,12 +385,49 @@ export class AgentControl {
     const id = randomUUID().slice(0, 8);
     const h: HandoffInfo = {
       id, kind: "action", from: caller.id, ...(facts.target ? { to: facts.target.id } : {}), ...(caller.workspaceId ? { workspaceId: caller.workspaceId } : {}), ...(caller.taskId ? { taskId: caller.taskId } : {}),
-      text: JSON.stringify(facts.pin ? { ...a, ...facts.pin } : a, null, 2), summary: facts.card, status: "pending", createdAt: Date.now(),
+      text: JSON.stringify(facts.pin ? { ...a, ...facts.pin, ...facts.asked } : a, null, 2), summary: facts.card, status: "pending", createdAt: Date.now(),
     };
     this.host.store.coordination.insertHandoff(h, a.action === "create" ? a.key : undefined);
     caller.note("agent_action", { id, action: ACTION_OF[a.action], ...(facts.target ? { target: facts.target.id } : {}), by: `agent:${caller.id}`, onBehalfOf: owner.id, held: id });
     this.host.changed();
     return `Waiting for the human (request ${id}): ${facts.card} You will be told the result. Do not wait for it; carry on.`;
+  }
+
+  /**
+   * The CI of the session's pull request passed on `sha`: merged with the owner's rights when the session acts without asking and
+   * nothing keeps it from going alone (`prMergeBlockers`, the same as for a sub-session's), else a person is asked. Throws when it could
+   * not be decided now.
+   */
+  async landFollowed(s: Session, o: { url: string; sha: string; dir: string; head: string }): Promise<{ did: "merged" | "asked" | "refused"; message?: string }> {
+    const m = s.mounts.find((x) => x.branch === o.head) ?? s.mounts.find((x) => x.repoRoot === o.dir);
+    if (!m) throw new ActionRefused("the session works on no such repository");
+    const owner = this.owner(s);
+    const access = this.host.pullRequest(o.url)?.access;
+    const allowed = (await access?.allowedMethods?.(m.repoRoot)) ?? access?.mergeMethods ?? [];
+    const a: ActionArgs = { action: "pr_merge", target: s.id, mount: m.name, method: MERGE_METHODS.find((x) => allowed.includes(x)) ?? "merge", followed: o.url };
+    const facts = await this.assess(s, a, owner);
+    if (facts.pin?.headSha !== o.sha) throw new ActionRefused("its branch moved");
+    if (s.busy) throw new ActionRefused("the session is working");
+    if (!facts.alone) {
+      this.hold(s, a, owner, facts);
+      return { did: "asked" };
+    }
+    try {
+      return { did: "merged", message: await this.execute(s, a, owner, randomUUID().slice(0, 8), undefined, facts.pin) };
+    } catch (e) {
+      if (e instanceof ActionRefused) throw e; // something changed right before: looked at again
+      return { did: "refused", message: msg(e) };
+    }
+  }
+
+  /** The question about this pull request no longer stands: it moved to another commit than `sha`, or is no longer open. */
+  withdrawFollowed(s: Session, url: string, sha?: string): void {
+    const old = this.host.store.coordination.pendingHandoffs().filter((h) => h.from === s.id && ((f) => f?.url === url && f.headSha !== sha)(followedBy(h)));
+    for (const h of old) {
+      if (!this.host.store.coordination.decideHandoff(h.id, "rejected", undefined, "the pull request moved on")) continue;
+      s.note("agent_action", { id: h.id, action: "pr_merge", target: s.id, by: `agent:${s.id}`, onBehalfOf: s.createdBy ?? "", failed: true, message: "the pull request moved on" });
+    }
+    if (old.length) this.host.changed();
   }
 
   /** A person approved a held request: checked again as them, run once, and what came of it recorded. Returns what to tell the agent. */
@@ -375,8 +443,7 @@ export class AgentControl {
     if (!approver || approver.revoked) return finish("failed", "unknown approver");
     let a: ActionArgs | undefined;
     try {
-      const stored = JSON.parse(h.text) as ActionArgs & Partial<Pin>;
-      a = parseAction(toolOf(stored), toolArgs(stored));
+      a = storedAction(h.text);
       this.mayApprove(h, approver);
       await this.assess(caller, a, approver);
     } catch (e) {
@@ -434,8 +501,7 @@ export class AgentControl {
   mayApprove(h: HandoffInfo, me: UserInfo): void {
     let a: ActionArgs;
     try {
-      const stored = JSON.parse(h.text) as ActionArgs;
-      a = parseAction(toolOf(stored), toolArgs(stored));
+      a = storedAction(h.text);
     } catch {
       return; // run() fails it with the reason
     }
@@ -529,7 +595,7 @@ export class AgentControl {
         if (!isAdminRole(me.role)) throw new Error("only an admin can merge a pull request");
         const m = t.mounts.find((x) => x.name === a.mount);
         if (!m) throw new Error("unknown repository");
-        const f = await this.prMerge(t, m);
+        const f = await this.prMerge(t, m, a.target === caller.id ? a.followed : undefined);
         const { forge, number, access, status } = f;
         if (status.state !== "open") throw new Error(`pull request #${number} is ${status.state}`);
         this.recheck(pin, { head: status.headSha ?? "", blockers: f.blockers });

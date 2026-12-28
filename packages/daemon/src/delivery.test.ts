@@ -320,6 +320,15 @@ describe("unsavedWork", () => {
     sh(m.dir, "update-ref", "refs/remotes/ghost/keep", "HEAD");
     expect((await unsavedWork(m)).unpushed).toBe(1);
   });
+  test("work that only another branch of the same session holds is not saved: that branch goes with it", async () => {
+    const { m, src } = await fixture();
+    const twin = await createWorktree(src, "twins", path.join(root, "twin"), undefined, "next");
+    writeFileSync(path.join(m.dir, "a.txt"), "a\n");
+    await commitAll(m, "add a");
+    sh(twin.dir, "merge", "-q", m.branch);
+    expect((await unsavedWork(m)).unpushed).toBe(0); // the branch of another session keeps it
+    for (const x of [m, twin]) expect((await unsavedWork(x, [m.branch, twin.branch])).unpushed).toBe(1);
+  });
   test("a worktree that cannot be read says so (the removal is then refused)", async () => {
     await expect(unsavedWork({ dir: path.join(root, "nope"), repoRoot: root, branch: "x", base: "y" })).rejects.toThrow();
   });

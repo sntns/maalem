@@ -24,7 +24,9 @@ export async function startPoints(repos: RepoInfo[], past: Pick<ExternalConversa
   const branch = past?.branch && past.branch !== "HEAD" ? past.branch : undefined;
   // the branch is the one of the folder the session was in last: a branch of that name in another repository says nothing
   const place = past?.cwd ? gitPlace(past.cwd) : undefined;
-  const wasIn = (r: RepoInfo) => (place ? gitPlace(r.path)?.common === place.common : repos.length === 1);
+  // two folders of one git repository: the one it was in, else (a worktree nobody registered) the first
+  const near = place ? repos.filter((r) => gitPlace(r.path)?.common === place.common) : repos.length === 1 ? repos : [];
+  const home = near.find((r) => gitPlace(r.path)?.top === place?.top) ?? near[0];
   const out = new Map<string, StartPoint>();
   for (const r of repos) {
     const checkout = used.get(r.id);
@@ -33,7 +35,7 @@ export async function startPoints(repos: RepoInfo[], past: Pick<ExternalConversa
       out.set(r.id, { commit: await commitOf(checkout, "HEAD"), checkout, used: true });
       continue;
     }
-    const own = branch && wasIn(r) ? await commitOf(r.path, `refs/heads/${branch}`).catch(() => undefined) : undefined;
+    const own = branch && r === home ? await commitOf(r.path, `refs/heads/${branch}`).catch(() => undefined) : undefined;
     out.set(r.id, { commit: own ?? (await commitOf(checkout ?? r.path, "HEAD")), used: !past || !!checkout || !!own });
   }
   return out;

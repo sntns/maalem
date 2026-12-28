@@ -561,7 +561,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     budgetBlock: (s) => budgets.block(s),
     start: async (req, me, o) => startPlanned(await planStart(req, me, planDeps()), me, { ...o, fail: (e) => console.warn(`maalem: first prompt of a sub-session: ${e instanceof Error ? e.message : e}`) }),
     closeSession: (s, remove) => closeSession(s, remove),
-    unsavedWork: (s) => Promise.all(s.mounts.map(async (m) => ({ mount: m.name, ...(await unsavedWork(m)) }))),
+    unsavedWork: (s) => Promise.all(s.mounts.map(async (m) => ({ mount: m.name, ...(await unsavedWork(m, s.mounts.map((x) => x.branch))) }))),
     branchFacts: (_s, m) => branchFacts(m),
     checkCommands: (workspaceId) => store.governance.listChecks().filter((c) => c.workspaceId === workspaceId).map((c) => c.command),
     delivery,

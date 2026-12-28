@@ -153,6 +153,23 @@ describe("Session against an in-memory agent", () => {
     expect(kinds(s)).toEqual(expect.arrayContaining(["confinement", "initialized", "session_created", "mode"]));
   });
 
+  test("two folders of one git repository (a checkout and a worktree of it) each get their own branch, and removing the session leaves neither", async () => {
+    setup();
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const next = path.join(root, "app next");
+    git("worktree", "add", "-q", "-b", "next", next);
+    store.workspaces.insertRepo({ id: "r2", name: "app next", path: next, createdAt: Date.now() });
+    const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }, { id: "r2", name: "app next", path: next, createdAt: 1 }], store, services, { createdBy: "tester", agentId: "fake" });
+    open.push(s);
+    expect(s.state).toBe("idle");
+    expect(s.mounts.map((m) => m.branch)).toEqual([`maalem/${s.id}`, `maalem/${s.id}-app-next`]);
+    expect(s.mounts.map((m) => execFileSync("git", ["-C", m.dir, "branch", "--show-current"], { encoding: "utf8" }).trim())).toEqual(s.mounts.map((m) => m.branch));
+    await s.close(true);
+    expect(git("branch", "--list", "maalem/*")).not.toContain(s.id);
+    expect(git("worktree", "list")).not.toContain(s.id);
+    git("worktree", "remove", "--force", next);
+  });
+
   test("a turn is working until the agent answers, then idle with its stop reason and usage", async () => {
     setup();
     const s = await start();

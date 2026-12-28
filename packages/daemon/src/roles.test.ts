@@ -184,6 +184,20 @@ describe("a branch landed from a forge", () => {
     app.extHost.handle = handle;
     expect(() => check!()).toThrow("checks are not green");
   });
+  test("seen from another registered folder of the same git repository, it is still that session's", async () => {
+    const twin = path.join(root, "api-next");
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "next", twin], { stdio: "ignore" });
+    app.store.workspaces.insertRepo({ id: "twin", name: "api-next", path: twin, createdAt: 1 });
+    const handle = app.extHost.handle;
+    const own = app.sessions.get(session)!;
+    app.extHost.handle = async (_e, _t, _d, req) => req.delivery("twin", own.mounts[0]!.branch).record("merge", "#1");
+    try {
+      await admin.ask({ t: "ext", ext: "github", type: "merge" });
+    } finally {
+      app.extHost.handle = handle;
+    }
+    expect(own.events.findLast((e) => e.kind === "delivery")?.data).toMatchObject({ action: "merge", mount: own.mounts[0]!.name, message: "#1" });
+  });
 });
 
 describe("a mode that stops asking", () => {

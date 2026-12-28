@@ -169,12 +169,22 @@ export async function foldersFor(repos: { id: string; name: string; path: string
     if (!tops.has(id)) tops.set(id, top);
   }
   const mine: Folder[] = [];
-  for (const f of all) {
-    const id = await commonDir(f.dir).catch(() => "");
-    const top = tops.get(id);
-    if (!top) continue;
-    tops.delete(id);
-    mine.push({ ...f, dir: top });
+  const ids = await Promise.all(all.map((f) => commonDir(f.dir).catch(() => "")));
+  // two of them can be one git repository (a checkout and a worktree of it): each that was used stands for itself, never for the other
+  const twins = new Set(ids.filter((id, i) => id && ids.indexOf(id) !== i));
+  const own = new Set(all.filter((f, i) => twins.has(ids[i]!) && found.includes(f.dir)));
+  for (const f of own) {
+    const id = ids[all.indexOf(f)]!;
+    if (tops.get(id) === f.dir) tops.delete(id);
+  }
+  const placed = new Set([...own].map((f) => ids[all.indexOf(f)]!));
+  for (const [i, f] of all.entries()) {
+    const id = ids[i]!;
+    if (own.has(f)) mine.push(f);
+    else if (tops.has(id) && !placed.has(id)) {
+      mine.push({ ...f, dir: tops.get(id)! });
+      tops.delete(id);
+    }
   }
   // the home folder is nobody's project (some keep their settings in git): everything in it would be a new file
   const homeDir = await realpath(home).catch(() => home);

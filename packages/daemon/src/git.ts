@@ -30,22 +30,26 @@ export async function repoRootOf(p: string): Promise<string> {
   return (await git(p, ["rev-parse", "--show-toplevel"])).trim();
 }
 
+/** Where the branches of a checkout live: the same for a repository and every worktree of it. */
+export const gitDirOf = async (dir: string) => (await git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+
 /** The commit a name points to (throws when there is none). */
 export const commitOf = async (dir: string, ref: string) => (await git(dir, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
 
 /**
  * One worktree per repo per session, placed outside the repo so it never pollutes it.
- * `dir` overrides the default location (multi-repo sessions group their worktrees in one folder); `start` is the commit to begin at (default: HEAD).
+ * `dir` overrides the default location (multi-repo sessions group their worktrees in one folder); `start` is the commit to begin at (default: HEAD);
+ * `label` sets its branch apart from another of the same session in the same git repository.
  * One that could not be made leaves nothing behind.
  */
-export async function createWorktree(repo: string, id: string, dir?: string, start?: string): Promise<Worktree> {
+export async function createWorktree(repo: string, id: string, dir?: string, start?: string, label?: string): Promise<Worktree> {
   const repoRoot = await repoRootOf(repo);
   const base = start ?? (await commitOf(repoRoot, "HEAD"));
-  const branch = `maalem/${id}`;
+  const branch = `maalem/${id}${label ? `-${label}` : ""}`;
   dir ??= path.join(path.dirname(repoRoot), ".maalem-worktrees", path.basename(repoRoot), id);
   const wt = { repoRoot, dir, branch, base };
   const taken = existsSync(dir) || (await commitOf(repoRoot, `refs/heads/${branch}`).then(() => true, () => false));
-  if (taken) throw new Error(`there is already a worktree or a branch for ${id}`);
+  if (taken) throw new Error(`there is already a worktree or a branch for ${branch}`);
   await git(repoRoot, ["worktree", "add", "-b", branch, dir, base]).catch(async (err) => {
     await removeWorktree(wt).catch(() => {}); // git makes the branch before the files: a full disk or a hook that refuses leaves it
     throw err;

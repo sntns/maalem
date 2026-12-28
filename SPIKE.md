@@ -112,7 +112,8 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 
 - **Repo registry** (`repos`): a git repository is registered once (by top-level path, name = folder name made path-safe and unique) and reused.
   Maalem never writes into the source repository: every session works in its own worktrees. This is NOT a sandbox: an agent can still write elsewhere on the machine (observed: an agent told to create a file in a repo it did not mount wrote it straight into that repo's main checkout).
-- **Session = N mounts** (`mounts`): one worktree + branch `maalem/<id>` per repo. One repo: the agent runs inside the worktree, paths are plain.
+- **Session = N mounts** (`mounts`): one worktree + branch `maalem/<id>` per repo. Two registered folders can be one git repository (a checkout and a worktree of it, on
+  another branch), whose branches are shared: the second one's branch is `maalem/<id>-<its name>`. One repo: the agent runs inside the worktree, paths are plain.
   Several repos: the agent runs in `<data>/sessions/<id>/` holding one worktree per repo (`<name>/`), and every path the UI and the daemon exchange is qualified
   `<repo>/<path>` (diff, file list, file read, review comments). Each repo is diffed against its own base commit (`diff` message = one part per repo).
 - **Tasks** (`tasks`, `task_repos`): a title, a description, a status (open/done) and a repo scope that may span several repos. A task groups several sessions

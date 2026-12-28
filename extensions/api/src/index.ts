@@ -221,15 +221,17 @@ export interface SpeechAccess {
   install(): Promise<void>;
   /** Somebody starts to speak: get ready. */
   warm(): void;
-  /** Somebody speaks (one channel, `rate` samples a second). `words`: names it may hear, to spell them right. */
-  listen(rate: number, words: readonly string[]): SpeechTake;
+  /** Somebody speaks (one channel, `rate` samples a second). */
+  listen(rate: number): SpeechTake;
 }
 
 /** What one person says in one go. */
 export interface SpeechTake {
   push(samples: Int16Array): void;
-  /** All that was said so far. Asked again and again while the person speaks, one at a time: keep it quick. */
-  text(): Promise<string>;
+  /** What is sure of what was said so far. Asked again and again while the person speaks, one at a time: quick, and steady. */
+  soFar(): Promise<string>;
+  /** All that was said. */
+  all(): Promise<string>;
 }
 
 /** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */

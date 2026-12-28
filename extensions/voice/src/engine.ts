@@ -1,4 +1,5 @@
 import type { Subprocess } from "bun";
+import type { Heard } from "./take.js";
 import type { Answered, Asked } from "./worker.js";
 
 /** The process that holds the model (0.6 to 1.4 GB, more after long recordings) goes away when nobody has spoken for this long. It loads again in a second, while one speaks. */
@@ -8,15 +9,7 @@ const PATIENCE = 60_000;
 /** What the process needs of the daemon's environment: nothing of its credentials. */
 const KEPT = ["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG"];
 
-/** Words of the trade, that a sentence in another language would otherwise bend. */
-const TRADE = ["pull request", "typecheck", "worktree", "workspace", "commit", "push", "merge", "rebase", "build", "frontend", "backend", "logs", "daemon", "review", "refactor", "GitHub", "Claude", "Maalem"];
-const MAX_WORDS = 60;
-/** The words to favour: ours, then the caller's. "/" separates them for the engine, and a word it cannot spell is left out. */
-export function favoured(words: readonly string[]): string[] {
-  return [...new Set([...TRADE, ...words.map((w) => w.replace(/[_/-]+/g, " ").trim()).filter((w) => /^\p{L}[\p{L}\d ]{2,30}$/u.test(w))])].slice(0, MAX_WORDS);
-}
-
-interface Job { asked: Asked; patience: number; done(text: string): void; failed(e: Error): void }
+interface Job { asked: Asked; patience: number; done(heard: Heard): void; failed(e: Error): void }
 
 /** Runs the worker (`worker.ts`) when there is something to write down, one recording at a time. */
 export class SpeechEngine {
@@ -47,7 +40,7 @@ export class SpeechEngine {
       serialization: "advanced",
       ipc: (m: Answered) => {
         if ("ready" in m || m.id !== this.job?.asked.id) return;
-        this.over((j) => ("text" in m ? j.done(m.text) : j.failed(new Error(m.error))));
+        this.over((j) => ("text" in m ? j.done({ text: m.text, ends: m.ends }) : j.failed(new Error(m.error))));
       },
       onExit: (_p, code, signal) => {
         if (this.child !== child) return; // stopped by us, or replaced
@@ -59,10 +52,10 @@ export class SpeechEngine {
     return (this.child = child);
   }
 
-  write(samples: Int16Array, rate: number, words: readonly string[]): Promise<string> {
+  write(samples: Int16Array, rate: number): Promise<Heard> {
     return new Promise((done, failed) => {
       const patience = this.o.patience ?? PATIENCE + (samples.length / rate) * 1000;
-      this.queue.push({ asked: { id: ++this.seq, samples, rate, words: favoured(words) }, patience, done, failed });
+      this.queue.push({ asked: { id: ++this.seq, samples, rate }, patience, done, failed });
       this.next();
     });
   }

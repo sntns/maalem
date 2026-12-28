@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SpeechState } from "@maalem/protocol";
 import { engineInstalled } from "./daemon.js";
-import { favoured, SpeechEngine } from "./engine.js";
+import { SpeechEngine } from "./engine.js";
 import { SpeechModel, type ModelSource } from "./model.js";
-import { Take } from "./take.js";
+import { sentenceEnds } from "./sentences.js";
+import { Take, type Heard } from "./take.js";
 
 const root = mkdtempSync(path.join(tmpdir(), "maalem-voice-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -72,86 +73,92 @@ describe("the model's files", () => {
 
 describe("the process that writes", () => {
   const fake = path.join(root, "worker.ts");
-  writeFileSync(fake, `process.on("message", (m) => {
-    if (m.words.includes("crash")) process.exit(3);
-    if (m.words.includes("stuck")) return;
-    if (m.words.includes("slow")) Bun.sleepSync(300);
-    process.send({ id: m.id, text: [process.pid, m.samples.length, m.rate, Object.keys(process.env).some((k) => k.startsWith("SECRET"))].join() });
+  writeFileSync(fake, `const CRASH = 1, STUCK = 2, SLOW = 4; process.on("message", (m) => {
+    if (m.samples.length === CRASH) process.exit(3);
+    if (m.samples.length === STUCK) return;
+    if (m.samples.length === SLOW) Bun.sleepSync(300);
+    process.send({ id: m.id, ends: [], text: [process.pid, m.samples.length, m.rate, Object.keys(process.env).some((k) => k.startsWith("SECRET"))].join() });
   }); process.send({ ready: true });`);
   const make = (o = {}) => new SpeechEngine({ command: [process.execPath, fake], log: () => {}, ...o });
-  const samples = Int16Array.from([1, 2, 3]);
+  const samples = Int16Array.from([1, 2, 3]), sized = (n: number) => new Int16Array(n);
+  const [CRASH, STUCK, SLOW] = [sized(1), sized(2), sized(4)];
 
   test("stays for the next one, without the daemon's environment", async () => {
     process.env.SECRET_TOKEN = "x";
     const e = make();
-    const [a, b] = await Promise.all([e.write(samples, 16_000, []), e.write(samples, 16_000, [])]);
+    const [a, b] = await Promise.all([e.write(samples, 16_000), e.write(samples, 16_000)]);
     delete process.env.SECRET_TOKEN;
-    expect(a).toEndWith(",3,16000,false");
-    expect(b).toBe(a);
+    expect(a.text).toEndWith(",3,16000,false");
+    expect(b).toEqual(a);
     e.dispose();
   });
   test("a crash fails what was waiting, and the next one starts afresh", async () => {
     const e = make();
-    await expect(e.write(samples, 16_000, ["crash"])).rejects.toThrow("stopped unexpectedly");
-    expect(await e.write(samples, 16_000, [])).toContain(",3,");
+    await expect(e.write(CRASH, 16_000)).rejects.toThrow("stopped unexpectedly");
+    expect((await e.write(samples, 16_000)).text).toContain(",3,");
     e.dispose();
   });
   test("one at a time: waiting for the others is not being late, and one that is stuck fails alone", async () => {
     const e = make({ patience: 700 });
-    const all = await Promise.allSettled([["slow"], ["slow"], ["slow"], ["stuck"], ["slow"]].map((w) => e.write(samples, 16_000, w)));
+    const all = await Promise.allSettled([SLOW, SLOW, SLOW, STUCK, SLOW].map((x) => e.write(x, 16_000)));
     expect(all.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "rejected", "fulfilled"]);
     e.dispose();
   });
   test("one that is stuck is given up, one that idles goes away", async () => {
     const e = make({ patience: 400, idle: 50 });
-    await expect(e.write(samples, 16_000, ["stuck"])).rejects.toThrow("too long");
-    const first = await e.write(samples, 16_000, []);
+    await expect(e.write(STUCK, 16_000)).rejects.toThrow("too long");
+    const first = await e.write(samples, 16_000);
     await new Promise((r) => setTimeout(r, 200));
-    expect(await e.write(samples, 16_000, [])).not.toBe(first); // another process
+    expect(await e.write(samples, 16_000)).not.toEqual(first); // another process
     e.dispose();
   });
 });
 
-test("words to favour: the trade's and the workspace's, without what the engine cannot read", () => {
-  const w = favoured(["manta-ovh", "nemo_next", "x", "a/../b", "73b4f08c", "nemo\nx"]);
-  expect(w).toEqual(expect.arrayContaining(["pull request", "manta ovh", "nemo next"]));
-  expect(w.some((x) => /[^\p{L}\d ]/u.test(x) || x === "x" || x === "73b4f08c")).toBe(false);
-  expect(favoured(Array.from({ length: 200 }, (_, i) => `name ${i}`)).length).toBeLessThanOrEqual(60);
-});
-
 describe("what one person says in one go", () => {
   const rate = 100;
-  /** Reads a recording as its length, and tells what it was given. */
-  function make() {
+  /** An engine that reads what it is told to, whatever the sound, and tells how much of it there was. */
+  function make(...answers: (string | Heard)[]) {
     const read: number[] = [];
-    return { read, take: new Take(rate, async (s) => (read.push(s.length), ` ${s.length} `)) };
+    const take = new Take(rate, async (s) => {
+      read.push(s.length);
+      const a = answers.shift() ?? "";
+      return typeof a === "string" ? { text: a, ends: [] } : a;
+    });
+    const say = async (n = rate) => (take.push(new Int16Array(n)), take.soFar());
+    return { take, read, say };
   }
-  test("is read again as it grows", async () => {
-    const { take } = make();
-    take.push(new Int16Array(50));
-    expect(await take.text()).toBe("50");
-    take.push(new Int16Array(70));
-    expect(await take.text()).toBe("120");
+  test("a word shows once two readings agree on it, and what shows does not come and go", async () => {
+    const { say } = make("Hello", "Hello there", "Hello their old", "Hello there old friend", "Hello there old friends of", "Hello there old friends of mine");
+    expect([await say(), await say(), await say(), await say(), await say(), await say()]).toEqual(["", "Hello", "Hello", "Hello", "Hello there old", "Hello there old friends of"]);
   });
-  test("a long one is cut where nothing is said, nothing is lost, and what is settled is not read again", async () => {
-    const { take, read } = make(), all = new Int16Array(70 * rate).fill(9);
-    all.fill(0, 24 * rate, 25 * rate);
+  test("a sentence that is over is settled: it is not read again, whatever comes next", async () => {
+    const { say, take, read } = make({ text: "First one. And then", ends: [{ chars: 10, at: 60 }] }, "And then more", "And then more.");
+    expect(await say(100)).toBe("First one.");
+    expect(await say(100)).toBe("First one. And then");
+    expect(await take.all()).toBe("First one. And then more.");
+    expect(read).toEqual([100, 140, 140]);
+  });
+  test("no sentence end for long: cut where nothing is said, its made-up full stop dropped, nothing lost", async () => {
+    const { take, read } = make("one.", "two.", "three.");
+    const all = new Int16Array(45 * rate).fill(9);
+    all.fill(0, 14 * rate, 15 * rate);
     take.push(all);
-    const lengths = (await take.text()).split(" ").map(Number);
-    expect(lengths.reduce((a, b) => a + b)).toBe(all.length);
-    expect(lengths[0]! / rate).toBeWithin(24, 25.01);
-    expect(lengths.every((n) => n <= 30 * rate)).toBe(true);
-    read.length = 0;
-    take.push(new Int16Array(10));
-    await take.text();
-    expect(read).toEqual([lengths.at(-1)! + 10]);
+    expect(await take.all()).toBe("one two three.");
+    expect(read.reduce((a, b) => a + b)).toBe(all.length);
+    expect(read[0]! / rate).toBeWithin(14, 15.01);
+    expect(read.every((n) => n <= 20 * rate)).toBe(true);
   });
   test("next to no sound never reaches the engine, which would abort", async () => {
-    const { take, read } = make();
-    expect(await take.text()).toBe("");
-    take.push(new Int16Array(9));
-    expect([await take.text(), read]).toEqual(["", []]);
+    const { take, read, say } = make("never");
+    expect([await take.all(), await say(9), read]).toEqual(["", "", []]);
   });
+});
+test("a sentence is over when the next one has begun; it is cut between the two", () => {
+  const read = (tokens: string[]) => sentenceEnds(tokens, tokens.map((_, i) => i), 10);
+  expect(read([" Hel", "lo", ".", " And", " then", " more"])).toEqual([{ chars: 6, at: 25 }]);
+  expect(read([" Hel", "lo", ".", " And"])).toEqual([]); // may still change
+  expect(read([" It", " is", " 3", ".", "5", " or", " so"])).toEqual([]); // not the end of a sentence
+  expect(read([])).toEqual([]);
 });
 
 test("the native library of this system loads", async () => {

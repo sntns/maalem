@@ -40,7 +40,7 @@ export default defineExtension({
         watch: (f) => void told.add(f),
         install: () => model.install(),
         warm: () => void (ready() && engine.warm()),
-        listen: (rate, words) => new Take(rate, (samples) => (ready() ? engine.write(samples, rate, words) : Promise.reject(new Error("the speech model is not installed")))),
+        listen: (rate) => new Take(rate, (samples) => (ready() ? engine.write(samples, rate) : Promise.reject(new Error("the speech model is not installed")))),
       },
       dispose: () => {
         model.dispose();

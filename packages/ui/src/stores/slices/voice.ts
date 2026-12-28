@@ -10,7 +10,7 @@ import type { createRpc } from "@/lib/rpc";
 const PART_MS = 60_000;
 const WRITING_MS = 10 * 60_000;
 /** The text is asked for again once this much more was said. */
-const FRESH = 0.7 * SPEECH_RATE;
+const FRESH = 0.5 * SPEECH_RATE;
 const LOOK_MS = 100;
 
 /** Dictation, the daemon's side of it: whether it can, and what it wrote. */

@@ -3,9 +3,9 @@ declare module "sherpa-onnx-node" {
   interface Stream { acceptWaveform(w: { sampleRate: number; samples: Float32Array }): void }
   class OfflineRecognizer {
     constructor(config: Record<string, unknown>);
-    createStream(hotwords?: string): Stream;
+    createStream(): Stream;
     decode(stream: Stream): void;
-    getResult(stream: Stream): { text: string };
+    getResult(stream: Stream): { text: string; tokens: string[]; timestamps: number[] };
   }
   const sherpa: { OfflineRecognizer: typeof OfflineRecognizer; version: string };
   export default sherpa;

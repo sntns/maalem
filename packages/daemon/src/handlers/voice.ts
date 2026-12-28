@@ -9,7 +9,7 @@ export const voiceHandlers: Handlers<"voice_warm" | "voice_audio" | "voice_insta
   },
   async voice_audio(m, { app, ws, reply }) {
     try {
-      const text = await app.dictation.receive(ws, m, app.wordsFor(ws));
+      const text = await app.dictation.receive(ws, m);
       reply({ t: "voice_text", id: m.id, ...(text === undefined ? {} : { text }) });
     } catch (e) {
       reply({ t: "voice_text", id: m.id, error: errMsg(e) });

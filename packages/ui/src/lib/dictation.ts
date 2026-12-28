@@ -68,7 +68,6 @@ export function createDictation(d: {
     put = where;
     hasty = false;
     phase.value = "asking";
-    d.warm();
     let got: Recording, sound = false;
     try {
       got = await d.record((l) => {
@@ -87,6 +86,7 @@ export function createDictation(d: {
     if (hasty) return cancel();
     const from = now();
     phase.value = "listening";
+    d.warm(); // not before: loading the model keeps the machine busy, and the first words would be missed
     follow(mine);
     clock = setInterval(() => {
       seconds.value = Math.floor((now() - from) / 1000);

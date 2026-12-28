@@ -57,8 +57,6 @@ export interface App {
   checksPolicy: ChecksPolicy;
   ci: Ci;
   dictation: Dictation;
-  /** Names a person of this page may say: its workspace and its repositories. */
-  wordsFor(ws: WebSocket): string[];
   /** The open session that opened this pull request. */
   sessionOfPull(url: string): Session | undefined;
   /** The link to a hosted service (sign-in with GitHub, reaching this daemon from a phone). Off until an admin pairs it. */
@@ -673,10 +671,6 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, ci, sessionOfPull, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     dictation: new Dictation(() => extHost.speech()),
-    wordsFor: (ws) => {
-      const w = store.workspaces.listWorkspaces().find((x) => x.id === scopes.get(ws));
-      return w ? [w.name, ...store.workspaces.listRepos().filter((r) => w.repoIds.includes(r.id)).map((r) => r.name)] : [];
-    },
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, changesOf, planDeps, agentControl,

@@ -1,4 +1,4 @@
-import { joinFrames } from "@/lib/frames";
+import { joinFrames, shown } from "@/lib/frames";
 import { UNTITLED, isAdminRole, foldChecks, foldPromptQueue, foldThread, PROTOCOL_VERSION, type ReviewCommit, type ReviewScope } from "@maalem/protocol";
 import type { AttachmentUpload, PreviewState, AgentSummary, ExtensionSummary, ClientMessage, UserInfo, ServerMessage, QuotaPoolInfo, SessionSummary, SettingScope } from "@maalem/protocol";
 import { mobileDetail } from "@/lib/mobile";
@@ -31,7 +31,7 @@ import { latestSpan, turnSpan } from "@/lib/sessionnow";
 import { turnsOf, unreadTurns } from "@/lib/turns";
 import { sessionMeta } from "@/lib/sessionmeta";
 import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
-import { announceWindow, lookForWindows, openWindow, otherWindows, windowKey } from "@/lib/windows";
+import { addressWindow, announceWindow, leaveWindow, lookForWindows, openWindow, otherWindows, windowKey } from "@/lib/windows";
 import * as extensionHost from "@/extensions/host";
 
 export const useMaalem = defineStore("maalem", () => {
@@ -491,15 +491,10 @@ export const useMaalem = defineStore("maalem", () => {
   const openWorkspaceWindow = (id: string, daemon = currentDaemon.value) => {
     if (!openWindow(id, daemon)) toast.error(t("workspaceSelect.windowRefused"));
   };
-  // the address always says what the window shows: the desktop app reads it to find a workspace's window and to open it again
-  watch([() => workspace.value?.id, currentDaemon], ([id, daemon]) => {
-    if (id) {
-      const url = new URL(location.href);
-      url.searchParams.set("w", id);
-      if (daemon) url.searchParams.set("d", daemon);
-      else url.searchParams.delete("d");
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
-    }
+  // the window's address and lock say what it shows, so only the page on screen writes them: another daemon's may cover this one (lib/frames.ts)
+  watch([() => workspace.value?.id, currentDaemon, shown], ([id, daemon, onScreen]) => {
+    if (!onScreen) return leaveWindow();
+    if (id) addressWindow(id, daemon);
     announceWindow(id ? windowKey(id, daemon) : undefined);
   }, { immediate: true });
   /** The Workspace page, on one of its sections (`lib/workspacepage.ts`), or its overview. */

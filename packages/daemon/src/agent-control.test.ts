@@ -91,6 +91,9 @@ beforeAll(async () => {
   process.env.MAALEM_DATA = path.join(root, "data");
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
+  // the daemon commits here by itself: CI has no global identity
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@example.test");
   writeFileSync(path.join(repo, "a.txt"), "one\n");
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "init");

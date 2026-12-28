@@ -598,8 +598,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     issues: (dir, label) => extHost.issues(dir, label),
     start: async (request, by, o) => {
       const plan = await planStart(request, by, planDeps(), o.titleInput);
-      // nobody is there: the mode is nobody's grant, and without it the prompt is not sent
-      await startPlanned({ ...plan, ...(o.mode ? { mode: o.mode } : {}) }, by, { fail: (e) => console.warn(`maalem: ${e instanceof Error ? e.message : e}`) });
+      // nobody is there: without its mode the prompt is not sent, and that mode, which always asks, takes back what the workspace's default granted
+      await startPlanned({ ...plan, ...(o.mode ? { mode: o.mode } : {}) }, by, { grantBy: by.id, fail: (e) => console.warn(`maalem: ${e instanceof Error ? e.message : e}`) });
     },
     defaultMode: (w) => workspaceSetting<string>(w, "sessions.defaultMode"),
     log: (m) => console.warn(`maalem: ${m}`),

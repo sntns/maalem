@@ -258,7 +258,7 @@ function onKeydown(e: KeyboardEvent) {
     return;
   }
   if (e.key === "Enter") {
-    if (enterAction(e, isMobile.value) === "send") {
+    if (enterAction(e, isMobile.value || touch) === "send") {
       e.preventDefault();
       submit(); // nothing to send: nothing happens, not even a new line
     } else if (e.altKey && !e.isComposing && e.keyCode !== 229) {
@@ -478,7 +478,7 @@ function removePaste(p: Paste) {
         class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
         :placeholder="placeholder"
         :disabled="!store.selected && !draft"
-        :enterkeyhint="isMobile ? 'enter' : 'send'"
+        :enterkeyhint="isMobile || touch ? 'enter' : 'send'"
         aria-autocomplete="list"
         :aria-controls="menu ? 'composer-menu' : undefined"
         :aria-expanded="menu ? true : undefined"
@@ -538,8 +538,8 @@ function removePaste(p: Paste) {
             type="button"
             :class="cn('ml-1 grid size-6 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity', !sendable && 'opacity-40')"
             :disabled="!sendable"
-            :title="isMobile ? t('composer.sendPhone') : t('composer.send')"
-            :aria-label="isMobile ? t('composer.sendPhone') : t('composer.send')"
+            :title="isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
+            :aria-label="isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
             @click="submit"
           >
             <ArrowUp class="size-3.5" />

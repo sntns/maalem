@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { framed } from "@/lib/frames";
 import { inDesktopApp } from "@/lib/titlebar";
 
 /*
@@ -27,13 +28,28 @@ export async function lookForWindows(locks = navigator.locks as LockManager | un
   otherWindows.value = windowsIn((await locks.query()).held ?? []);
 }
 
+/** The window itself: a page shown in a frame of it (another daemon's) speaks for it while it is on screen. */
+const top = () => (framed ? window.top! : window);
+
+/** The window's address says what it shows: the desktop app reads it to find a workspace's window and to open it again. */
+export function addressWindow(workspace: string, daemon?: string, win: Pick<Window, "location" | "history"> = top()): void {
+  const url = new URL(win.location.href);
+  url.searchParams.set("w", workspace);
+  if (daemon) url.searchParams.set("d", daemon);
+  else url.searchParams.delete("d");
+  if (url.href !== win.location.href) win.history.replaceState(win.history.state, "", url.href);
+}
+
 let letGo: (() => void) | undefined;
-/** This window now shows that workspace: told to the others, and written where `openWindow` looks for it. */
-export function announceWindow(key: string | undefined): void {
+/** This page is no longer the one on screen: the window belongs to the page that covers it, which names it. */
+export function leaveWindow(): void {
   letGo?.();
   letGo = undefined;
-  if (inDesktopApp || !key) window.name = "";
-  else window.name = targetName(key);
+}
+/** This window now shows that workspace: told to the others, and written where `openWindow` looks for it. */
+export function announceWindow(key: string | undefined): void {
+  leaveWindow();
+  top().name = inDesktopApp || !key ? "" : targetName(key);
   if (!key || !navigator.locks) return;
   const held = new Promise<void>((done) => (letGo = done));
   void navigator.locks.request(lockName(key), () => held).catch(() => {});
@@ -56,7 +72,7 @@ export function reachable(key: string, windows: Iterable<Window | null>): boolea
 /** Brings forward the window that shows a workspace. False: it has none, or one that this page cannot bring forward (a browser's, opened apart). */
 export function showWindow(workspace: string, daemon?: string): boolean {
   const key = windowKey(workspace, daemon);
-  if (inDesktopApp ? !otherWindows.value.has(key) : !reachable(key, [window.opener as Window | null, ...opened])) return false;
+  if (inDesktopApp ? !otherWindows.value.has(key) : !reachable(key, [top().opener as Window | null, ...opened])) return false;
   return openWindow(workspace, daemon);
 }
 

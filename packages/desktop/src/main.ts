@@ -340,8 +340,6 @@ function harden(wc: Electron.WebContents) {
 
 /** The windows of the last run, or one. The last used comes last, on top. */
 async function openWindows() {
-  app.on("web-contents-created", (_e, wc) => wc.getType() === "window" && harden(wc));
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   let saved: SavedWindow[] = [];
   try {
     saved = readWindows(readFileSync(windowsFile(), "utf8"), windowsOf());
@@ -393,6 +391,9 @@ function menu() {
 app.whenReady().then(async () => {
   // "ready" still comes after that quit on Linux: a daemon started here would outlive this process, and nothing would ever stop it
   if (!firstInstance) return;
+  // before any window, whichever way it comes: the menu opens one too after a start that failed
+  app.on("web-contents-created", (_e, wc) => wc.getType() === "window" && harden(wc));
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   menu();
   try {
     if (!remoteUrl && shellConfig.daemon) {

@@ -11,9 +11,9 @@ export interface CheckoutFiles {
 
 /**
  * Tracked + untracked (not ignored) files of a checkout. `changed` = what differs from `base` (default HEAD):
- * "A" added or untracked, "M" modified. A repository without any commit has no base: everything is then "A".
+ * "A" added or untracked, "M" modified; with `only`, no other file counts as changed. A repository without any commit has no base: everything is then "A".
  */
-export async function listCheckout(dir: string, base = "HEAD", qualify: (f: string) => string = (f) => f): Promise<CheckoutFiles> {
+export async function listCheckout(dir: string, base = "HEAD", qualify: (f: string) => string = (f) => f, only?: ReadonlySet<string>): Promise<CheckoutFiles> {
   // git compares its index with the disk far faster than one look per file from here, and without holding everything else up
   const [index, gone, tracked, untracked] = await Promise.all([
     git(dir, ["ls-files", "-t", "-z"]),
@@ -25,9 +25,9 @@ export async function listCheckout(dir: string, base = "HEAD", qualify: (f: stri
   const parts = tracked.split("\0");
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const st = parts[i]!;
-    if (st === "A" || st === "M") changed[qualify(parts[i + 1]!)] = st;
+    if ((st === "A" || st === "M") && (!only || only.has(parts[i + 1]!))) changed[qualify(parts[i + 1]!)] = st;
   }
-  for (const f of untracked.split("\0")) if (f) changed[qualify(f)] = "A";
+  for (const f of untracked.split("\0")) if (f && (!only || only.has(f))) changed[qualify(f)] = "A";
   const missing = new Set(gone.split("\0"));
   // "S": git does not look at it: left out of a sparse checkout, or kept as it is by hand (--skip-worktree). A conflicted file is listed several times
   const there = index.split("\0").filter((l) => l && (l[0] !== "S" || existsSync(path.join(dir, l.slice(2))))).map((l) => l.slice(2)).filter((f) => !missing.has(f));

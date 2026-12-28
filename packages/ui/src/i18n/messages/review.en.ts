@@ -121,6 +121,8 @@ export const reviewEn: typeof reviewFr = {
     agentMustBeIdle: "The agent must be idle to receive the review.",
     sendReview: "Send the review to the agent",
     deletedInTurn: "Line deleted in turn {n}: go there",
+    outside: "Not shown here: {count} file in the folder “{name}” | Not shown here: {count} files in the folder “{name}”",
+    outsideOn: "Not shown here: {count} file in the folder “{name}” (branch {branch}) | Not shown here: {count} files in the folder “{name}” (branch {branch})",
     orphans: "Outside the current diff (code changed since, often already handled):",
     statusProposed: "proposed",
     statusSent: "sent",

@@ -17,6 +17,7 @@ beforeEach(() => {
   Object.assign(store, {
     connected: true, isAdmin: true, attention: [], elsewhere: [], pendingHandoffs: [], events: {}, wsTasks: [],
     wsSessions: [session("a"), session("b", { parentId: "a", state: "working" })],
+    outside: { b: [{ dir: "/w/side", name: "side", mount: "app", files: 3 }] },
     diffs: { a: [{ path: "x", diff: "--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-old\n+new\n+more\n" }] },
     unreadTurnsOf: (s: SessionSummary) => (s.id === "a" ? 2 : 0), spanOf: () => ({ end: 1 }), checkStateOf: (s: SessionSummary) => (s.id === "a" ? { is: "failed", count: 1 } : { is: "none" }),
     send: (m: unknown) => sent.push(m),
@@ -30,6 +31,11 @@ describe("the Overview's agents", () => {
     expect(words).toEqual(expect.arrayContaining(["Session a", "+2", "−1", "2 tours", "1 échec", "Session b", "ouverte par « Session a »"]));
     expect(words.indexOf("Session a")).toBeLessThan(words.indexOf("Session b"));
     expect(words).toContain("Rien n'attend votre décision.");
+  });
+  it("says what an agent wrote outside its session's folder", async () => {
+    const words = text(await render(AgentsPanel));
+    expect(words.filter((w) => w === "3 fichiers ailleurs")).toHaveLength(1);
+    expect(words.indexOf("3 fichiers ailleurs")).toBeGreaterThan(words.indexOf("Session b"));
   });
   it("asks once for the changes the daemon has not sent", async () => {
     await render(AgentsPanel);

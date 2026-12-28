@@ -384,6 +384,16 @@ export interface TurnPart {
   more?: number;
 }
 
+/** Another checkout of a session's repository where its agent worked, and what it holds that the default branch does not have. */
+export interface OutsideWork {
+  dir: string;
+  name: string;
+  /** The session's repository it is a checkout of. */
+  mount: string;
+  branch?: string;
+  files: number;
+}
+
 /** A commit of a session's branch, for the Review view. */
 export interface ReviewCommit {
   mount: string;

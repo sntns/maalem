@@ -7,7 +7,7 @@ import type { ExternalConversation, ExternalSession, FolderChanges, KeptSession,
 import type { Recipe } from "./recipes.js";
 import type { ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
-import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion, DeliveryItem, ExtensionSummary, HandoffInfo, PreviewContainer, PreviewPort, QuotaPoolInfo, RepoInfo, ReviewComment, SearchHit, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ReviewCommit } from "./types.js";
+import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion, DeliveryItem, ExtensionSummary, HandoffInfo, OutsideWork, PreviewContainer, PreviewPort, QuotaPoolInfo, RepoInfo, ReviewComment, SearchHit, SessionEvent, SessionSummary, TaskInfo, UserInfo, WorkspaceInfo, ReviewCommit } from "./types.js";
 
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
@@ -89,10 +89,11 @@ export type ServerMessage =
   | { t: "delivery"; taskId: string; items: DeliveryItem[] }
   | { t: "session_delivery"; session: string; items: DeliveryItem[] }
   | { t: "contract"; taskId: string; versions: ContractVersion[] }
-  | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[] }
+  /** What a session changed that the default branch does not have yet, one part per repository (`review_diff` gives a turn, or all since the start). */
+  | { t: "diff"; session: string; parts: { mount: string; diff: string; status: string }[]; /** What its agent has left in folders outside the session. */ outside?: OutsideWork[] }
   /** Answers `review_diff`: one part per repository (empty when it has nothing in that scope) and the branch's commits. */
   | { t: "review_diff"; session: string; ref: string; parts: { mount: string; diff: string }[]; commits: ReviewCommit[]; error?: string }
-  /** `changed`: files that differ from where the session started ("A" added or untracked, "M" modified), same path spelling as `files`. */
+  /** `changed`: files with something the default branch does not have yet ("A" added or untracked, "M" modified), same path spelling as `files`. */
   /** Answer to `account_hint`: what an agent's account says, or nothing. */
   | { t: "account_hint"; id: string; name?: string; email?: string }
   | { t: "agent_check_result"; id: string; agent: string; ok: boolean; steps: AgentCheckStep[]; reply?: string }

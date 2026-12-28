@@ -249,6 +249,8 @@ export const transcriptEn: typeof transcriptFr = {
     compactedBy: "Context summarised: {before} → {after} tokens",
     compactFailed: "The context was not summarised",
     compactTitle: "The agent was close to the limit of its memory: it goes on with a summary of the conversation and may have forgotten details. Everything is kept here.",
+    outside: "The agent also works in the folder “{name}”, outside this session: what it writes there is not under “Code”.",
+    outsideOn: "The agent also works in the folder “{name}” (branch {branch}), outside this session: what it writes there is not under “Code”.",
     contextLost: "agent context lost: new conversation in the same worktree",
   },
   agentRow: {

@@ -1151,9 +1151,9 @@ export class Session {
   readWorktreeFile(rel: string) {
     return this.files.read(rel);
   }
-  /** One diff per repository, each against the commit its branch started from. */
-  diff() {
-    return this.files.diff();
+  /** One diff per repository: what the default branch does not have yet, or everything since the session started. */
+  diff(scope?: "pending" | "all") {
+    return this.files.diff(scope);
   }
 }
 

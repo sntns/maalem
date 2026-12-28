@@ -64,16 +64,16 @@ export async function removeWorktree(wt: Worktree): Promise<void> {
   await git(wt.repoRoot, ["branch", "-D", wt.branch]).catch(() => {});
 }
 
-/** Everything the session changed since it branched, including untracked files. */
 /** One diff at a time per worktree: `git add -N` takes the index lock, and a second one running at once fails (silently), hiding new files from the diff. */
 const diffing = new Map<string, Promise<unknown>>();
 
-export function diffAgainstBase(wt: Worktree): Promise<string> {
+/** Reads a worktree with its untracked files marked as new, so that `git diff` tells them; one reader at a time per worktree. */
+export function withNewFiles<T>(wt: Worktree, read: () => Promise<T>): Promise<T> {
   const run = async () => {
     // Intent-to-add makes untracked files show up in `git diff`.
     // (the lock can still be held for a moment by another git command: try again before giving up on the new files)
     await git(wt.dir, ["add", "-N", "."]).catch(() => new Promise((r) => setTimeout(r, 60)).then(() => git(wt.dir, ["add", "-N", "."])).catch(() => {}));
-    return git(wt.dir, ["--no-optional-locks", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", wt.base]);
+    return read();
   };
   const next = (diffing.get(wt.dir) ?? Promise.resolve()).then(run, run);
   const tail = next.catch(() => {});
@@ -83,6 +83,13 @@ export function diffAgainstBase(wt: Worktree): Promise<string> {
   });
   return next;
 }
+
+/** The text of what a worktree changes since `from`, for these files only when they are named. */
+export const diffSince = (dir: string, from: string, only: string[] = []): Promise<string> =>
+  git(dir, ["--no-optional-locks", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", from, "--", ...only.map((f) => `:(top,literal)${f}`)]);
+
+/** Everything a worktree holds that the commit its session started from did not, untracked files included (what others did and the branch took in too). */
+export const diffAgainstBase = (wt: Worktree): Promise<string> => withNewFiles(wt, () => diffSince(wt.dir, wt.base));
 
 export async function statusShort(wt: Worktree): Promise<string> {
   // read-only: without --no-optional-locks `git status` refreshes the index and can make a concurrent `add -N` fail

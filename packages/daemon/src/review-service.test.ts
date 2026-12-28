@@ -11,7 +11,8 @@ class Target implements ReviewTarget {
   accept = true;
   constructor(public id = "s1", public title = "Fix login", public state = "idle", public reviewOf?: string, public parts = [{ mount: "app", diff: "+x" }]) {}
   events: { seq: number; ts: number; kind: string; data: unknown }[] = [];
-  diff = async () => this.parts;
+  diff = async (scope: "pending" | "all" = "pending") => (scope === "all" ? (this.whole ?? this.parts) : this.parts);
+  whole?: { mount: string; diff: string }[];
   note(k: string, d: Record<string, unknown>) { this.notes.push([k, d]); }
   async prompt(text: string, onAccepted?: () => void) {
     this.prompts.push(text);
@@ -141,6 +142,10 @@ describe("ReviewService.startReview", () => {
     const down = make({ provider: { label: "Gem", availability: async () => ({ ok: false, reason: "not installed" }) } });
     await expect(down.svc.startReview(new Target(), member("a"), {})).rejects.toThrow("Gem is not available: not installed");
     await expect(svc.startReview(new Target("s", "t", "idle", undefined, [{ mount: "a", diff: "  \n" }]), member("a"), {})).rejects.toThrow("nothing to review");
+    // everything landed: the whole session can still be read again
+    const landed = new Target("s", "t", "idle", undefined, [{ mount: "a", diff: "" }]);
+    landed.whole = [{ mount: "a", diff: "+landed" }];
+    await expect(svc.startReview(landed, member("a"), {})).resolves.toBeDefined();
   });
   test("starts the default agent, titles it, records the request and prompts it with the diff", async () => {
     const { svc, started, rev } = make();

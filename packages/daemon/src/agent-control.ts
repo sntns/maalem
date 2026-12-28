@@ -54,6 +54,7 @@ export const AGENT_TOOLS: McpTool[] = [
     name: "session_create",
     description:
       "Start a sub-session in your workspace: another agent, in its own worktree, given a prompt. It works for the same person as you, and you can follow it (session_status), prompt, stop, close and deliver it. " +
+      "Use it for work done in parallel, rather than a git worktree or a clone of your own: what you write outside your session's folders is not in the code the human reviews. " +
       `"key" is required: a short name of yours for this creation; calling again with the same key returns the same session instead of a second one. ${HELD_NOTE}`,
     inputSchema: {
       type: "object",

@@ -12,7 +12,7 @@ export interface ReviewTarget {
   reviewOf?: string | undefined;
   /** The session's log (read only). */
   events: readonly { seq: number; kind: string; data: unknown }[];
-  diff(): Promise<{ mount: string; diff: string }[]>;
+  diff(scope?: "pending" | "all"): Promise<{ mount: string; diff: string }[]>;
   note(kind: "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen", data: Record<string, unknown>): void;
   prompt(text: string, onAccepted?: () => void, by?: string): Promise<void>;
 }
@@ -123,7 +123,9 @@ export class ReviewService<S extends ReviewTarget, R extends Reviewer> {
     if (!provider) throw new Error(`unknown agent "${agent}" (is its extension enabled?)`);
     const av = await provider.availability?.();
     if (av && !av.ok) throw new Error(`${provider.label} is not available: ${av.reason}`);
-    const parts = await s.diff();
+    // what is left to land; once everything has, the whole session can still be read again
+    const left = await s.diff();
+    const parts = left.some((p) => p.diff.trim()) ? left : await s.diff("all");
     if (!parts.some((p) => p.diff.trim())) throw new Error("there is nothing to review yet: the session has no change");
     const reviewer = await this.d.startReviewer(s, agent, me, `Relecture : ${s.title}`.slice(0, 80));
     s.note("review_requested", { by: me.id, reviewer: reviewer.id, agent });

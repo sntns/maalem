@@ -171,7 +171,6 @@ export const shellFr = {
   },
   sessionPicker: {
     newShort: "Nouvelle",
-    backToList: "Retour aux sessions",
     onRepos: "Travaille sur : {repos}",
     continueOutside: "Continuer dans {agent}",
     continueOutsideTitle: "Copie la commande à lancer dans un terminal.",

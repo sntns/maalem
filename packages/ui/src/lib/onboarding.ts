@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { t } from "@/i18n";
 
 /** What a newcomer has done so far: each step of the first-steps checklist is derived, nothing here is stored except the agent test and the choice to hide the wizard. */
@@ -40,6 +40,19 @@ export const wizardDismissed = ref(read("maalem.onboarding.done") === "1");
 export function dismissWizard() {
   wizardDismissed.value = true;
   localStorage.setItem("maalem.onboarding.done", "1");
+}
+/**
+ * The wizard's last step opens the new-session view, which the wizard would hide: it steps aside (`wizardOpen` off) and counts as done
+ * only once a session is really started (`createdId` changes), not when the view opens. The watch outlives the wizard on purpose.
+ */
+export function dismissOnceCreated(createdId: () => string | null) {
+  wizardOpen.value = false;
+  const stop = watch(createdId, (id) => {
+    if (!id) return;
+    stop();
+    dismissWizard();
+  });
+  return stop;
 }
 /** Kept open across the steps even once the workspace exists (which would otherwise end the "no workspace" condition). */
 export const wizardOpen = ref(false);

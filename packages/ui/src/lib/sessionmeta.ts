@@ -36,13 +36,15 @@ export interface SessionMeta {
 type Raw = Record<string, unknown>;
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-function parseOptions(raw: unknown): ConfigOption[] | undefined {
+const isRaw = (v: unknown): v is Raw => !!v && typeof v === "object" && !Array.isArray(v);
+/** Config options as an agent reports them (or as stored by the page): anything malformed is left out. */
+export function parseOptions(raw: unknown): ConfigOption[] | undefined {
   if (!Array.isArray(raw)) return undefined;
-  return raw.flatMap((o: Raw): ConfigOption[] => {
-    if (typeof o?.id !== "string") return [];
+  return raw.flatMap((o: unknown): ConfigOption[] => {
+    if (!isRaw(o) || typeof o.id !== "string") return [];
     const type = o.type === "boolean" ? "boolean" : "select";
     // select options may be grouped: { group, name, options: [...] }
-    const flat = (Array.isArray(o.options) ? (o.options as Raw[]) : []).flatMap((c) => (Array.isArray(c.options) ? (c.options as Raw[]) : [c]));
+    const flat = (Array.isArray(o.options) ? o.options.filter(isRaw) : []).flatMap((c) => (Array.isArray(c.options) ? c.options.filter(isRaw) : [c])).filter((c) => c.value !== undefined && c.value !== null);
     return [
       {
         id: o.id,
@@ -55,6 +57,16 @@ function parseOptions(raw: unknown): ConfigOption[] | undefined {
       },
     ];
   });
+}
+
+/**
+ * The options as the agent offered them when the session was made (`session_created`), before anyone changed one: its own starting values.
+ * Undefined when that event is not in the part of the log the page has.
+ */
+export function startingOptions(events: SessionEvent[]): ConfigOption[] | undefined {
+  const created = events.find((e) => e.kind === "session_created");
+  const o = parseOptions((created?.data as Raw | null)?.configOptions);
+  return o?.length ? o : undefined;
 }
 
 /** What the header of a session shows, folded from its event log: options (model…), usage, cost. */

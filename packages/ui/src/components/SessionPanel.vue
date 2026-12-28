@@ -2,6 +2,7 @@
 import { LoaderCircle, Plus } from "@lucide/vue";
 import { onActivated, onDeactivated, ref, watch } from "vue";
 import DiffView from "./DiffView.vue";
+import NewSessionView from "./NewSessionView.vue";
 import PreviewView from "./PreviewView.vue";
 import TranscriptPanel from "./TranscriptPanel.vue";
 import { Button } from "@/components/ui/button";
@@ -29,11 +30,13 @@ watch(
 </script>
 
 <template>
-  <div v-if="!store.selected" class="grid h-full place-items-center text-sm text-muted-foreground">
+  <!-- no session on screen: the transcript area is where a new one is written (as in Claude Code) -->
+  <NewSessionView v-if="!store.selected && panel === 'transcript'" />
+  <div v-else-if="!store.selected" class="grid h-full place-items-center text-sm text-muted-foreground">
     <p v-if="store.creating" role="status" class="flex items-center gap-2"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
     <div v-else class="grid justify-items-center gap-3">
       <p>{{ t("sessionPanel.empty") }}</p>
-      <Button size="sm" @click="askNewSession"><Plus class="size-4" /> {{ t("sessionPicker.newSession") }}</Button>
+      <Button size="sm" @click="askNewSession()"><Plus class="size-4" /> {{ t("sessionPicker.newSession") }}</Button>
     </div>
   </div>
   <TranscriptPanel v-else-if="panel === 'transcript'" />

@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import SelectMenu from "./SelectMenu.vue";
 import PageShell from "./PageShell.vue";
-import { CheckCircle2, History, RotateCcw, Trash2 } from "@lucide/vue";
+import { CheckCircle2, History, Plus, RotateCcw, Trash2 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import CoordinationPanel from "./CoordinationPanel.vue";
 import DeliveryPanel from "./DeliveryPanel.vue";
-import NewSessionForm from "./NewSessionForm.vue";
 import StateBadge from "./StateBadge.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { askNewSession } from "@/lib/newsession";
 import { useMaalem } from "@/stores/maalem";
 
 const { t } = useI18n();
@@ -87,10 +87,8 @@ const confirmDelete = ref(false);
 
       <DeliveryPanel :key="`d-${task.id}`" :task-id="task.id" :task-title="task.title" />
 
-      <section class="rounded-lg border">
-        <h3 class="border-b px-3 py-2 text-sm font-medium">{{ t("taskView.newSessionTitle") }}</h3>
-        <NewSessionForm :key="task.id" :task-id="task.id" compact class="border-t-0" />
-      </section>
+      <!-- the session is written where its transcript will be (NewSessionView), already attached to this task -->
+      <div><Button size="sm" variant="outline" @click="askNewSession(task.id)"><Plus class="size-4" /> {{ t("taskView.newSessionTitle") }}</Button></div>
 
       <div class="flex items-center gap-2 border-t pt-4">
         <Button v-if="task.status === 'open'" size="sm" variant="outline" @click="store.updateTask(task.id, { status: 'done' })"><CheckCircle2 class="size-4" /> {{ t("taskView.markDone") }}</Button>

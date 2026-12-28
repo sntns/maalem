@@ -9,7 +9,7 @@ import { copyText, openMenu } from "@/lib/contextmenu";
 import { activePanel, CORE_ITEMS } from "@/lib/activity";
 import { activityItems } from "@/extensions/host";
 import { panelPart, sidebarOpen, type PanelPart } from "@/lib/layout";
-import { askNewSession, newSessionOpen } from "@/lib/newsession";
+import { askNewSession } from "@/lib/newsession";
 import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -97,7 +97,7 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
             <button v-if="lone && part === 'repos'" type="button" class="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.refreshRepo(lone.id)"><RefreshCw class="size-3.5" /></button>
             <button v-if="store.isAdmin && store.wsRepos.length" type="button" :class="cn('shrink-0 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground', store.view.kind === 'external' && !store.view.id && 'bg-accent text-foreground')" :title="t('explorer.changesTitle')" @click="store.showExternal(store.historyAgent)">{{ t("explorer.changes") }}</button>
           </template>
-          <button v-else-if="p.key === 'sessions' && !(part === 'sessions' && newSessionOpen)" type="button" class="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent" :title="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
+          <button v-else-if="p.key === 'sessions'" type="button" :class="cn('flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent', store.drafting && 'bg-accent')" :aria-pressed="store.drafting" :title="t('sessionPicker.newSession')" @click="askNewSession()"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
         </div>
         <template v-if="part === p.key">
           <SidebarRepos v-if="p.key === 'repos'" :ref="(c) => (reposList = c as typeof reposList)" only="repos" />

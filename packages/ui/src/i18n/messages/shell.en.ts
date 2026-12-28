@@ -173,7 +173,6 @@ export const shellEn: typeof shellFr = {
   },
   sessionPicker: {
     newShort: "New",
-    backToList: "Back to the sessions",
     onRepos: "Works on: {repos}",
     continueOutside: "Continue in {agent}",
     continueOutsideTitle: "Copies the command to run in a terminal.",

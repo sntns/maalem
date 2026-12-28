@@ -16,6 +16,7 @@ import { createTasks } from "./slices/tasks";
 import { createWorkspaces } from "./slices/workspaces";
 import { createSettings } from "./slices/settings";
 import { createSessionLog } from "@/lib/sessionlog";
+import { keepSelected, pick, startDraft as newDraft, type Selection } from "@/lib/selection";
 import { newestFirst } from "@/lib/sessionmeta";
 import { createRpc } from "@/lib/rpc";
 import { defineStore } from "pinia";
@@ -38,6 +39,8 @@ export const useMaalem = defineStore("maalem", () => {
   /** Sessions being deleted: out of the list at once, the daemon needs a few seconds for a large worktree. Back if it fails. */
   const removing = ref<ReadonlySet<string>>(new Set());
   const selectedId = ref<string | null>(null);
+  /** A new session is being written: none is selected, the transcript area shows the new-session view until one is picked or started. */
+  const drafting = ref(false);
   // each session's event log, its replay cursor and when its last turn ended (lib/sessionlog.ts)
   // answers that arrive later as separate messages (agent test, clone, search, API request): lib/rpc.ts
   const rpc = createRpc();
@@ -69,15 +72,14 @@ export const useMaalem = defineStore("maalem", () => {
   const place = readPlace(sessionStorage, localStorage);
   let wanted = place.session;
   mobileDetail.value = place.detail ?? false;
-  // keep a selected session that belongs to the current workspace
-  watch([workspace, sessions, removing], () => {
-    const mine = wsSessions.value;
-    if (wanted && mine.length) {
-      if (mine.some((s) => s.id === wanted)) selectedId.value = wanted;
-      wanted = undefined;
-    }
-    if (!selectedId.value || !mine.some((s) => s.id === selectedId.value)) selectedId.value = (mine.find((s) => !s.reviewOf) ?? mine[0])?.id ?? null; // reviewers are not in the list
-  });
+  /** Applies a selection decided by lib/selection.ts. */
+  const setSelection = (s: Selection) => {
+    if (selectedId.value !== s.selectedId) selectedId.value = s.selectedId;
+    drafting.value = s.drafting;
+    wanted = s.wanted;
+  };
+  // keep a selected session that belongs to the current workspace (none while a new one is written)
+  watch([workspace, sessions, removing], () => setSelection(keepSelected({ selectedId: selectedId.value, drafting: drafting.value, wanted }, wsSessions.value)));
   /** What the main panel shows: the selected session, a task page, or the repository list. */
   const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "workspace" } | { kind: "settings"; scope?: SettingScope } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "team" } | { kind: "help" } | { kind: "history" } | { kind: "external"; agent: string; id?: string; resume?: boolean } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   if (place.view) view.value = place.view as typeof view.value;
@@ -374,14 +376,19 @@ export const useMaalem = defineStore("maalem", () => {
   }
 
   function select(id: string) {
-    wanted = undefined;
-    selectedId.value = id;
+    setSelection(pick(id));
     markSeen(id);
     const w = sessions.value.find((s) => s.id === id)?.workspaceId;
     if (w && w !== workspace.value?.id) openWorkspace(w);
     view.value = { kind: "session" };
     mobileDetail.value = true; // phone layout: open the session full screen
     refreshDiff();
+  }
+  /** Show the new-session view in place of the selected session (full screen on a phone). Nothing is started before the first message. */
+  function startDraft() {
+    setSelection(newDraft());
+    view.value = { kind: "session" };
+    mobileDetail.value = true;
   }
   /** Go where a proposal is reviewed: its task's page, or for a message outside any task the session that sends it. */
   function openHandoff(h: { from: string; taskId?: string }) {
@@ -416,12 +423,12 @@ export const useMaalem = defineStore("maalem", () => {
     send({ t: "close", session: id, remove: true });
   };
   /** Starts a session and opens it once it runs. Resolves to its id, or to undefined when there is none (the error is shown apart). */
-  async function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string; agent?: string; racers?: { agent: string; model?: string }[]; recipeId?: string; input?: string; adopt?: string; carry?: boolean }) {
+  async function createSession(o: { repoIds?: string[]; taskId?: string; repo?: string; prompt?: string; agent?: string; racers?: { agent: string; model?: string }[]; recipeId?: string; input?: string; adopt?: string; carry?: boolean; options?: Record<string, string | boolean> }) {
     view.value = { kind: "session" };
     if (creating.value || !connected.value) return undefined;
     const into = workspace.value?.id;
     const ref = (creating.value = rpc.id("n"));
-    const id = await rpc.expect<string | undefined>(ref, o.adopt ? 600_000 : 120_000, undefined, () => send({ t: "create", ref, workspaceId: into, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined, agent: o.racers ? undefined : o.agent || undefined, racers: o.racers, recipeId: o.recipeId || undefined, input: o.input || undefined, adopt: o.adopt || undefined, carry: o.carry || undefined }));
+    const id = await rpc.expect<string | undefined>(ref, o.adopt ? 600_000 : 120_000, undefined, () => send({ t: "create", ref, workspaceId: into, repoIds: o.repoIds?.length ? o.repoIds : undefined, taskId: o.taskId, repo: o.repo || undefined, prompt: o.prompt || undefined, agent: o.racers ? undefined : o.agent || undefined, racers: o.racers, recipeId: o.recipeId || undefined, input: o.input || undefined, adopt: o.adopt || undefined, carry: o.carry || undefined, options: o.options && Object.keys(o.options).length ? o.options : undefined }));
     creating.value = null;
     if (id && workspace.value?.id === into) {
       select(id);
@@ -479,5 +486,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, elsewhereCount, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { drafting, startDraft, partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, elsewhereCount, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
 });

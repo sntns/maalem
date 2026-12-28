@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, GitBranch, ListChecks, LoaderCircle, Pencil, Play, Plus, Square, SquareTerminal, Trash2 } from "@lucide/vue";
+import { ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, GitBranch, ListChecks, LoaderCircle, Pencil, Play, Plus, Square, SquareTerminal, Trash2 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import NewSessionForm from "./NewSessionForm.vue";
 import AttentionList from "./AttentionList.vue";
 import AgentIcon from "./AgentIcon.vue";
 import StateBadge from "./StateBadge.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
-import { newSessionOpen as newSession } from "@/lib/newsession";
+import { askNewSession } from "@/lib/newsession";
 import { repoFor } from "@/lib/history";
 import { keptOpen, sidebarOpen } from "@/lib/layout";
 import { isMobile } from "@/lib/mobile";
@@ -15,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
-/** What needs the human first, then every session of the workspace, and the form to start one. */
+/** What needs the human first, then every session of the workspace, and the button that opens a new one (`NewSessionView.vue`). */
 const emit = defineEmits<{ picked: [id: string] }>();
 /** `bare`: the side panel already gives the title and the button for a new session. */
 defineProps<{ bare?: boolean }>();
@@ -52,9 +51,6 @@ let timer: ReturnType<typeof setInterval>;
 onMounted(() => { store.loadRecent(); timer = setInterval(refresh, 20_000); });
 onBeforeUnmount(() => clearInterval(timer));
 watch([sidebarOpen, () => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
-// one opens the form to write: the cursor is in it, and Escape leaves it
-const form = ref<HTMLElement>();
-watch(form, (el) => el?.querySelector("textarea")?.focus());
 function follow(s: Outside, resume = false) {
   store.showExternal(s.agent, s.id, resume);
   emit("picked", s.id);
@@ -95,20 +91,15 @@ function sessionMenu(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
 <template>
   <div class="flex min-h-0 flex-col">
     <!-- on a desktop it is at the foot of the side panel, whatever the panel shows -->
-    <AttentionList v-if="isMobile && !newSession" class="max-h-[40%] shrink-0 border-b" @picked="openItem" />
+    <AttentionList v-if="isMobile" class="max-h-[40%] shrink-0 border-b" @picked="openItem" />
     <div v-if="!bare || reviewerCount" class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
       <template v-if="!bare">{{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span></template>
       <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
-      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', newSession && 'bg-accent')" :aria-expanded="newSession" @click="newSession = !newSession"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
+      <button v-if="!bare" type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', store.drafting && 'bg-accent')" :aria-pressed="store.drafting" @click="askNewSession()"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
     </div>
-    <!-- the form takes the place of the list: two things to read at once were one too many -->
-    <div v-if="newSession" ref="form" class="min-h-0 flex-1 overflow-y-auto">
-      <button type="button" class="flex items-center gap-1.5 py-1.5 pl-[26px] pr-3 text-xs text-muted-foreground hover:text-foreground" @click="newSession = false"><ArrowLeft class="size-3.5" /> {{ t("sessionPicker.backToList") }}</button>
-      <NewSessionForm class="border-t-0 pl-[26px] pt-1.5" @keydown.esc="!$event.defaultPrevented && (newSession = false)" @created="newSession = false" />
-    </div>
-    <div v-else class="min-h-0 flex-1 overflow-y-auto">
+    <div class="min-h-0 flex-1 overflow-y-auto">
       <p v-if="store.creating" role="status" class="flex items-center gap-2 px-3 py-2 text-[0.8125rem] text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
-      <p v-if="!listed.length && !newSession && !store.creating" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="newSession = true">{{ t("sessionPicker.createOne") }}</button></p>
+      <p v-if="!listed.length && !store.creating" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="askNewSession()">{{ t("sessionPicker.createOne") }}</button></p>
       <div v-for="s in listed" :key="s.id" :class="cn('group relative transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent hover:bg-accent font-medium')" @contextmenu="sessionMenu($event, s)">
         <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-10 text-left" :aria-current="s.id === store.selectedId" @click="pick(s.id)">
           <StateBadge :state="s.state" class="mt-[3px] [&_svg]:size-3.5" />

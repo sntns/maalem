@@ -53,6 +53,14 @@ export const ClientMessage = z.discriminatedUnion("t", [
     carry: z.boolean().optional(),
     input: z.string().max(5000).optional(),
     racers: z.array(z.object({ agent: agentId, model: z.string().max(200).optional() })).min(2).max(4).optional(),
+    /**
+     * Session options chosen before the first prompt (config option id → value: `model`, `effort`, `mode`, the agent's switches), set before
+     * the prompt goes. They win over the recipe's; `model` goes to every racer that names none. An unattended mode needs an admin.
+     */
+    options: z
+      .record(z.string().min(1).max(100), z.union([z.string().max(200), z.boolean()]))
+      .refine((o) => Object.keys(o).length <= 20, "at most 20 options")
+      .optional(),
   }),
   /** Start a reviewer session: another agent reads this session's diff and proposes review comments (status `proposed`) for a human to triage. */
   z.object({ t: z.literal("review_start"), session: sessionId, agent: agentId.optional(), model: z.string().max(200).optional() }),

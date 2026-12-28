@@ -28,7 +28,7 @@ import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
 import { activate, visibleItems } from "@/lib/activity";
 import { panelFits, sidebarOpen } from "@/lib/layout";
-import { showSessions } from "@/lib/newsession";
+import { showSessions, watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { sessionActions } from "@/lib/sessionactions";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
@@ -39,6 +39,7 @@ import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
 watchPreviewEntries();
+watchAgentOptions();
 const { t } = useI18n();
 const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)

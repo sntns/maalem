@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { BookOpen, Check, Circle, Eye, FolderTree, GitCompareArrows, History, Keyboard, MessagesSquare, ShieldQuestion } from "@lucide/vue";
 import { computed, ref } from "vue";
-import NewSessionForm from "./NewSessionForm.vue";
 import { Button } from "@/components/ui/button";
-import { hasTestedAgent, nextStep, stepsOf, wizardOpen } from "@/lib/onboarding";
+import { askNewSession } from "@/lib/newsession";
+import { dismissOnceCreated, hasTestedAgent, nextStep, stepsOf, wizardOpen } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
@@ -28,6 +28,11 @@ const TIPS = computed(() => [
   { icon: FolderTree, title: t("gettingStarted.tipSearchTitle"), text: t("gettingStarted.tipSearch") },
   { icon: Keyboard, title: t("gettingStarted.tipShortcutsTitle"), text: t("gettingStarted.tipShortcuts", { mod }) },
 ]);
+/** The new session is written in its own view; the wizard is done once it is really started, not now. */
+function startSession() {
+  if (props.embedded) dismissOnceCreated(() => store.createdId);
+  askNewSession();
+}
 const finish = () => {
   wizardOpen.value = false;
   store.view = { kind: "session" };
@@ -47,15 +52,14 @@ const finish = () => {
         <Check v-if="s.done" class="size-4 shrink-0 text-emerald-400" :aria-label="t('gettingStarted.done')" />
         <Circle v-else class="size-4 shrink-0 text-muted-foreground" :aria-label="t('gettingStarted.todo')" />
         <span :class="cn(s.done && 'text-muted-foreground line-through')">{{ s.label }}</span>
-        <Button v-if="next?.id === s.id && s.id === 'session'" size="sm" class="ml-auto" @click="creating = !creating">{{ t("gettingStarted.createSession") }}</Button>
+        <Button v-if="next?.id === s.id && s.id === 'session'" size="sm" class="ml-auto" @click="store.workspace ? startSession() : (creating = !creating)">{{ t("gettingStarted.createSession") }}</Button>
         <Button v-else-if="next?.id === s.id && !props.embedded && store.isAdmin" size="sm" variant="outline" class="ml-auto" @click="wizardOpen = true">{{ t("gettingStarted.continue") }}</Button>
       </li>
     </ol>
 
     <button v-if="!props.embedded && store.isAdmin && store.withHistory.length" type="button" class="flex items-center gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent/40" @click="store.view = { kind: 'history' }"><History class="size-4 shrink-0 text-muted-foreground" /> {{ t("recover.link") }}</button>
 
-    <NewSessionForm v-if="creating && store.workspace" class="rounded-md border" @created="((creating = false), finish())" />
-    <p v-else-if="creating" class="text-sm text-muted-foreground">{{ t("gettingStarted.createWorkspaceFirst") }}</p>
+    <p v-if="creating && !store.workspace" class="text-sm text-muted-foreground">{{ t("gettingStarted.createWorkspaceFirst") }}</p>
 
     <section class="grid gap-3 sm:grid-cols-2" :aria-label="t('gettingStarted.know')">
       <article v-for="tip in TIPS" :key="tip.title" class="rounded-lg border p-3">

@@ -8,14 +8,29 @@ import UsageChip from "./UsageChip.vue";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
+/**
+ * The selected session's composer. `draft`: the composer of a session not started yet (`NewSessionView.vue`): the text is the `text` model,
+ * sending emits `send` (refused while `canSend` is false), the pills come from the `left` / `right` slots and Maj+Tab emits `cycleMode`.
+ */
+const props = defineProps<{ draft?: boolean; placeholder?: string; canSend?: boolean; /** The draft may go without text (a recipe brings the prompt). */ emptyOk?: boolean }>();
+const emit = defineEmits<{ send: [text: string]; cycleMode: [] }>();
+const draftText = defineModel<string>("text", { default: "" });
 const store = useMaalem();
 const { t } = useI18n();
-const text = ref("");
+const own = ref("");
+const text = computed({
+  get: () => (props.draft ? draftText.value : own.value),
+  set: (v: string) => {
+    if (props.draft) draftText.value = v;
+    else own.value = v;
+  },
+});
 const area = ref<HTMLTextAreaElement>();
 const modes = ref<InstanceType<typeof SessionOptions>>();
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
+  if (props.draft) return props.placeholder ?? t("composer.ask");
   if (busy.value) return t("composer.busy");
   if (suggestion.value) return ""; // drawn over the field instead
   if (store.selected?.resumable) return t("composer.resume");
@@ -51,12 +66,19 @@ function fit() {
   el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
 }
 watch(text, () => nextTick(fit));
-onMounted(fit);
-onActivated(fit);
+// a new session is there to be written: the field takes the keyboard at once
+const focusDraft = () => props.draft && nextTick(() => area.value?.focus());
+onMounted(() => (fit(), focusDraft()));
+onActivated(() => (fit(), focusDraft()));
+const sendable = computed(() => (props.draft ? (!!text.value.trim() || !!props.emptyOk) && props.canSend !== false : !!text.value.trim()));
 
 // Enter alone is a new line: the send button and Ctrl/⌘ + Enter send
 function submit() {
   const t = text.value.trim();
+  if (props.draft) {
+    if (sendable.value) emit("send", t); // the view clears the text once the session exists
+    return;
+  }
   if (!t || !store.selected) return; // while the agent works, the daemon queues it
   store.prompt(t);
   text.value = "";
@@ -87,21 +109,25 @@ function submit() {
         rows="1"
         class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
         :placeholder="placeholder"
-        :disabled="!store.selected"
+        :disabled="!store.selected && !draft"
         enterkeyhint="enter"
         @keydown.ctrl.enter.prevent="submit"
         @keydown.meta.enter.prevent="submit"
         @keydown.tab.exact="acceptSuggestion"
-        @keydown.tab.shift.prevent="modes?.cycleMode()"
+        @keydown.tab.shift.prevent="draft ? emit('cycleMode') : modes?.cycleMode()"
       />
       </div>
-      <div class="flex items-center gap-0.5">
+      <div class="flex min-w-0 items-center gap-0.5">
         <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[0.625rem] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
-        <SessionOptions v-if="store.selected" part="left" />
-        <AgentMap v-if="store.selected" />
+        <slot name="left">
+          <SessionOptions v-if="store.selected" part="left" />
+          <AgentMap v-if="store.selected" />
+        </slot>
         <div class="ml-auto flex items-center gap-0.5">
-          <SessionOptions v-if="store.selected" ref="modes" part="right" />
-          <UsageChip v-if="store.selected" />
+          <slot name="right">
+            <SessionOptions v-if="store.selected" ref="modes" part="right" />
+            <UsageChip v-if="store.selected" />
+          </slot>
           <button
             v-if="busy"
             type="button"
@@ -114,8 +140,8 @@ function submit() {
           </button>
           <button
             type="button"
-            :class="cn('ml-1 grid size-6 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity', !text.trim() && 'opacity-40')"
-            :disabled="!text.trim()"
+            :class="cn('ml-1 grid size-6 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity', !sendable && 'opacity-40')"
+            :disabled="!sendable"
             :title="t('composer.send')"
             :aria-label="t('composer.send')"
             @click="submit"

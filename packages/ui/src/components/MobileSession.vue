@@ -65,7 +65,7 @@ function confinement(e: MouseEvent) {
     <header class="flex shrink-0 items-center gap-1 border-b px-1 py-1">
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground active:bg-accent" :aria-label="t('session.backToList')" @click="back"><ChevronLeft class="size-6" /></button>
       <RenameField v-if="store.selected && store.renaming === store.selected.id" :key="store.selected.id" />
-      <span v-else class="min-w-0 flex-1 truncate text-sm font-medium">{{ store.selected?.title ?? t("nav.sessions") }}</span>
+      <span v-else class="min-w-0 flex-1 truncate text-sm font-medium">{{ store.selected?.title ?? t("newSession.newSession") }}</span>
       <StateBadge v-if="store.selected" :state="store.selected.state" class="shrink-0" />
       <button v-if="store.meta.confinement?.mode === 'files'" type="button" class="grid size-8 shrink-0 place-items-center rounded-md text-emerald-500 active:bg-accent" :aria-label="t('app.confined')" @click="confinement"><ShieldCheck class="size-4" /></button>
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground active:bg-accent" :aria-label="t('common.more')" @click="more"><Ellipsis class="size-5" /></button>

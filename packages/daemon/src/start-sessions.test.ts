@@ -77,6 +77,18 @@ describe("planStart", () => {
     await expect(planStart(req({ workspaceId: "w1", recipeId: "rc" }), member, deps({ recipes: [risky] }))).rejects.toThrow("only an admin");
     expect((await planStart(req({ workspaceId: "w1", recipeId: "rc" }), admin, deps({ recipes: [risky] }))).recipe?.mode).toBe("bypassPermissions");
   });
+  test("options chosen before the first prompt: the model goes to the racer, the rest win over the recipe, unattended modes are for admins", async () => {
+    const r = recipe({ model: "big", mode: "plan" });
+    const plan = await planStart(req({ workspaceId: "w1", recipeId: "rc", options: { model: "small", effort: "high", mode: "acceptEdits" } }), member, deps({ recipes: [r] }));
+    expect(plan.racers).toEqual([{ agent: "claude-code", model: "small" }]);
+    expect(plan.options).toEqual({ mode: "acceptEdits", effort: "high" });
+    expect((await planStart(req({ workspaceId: "w1", recipeId: "rc" }), member, deps({ recipes: [r] }))).options).toEqual({ mode: "plan" });
+    await expect(planStart(req({ workspaceId: "w1", options: { mode: "bypassPermissions" } }), member, deps())).rejects.toThrow("only an admin");
+    await expect(planStart(req({ workspaceId: "w1", options: { mode: "auto" } }), member, deps())).rejects.toThrow("only an admin");
+    expect((await planStart(req({ workspaceId: "w1", options: { mode: "auto" } }), admin, deps())).options).toEqual({ mode: "auto" });
+    const race = await planStart(req({ workspaceId: "w1", prompt: "go", racers: [{ agent: "claude-code", model: "a" }, { agent: "other" }], options: { model: "b" } }), member, deps());
+    expect(race.racers.map((x) => x.model)).toEqual(["a", "b"]);
+  });
   test("a recipe on an existing task does not make a second task", async () => {
     const plan = await planStart(req({ taskId: "t1", recipeId: "rc" }), member, deps({ recipes: [recipe({ taskTitle: "More" })] }));
     expect(plan.recipeTaskTitle).toBeUndefined();
@@ -96,7 +108,7 @@ class Fake implements StartedSession {
   state = "idle";
   log: string[] = [];
   constructor(public id: string, private failOn: string[] = []) {}
-  async setConfigOption(k: string, v: string) {
+  async setConfigOption(k: string, v: string | boolean) {
     this.log.push(`${k}=${v}`);
     if (this.failOn.includes(k)) throw new Error("refused");
   }
@@ -175,6 +187,13 @@ describe("kickOff", () => {
     kickOff([s], p, "ana", () => {});
     await settle();
     expect(s.log).toEqual(["model=big", "mode=plan", "prompt:go:ana"]);
+  });
+  test("the options chosen before the first prompt are set, the mode last, before the prompt", async () => {
+    const s = new Fake("s");
+    const p = await planStart(req({ workspaceId: "w1", prompt: "go", options: { mode: "plan", model: "big", effort: "low", fast: true } }), member, deps());
+    kickOff([s], p, "ana", () => {});
+    await settle();
+    expect(s.log).toEqual(["model=big", "effort=low", "fast=true", "mode=plan", "prompt:go:ana"]);
   });
   test("a refused model is noted in the log and the prompt still goes", async () => {
     const s = new Fake("s", ["model"]);

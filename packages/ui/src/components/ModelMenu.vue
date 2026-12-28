@@ -7,23 +7,29 @@ import { choiceLabel, choiceName, optionLabel, optionOf, withPending, type Confi
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** One popup for what shapes the answers: model, effort (a slider) and the on/off switches (Ultracode, fast mode…). */
+/**
+ * One popup for what shapes the answers: model, effort (a slider) and the on/off switches (Ultracode, fast mode…).
+ * Without `options` it is the selected session's; with them (a session not started yet) a choice is emitted as `set`.
+ */
+const props = defineProps<{ options?: ConfigOption[] }>();
+const emit = defineEmits<{ set: [id: string, value: string | boolean] }>();
 const store = useMaalem();
 const { t } = useI18n();
 const open = ref(false);
 const all = ref(false);
 const root = ref<HTMLElement>();
-const meta = computed(() => ({ ...store.meta, options: withPending(store.meta.options, store.selected?.pendingConfig) }));
-const waiting = computed(() => Object.keys(store.selected?.pendingConfig ?? {}).some((id) => id !== "mode"));
+const meta = computed(() => ({ ...store.meta, options: props.options ?? withPending(store.meta.options, store.selected?.pendingConfig) }));
+const waiting = computed(() => !props.options && Object.keys(store.selected?.pendingConfig ?? {}).some((id) => id !== "mode"));
+const setConfig = (id: string, value: string | boolean) => (props.options ? emit("set", id, value) : store.setConfig(id, value));
 const model = computed(() => optionOf(meta.value, "model"));
 const effort = computed(() => optionOf(meta.value, "effort"));
 const others = computed(() => meta.value.options.filter((o) => !["model", "effort", "mode"].includes(o.id)));
 const isSwitch = (o: ConfigOption) => o.type === "boolean" || (o.options.length === 2 && o.options.some((c) => ["on", "off", "true", "false"].includes(c.value)));
 const isOn = (o: ConfigOption) => o.currentValue === true || ["on", "true"].includes(String(o.currentValue));
 function toggle(o: ConfigOption) {
-  if (o.type === "boolean") return store.setConfig(o.id, !isOn(o));
+  if (o.type === "boolean") return setConfig(o.id, !isOn(o));
   const next = o.options.find((c) => (isOn(o) ? ["off", "false"] : ["on", "true"]).includes(c.value));
-  if (next) store.setConfig(o.id, next.value);
+  if (next) setConfig(o.id, next.value);
 }
 // the first few models, as the agent orders them (plus the current one); the rest on demand
 const SHOWN = 5;
@@ -45,7 +51,7 @@ const away = (e: MouseEvent) => {
 };
 watch(open, (o) => (o ? document.addEventListener("mousedown", away) : document.removeEventListener("mousedown", away)));
 onBeforeUnmount(() => document.removeEventListener("mousedown", away));
-const pickModel = (v: string) => v !== String(model.value?.currentValue) && store.setConfig("model", v);
+const pickModel = (v: string) => v !== String(model.value?.currentValue) && setConfig("model", v);
 </script>
 
 <template>
@@ -78,7 +84,7 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
           <span class="text-xs text-muted-foreground">{{ effortName }}</span>
         </div>
         <div class="relative flex h-4 items-center justify-between rounded-full bg-muted px-1.5">
-          <button v-for="(c, i) in effort.options" :key="c.value" type="button" :title="choiceLabel('effort', c)" :aria-label="choiceLabel('effort', c)" class="relative grid size-4 place-items-center" @click="store.setConfig(effort.id, c.value)">
+          <button v-for="(c, i) in effort.options" :key="c.value" type="button" :title="choiceLabel('effort', c)" :aria-label="choiceLabel('effort', c)" class="relative grid size-4 place-items-center" @click="setConfig(effort.id, c.value)">
             <span :class="cn('block rounded-full transition-all', i === effortIndex ? 'size-3.5 bg-foreground shadow' : i < effortIndex ? 'size-1.5 bg-foreground/60' : 'size-1.5 bg-foreground/25')" />
           </button>
         </div>
@@ -89,7 +95,7 @@ const pickModel = (v: string) => v !== String(model.value?.currentValue) && stor
         <button v-if="isSwitch(o)" type="button" role="switch" :aria-checked="isOn(o)" :aria-label="optionLabel(o)" :class="cn('relative h-4 w-7 rounded-full transition-colors', isOn(o) ? 'bg-primary' : 'bg-muted')" @click="toggle(o)">
           <span :class="cn('absolute top-0.5 size-3 rounded-full bg-background shadow transition-all', isOn(o) ? 'left-3.5' : 'left-0.5')" />
         </button>
-        <PillSelect v-else :model-value="String(o.currentValue)" :options="o.options.map((c) => ({ value: c.value, label: c.name }))" :title="optionLabel(o)" class="border" @update:model-value="store.setConfig(o.id, $event)" />
+        <PillSelect v-else :model-value="String(o.currentValue)" :options="o.options.map((c) => ({ value: c.value, label: c.name }))" :title="optionLabel(o)" class="border" @update:model-value="setConfig(o.id, $event)" />
       </div>
     </div>
   </div>

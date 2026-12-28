@@ -40,7 +40,7 @@ export const workspaceFr = {
     triggerDay: "Jour",
     triggerTime: "Heure",
     triggerLabel: "Étiquette (agent)",
-    triggerScheduleHelp: "À l'heure de la machine du démon. La session est à votre nom, ne tourne jamais dans un mode sans approbation, et rien n'est livré sans vous.",
+    triggerScheduleHelp: "À l'heure de la machine du daemon. La session est à votre nom, ne tourne jamais dans un mode sans approbation, et rien n'est livré sans vous.",
     triggerIssueHelp: "Chaque issue ouverte portant cette étiquette est prise une fois (3 par passage, 10 par jour), toutes les 5 minutes, via gh. Son texte est transmis comme une citation : lisez ce que l'agent propose avant de livrer.",
     triggerBadTime: "Donnez une heure (HH:MM).",
     triggerNoLabel: "Donnez l'étiquette à surveiller.",

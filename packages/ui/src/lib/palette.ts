@@ -1,3 +1,4 @@
+import { ref } from "vue";
 import type { SessionSummary } from "@maalem/protocol";
 import { fold } from "@/lib/attention";
 
@@ -40,3 +41,6 @@ export function paletteKey(e: Keys, o: { isMac: boolean; desktop: boolean }): Pa
   const key = e.key.toLowerCase();
   return key === "k" ? "palette" : key === "p" ? "files" : null;
 }
+
+/** Opens the palette from elsewhere (the header's "all sessions"): the component shows it and clears this. */
+export const paletteAsked = ref<"" | "sessions" | "files">("");

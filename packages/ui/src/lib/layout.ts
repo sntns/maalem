@@ -9,11 +9,6 @@ function remembered(key: string, fallback: boolean) {
 /** The recovered sessions of the workspace, in the list of sessions. */
 export const keptOpen = remembered("maalem.kept.open", true);
 export const reposOpen = remembered("maalem.repos.open", true);
-/** The parts of the side panel: one is open at a time, or none ("") when the person folds it; the others are their title. */
-export type PanelPart = "repos" | "sessions" | "files";
-const storedPart = localStorage.getItem("maalem.panel.part");
-export const panelPart = ref<PanelPart | "">(storedPart === "repos" || storedPart === "files" || storedPart === "" ? storedPart : "sessions");
-watch(panelPart, (v) => localStorage.setItem("maalem.panel.part", v));
 /** Width in pixels of a column the person can widen. */
 export function columnWidth(name: string, fallback: number) {
   const key = `maalem.column.${name}`;
@@ -32,3 +27,15 @@ export const panelShown = (o: { sidebarOpen: boolean; view: string; maximized: b
  * large) or for the field being typed in. Read in the capture phase, before those close themselves.
  */
 export const escapeRestoresPane = (o: { maximized: boolean; inField: boolean; overlay: boolean }) => o.maximized && !o.inField && !o.overlay;
+
+/**
+ * What the Workspace panel's file tree shows: the open session's files, or the repositories' own folders. The choice is offered
+ * only when the two differ: a session with a worktree of its own, or a repository of the workspace it does not work on. A session
+ * working in the repositories' own folders has one tree; with no session open there are only the repositories.
+ */
+export function explorerSource(o: { session?: { mounts: { repoId: string; repo: string; worktree: string }[] }; repoIds: string[]; chosen: "repos" | "session" }): { mode: "repos" | "session"; switchable: boolean } {
+  if (!o.session) return { mode: "repos", switchable: false };
+  const own = o.session.mounts.some((m) => m.worktree !== m.repo);
+  const elsewhere = o.repoIds.some((id) => !o.session!.mounts.some((m) => m.repoId === id));
+  return own || elsewhere ? { mode: o.chosen, switchable: true } : { mode: "session", switchable: false };
+}

@@ -206,12 +206,12 @@ export const shellEn: typeof shellFr = {
   },
   activity: {
     sessions: "Sessions",
-    explorer: "Workspace and sessions",
+    explorer: "Workspace",
     tasks: "Tasks",
   },
   activityBar: {
     team: "Team",
-    sessionsAndFiles: "Workspace and sessions",
+    sessionsAndFiles: "Workspace",
     sessionRail: "Sessions of the workspace",
     label: "Activity bar",
     sessionNamed: "Session: {title}",
@@ -297,6 +297,8 @@ export const shellEn: typeof shellFr = {
     attention: "Waiting on you",
     running: "Running",
     others: "Other sessions",
+    outside: "Claude Code, outside Maalem",
+    closed: "Closed sessions",
     actions: "Actions",
     files: "Files of the session",
     current: "open session",

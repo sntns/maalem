@@ -89,3 +89,8 @@ export const LINK_LABEL_REVERSE: Record<LinkKind, string> = {
 /** The links panel under the session header is open (one flag: the button is in the header, the panel below it). */
 import { ref } from "vue";
 export const linksOpen = ref(false);
+
+/** What an agent did outside Maalem, recently, in the folders of the workspace: followed from the session list (phone) or the palette. */
+export function outsideSessions<T extends { inMaalem?: boolean; kept?: boolean; repoId?: string; cwd: string }>(recent: T[], repos: { id: string; path: string }[], max = 8): T[] {
+  return recent.filter((s) => !s.inMaalem && !s.kept && (s.repoId ? repos.some((r) => r.id === s.repoId) : repoFor(s.cwd, repos))).slice(0, max);
+}

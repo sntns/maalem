@@ -204,12 +204,12 @@ export const shellFr = {
   },
   activity: {
     sessions: "Sessions",
-    explorer: "Workspace et sessions",
+    explorer: "Workspace",
     tasks: "Tâches",
   },
   activityBar: {
     team: "Équipe",
-    sessionsAndFiles: "Workspace et sessions",
+    sessionsAndFiles: "Workspace",
     sessionRail: "Sessions du workspace",
     label: "Barre d'activité",
     sessionNamed: "Session : {title}",
@@ -295,6 +295,8 @@ export const shellFr = {
     attention: "Attendent quelque chose de vous",
     running: "En cours",
     others: "Autres sessions",
+    outside: "Claude Code, hors de Maalem",
+    closed: "Sessions fermées",
     actions: "Actions",
     files: "Fichiers de la session",
     current: "session ouverte",

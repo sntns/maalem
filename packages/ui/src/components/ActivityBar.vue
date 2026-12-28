@@ -42,9 +42,9 @@ const onEscape = (e: KeyboardEvent) => {
 onMounted(() => addEventListener("keydown", onEscape));
 onBeforeUnmount(() => removeEventListener("keydown", onEscape));
 
-// the side panel hidden, its sessions stay one click away: a pastille each, coloured by what it does or waits on
+// the sessions are always one click away (the Workspace panel holds files, not sessions): a pastille each, coloured by what it does or waits on
 const rail = computed(() =>
-  sidePanelShown()
+  !store.workspace
     ? []
     : railSessions(store.wsSessions, store.selectedId ?? "").map((s) => {
         const item = store.attention.find((a) => a.sessionId === s.id);
@@ -93,7 +93,7 @@ function showTip(e: Event) {
       </button>
     </div>
     <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
-      <template v-if="!sidePanelShown() && store.workspace">
+      <template v-if="store.workspace">
         <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground [@media(max-height:820px)]:size-8" :data-tip="newTip" :aria-label="t('sessionPicker.newSession')" @click="askNewSession"><Plus class="size-5" /></button>
         <ul class="flex shrink-0 flex-col items-center gap-1" :aria-label="t('activityBar.sessionRail')">
           <li v-for="p in rail" :key="p.id">

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { GitCompareArrows, Plus, Search } from "@lucide/vue";
+import { GitCompareArrows, Plus, Search, SquareTerminal } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { ATTENTION_LABEL, TONE_CLASS, fold, paletteSections, sessionTone, type SessionTone } from "@/lib/attention";
 import FileIcon from "@/components/FileIcon.vue";
 import { askNewSession } from "@/lib/newsession";
-import { paletteKey, previousSession, rankFiles } from "@/lib/palette";
+import { outsideSessions } from "@/lib/history";
+import { paletteAsked, paletteKey, previousSession, rankFiles } from "@/lib/palette";
 import { openTurn } from "@/lib/sessionviews";
 import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,19 @@ const rows = computed<Row[]>(() => {
         ]
       : []),
   ];
-  return [...sessions, ...actions.filter((a) => fold(a.label).includes(q))];
+  // closed sessions are no longer on the rail: here they can be opened again (resumed, renamed, removed from their page)
+  const closed: Row[] = store.wsSessions
+    .filter((s) => s.state === "closed" && !s.reviewOf && fold(s.title).includes(q))
+    .map((s) => ({ key: s.id, section: "closed", label: s.title, tone: "idle", hint: t("stateBadge.closed"), run: () => store.select(s.id) }));
+  // what an agent did outside Maalem in the workspace's folders, and what was brought in and not gone on with yet (admins): followed, not moved
+  const agentLabel = (agent: string) => store.agents.find((a) => a.id === agent)?.label ?? agent;
+  const outside: Row[] = store.isAdmin
+    ? [...outsideSessions(store.recentExternal, store.wsRepos, Infinity), ...store.wsKept]
+        .filter((s) => fold(s.title).includes(q))
+        .slice(0, 12)
+        .map((s) => ({ key: `x:${s.agent}:${s.id}`, section: "outside", label: s.title, icon: SquareTerminal, hint: agentLabel(s.agent), run: () => store.showExternal(s.agent, s.id) }))
+    : [];
+  return [...sessions, ...closed, ...outside, ...actions.filter((a) => fold(a.label).includes(q))];
 });
 /** The rows cut into their sections, each row with its index in `rows` (the cursor). */
 const groups = computed(() => {
@@ -74,6 +87,8 @@ const SECTION: Record<string, () => string> = {
   attention: () => t("palette.attention"),
   running: () => t("palette.running"),
   others: () => t("palette.others"),
+  outside: () => t("palette.outside"),
+  closed: () => t("palette.closed"),
   actions: () => t("palette.actions"),
   files: () => t("palette.files"),
 };
@@ -86,6 +101,7 @@ function show(m: "sessions" | "files") {
   query.value = "";
   cursor.value = 0;
   if (m === "files") store.loadFiles();
+  else store.loadRecent();
   void nextTick(() => input.value?.focus());
 }
 function close() {
@@ -100,6 +116,11 @@ function run(row: Row | undefined) {
   row.run();
 }
 watch(query, () => (cursor.value = 0));
+watch(paletteAsked, (m) => {
+  if (!m) return;
+  paletteAsked.value = "";
+  show(m);
+});
 // the list can shrink while open (files arrive, a session closes): the cursor stays on a row
 watch(() => rows.value.length, (n) => cursor.value >= n && (cursor.value = Math.max(0, n - 1)));
 watch(cursor, (n) => void nextTick(() => document.getElementById(`palette-row-${n}`)?.scrollIntoView({ block: "nearest" })));

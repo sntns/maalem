@@ -240,6 +240,8 @@ watch(
 <template>
   <div class="flex h-full min-h-0 flex-col">
   <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" @commits="showCommits = !showCommits" @review="store.startReview(reviewAgent)" />
+  <!-- the numbers and the files below leave it out: said where one reads them -->
+  <p v-for="w in store.outside[store.selectedId ?? ''] ?? []" :key="w.dir" class="shrink-0 break-words border-b px-4 py-2 text-xs text-amber-300" :title="w.dir">{{ t(w.branch ? "diffView.outsideOn" : "diffView.outside", { name: w.name, branch: w.branch ?? "", count: w.files }, w.files) }}</p>
   <SideColumn name="review">
   <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" :touched-by="byFile.byFile" :capped="byFile.capped" :turn="scope === 'turn' ? shownTurn?.n : undefined" @goto="goto" @turn="goToTurn" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">

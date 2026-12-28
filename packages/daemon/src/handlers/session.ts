@@ -97,7 +97,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     s.startLogin(m.method, me.id);
   },
   async diff(_m, { app, s, reply }) {
-    reply({ t: "diff", session: s.id, parts: await app.changesOf(s) });
+    reply({ t: "diff", session: s.id, ...(await app.changesOf(s)) });
   },
   async review_diff(m, { s, reply }) {
     const answer = { t: "review_diff" as const, session: s.id, ref: m.ref };

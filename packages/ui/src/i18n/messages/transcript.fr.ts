@@ -247,6 +247,8 @@ export const transcriptFr = {
     compactedBy: "Contexte résumé : {before} → {after} tokens",
     compactFailed: "Le résumé du contexte n'a pas abouti",
     compactTitle: "L'agent approchait de la limite de sa mémoire : il continue avec un résumé de la conversation, et peut avoir oublié des détails. Ici, tout est conservé.",
+    outside: "L'agent travaille aussi dans le dossier « {name} », hors de cette session : ce qu'il y écrit n'apparaît pas dans « Code ».",
+    outsideOn: "L'agent travaille aussi dans le dossier « {name} » (branche {branch}), hors de cette session : ce qu'il y écrit n'apparaît pas dans « Code ».",
     contextLost: "contexte de l'agent perdu: nouvelle conversation dans le même worktree",
   },
   agentRow: {

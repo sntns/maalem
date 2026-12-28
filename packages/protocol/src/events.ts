@@ -1,6 +1,6 @@
 import type { SessionEvent, SessionState } from "./index.js";
 import type { HeldReason, PeerOrigin } from "./messages.js";
-import type { TurnPart } from "./types.js";
+import type { OutsideWork, TurnPart } from "./types.js";
 import type { AttachmentRef } from "./attachments.js";
 
 /** A tool call as the agent describes it; only what Maalem reads is typed. */
@@ -90,6 +90,8 @@ export interface EventPayloads {
   own_turn: { phase: "start" | "end" };
   /** What changed in the worktrees; `outside`: not during a turn started from Maalem. */
   turn_changes: { parts: TurnPart[]; outside?: boolean };
+  /** The turn that just ended worked in another checkout of the repository, which the session's page does not show; told once per folder. */
+  outside_work: OutsideWork;
   /** A person read these turns (the seqs of their `turn_changes`), or wants to read them again (`seen: false`); `foldTurnsSeen`. */
   turns_seen: { seqs: number[]; by: string; seen?: false };
   prompt_queued: { id: string; text: string; front?: boolean; by?: string; attachments?: AttachmentRef[]; onBehalfOf?: string; hop?: number };
@@ -159,11 +161,11 @@ export type EventData<K extends EventKind> = EventPayloads[K];
 export type TypedEvent = { [K in EventKind]: { seq: number; ts: number; kind: K; data: EventData<K> } }[EventKind];
 
 /** The kinds a human action records through `Session.note`: not the agent's or the session's own bookkeeping. */
-export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "delivery" | "pull_request" | "ci_followed" | "task_deleted" | "handoff_decided" | "session_spawned" | "agent_action" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
+export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen" | "outside_work" | "delivery" | "pull_request" | "ci_followed" | "task_deleted" | "handoff_decided" | "session_spawned" | "agent_action" | "message_sent" | "message_received" | "preview" | "budget_warning" | "budget_reached";
 
 const KINDS: Record<EventKind, 1> = {
   adopted: 1, imported: 1, artifact: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
-  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, own_turn: 1, turn_changes: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
+  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, own_turn: 1, turn_changes: 1, outside_work: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
   permission: 1, permission_resolved: 1, auto_approved: 1, auto_denied: 1, check_started: 1, check_finished: 1, check_override: 1, review_comment: 1,
   review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, pull_request: 1, ci_followed: 1, race_kept: 1, handoff_decided: 1, session_spawned: 1, agent_action: 1, message_sent: 1, message_received: 1, preview: 1,
   task_deleted: 1, budget_warning: 1, budget_reached: 1,

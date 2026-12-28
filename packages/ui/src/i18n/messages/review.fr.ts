@@ -119,6 +119,8 @@ export const reviewFr = {
     agentMustBeIdle: "L'agent doit être inactif pour recevoir la revue.",
     sendReview: "Envoyer la revue à l'agent",
     deletedInTurn: "Ligne supprimée au tour {n} : y aller",
+    outside: "Pas montré ici : {count} fichier dans le dossier « {name} » | Pas montré ici : {count} fichiers dans le dossier « {name} »",
+    outsideOn: "Pas montré ici : {count} fichier dans le dossier « {name} » (branche {branch}) | Pas montré ici : {count} fichiers dans le dossier « {name} » (branche {branch})",
     orphans: "Hors du diff actuel (code modifié depuis, souvent déjà traité) :",
     statusProposed: "proposé",
     statusSent: "envoyé",

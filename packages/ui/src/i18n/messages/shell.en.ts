@@ -351,6 +351,8 @@ export const shellEn: typeof shellFr = {
     toRead: "To review",
     asked: "“{text}”",
     openedBy: "opened by “{title}”",
+    elsewhere: "{count} file elsewhere | {count} files elsewhere",
+    elsewhereWhat: "Written by the agent outside its session's folder:",
     noChange: "nothing to merge",
     turns: "{count} turn | {count} turns",
     allRead: "all read",

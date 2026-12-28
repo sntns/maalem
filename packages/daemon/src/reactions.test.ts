@@ -7,7 +7,7 @@ const update = (data: object) => ev("update", data);
 
 describe("reactionsTo", () => {
   test("a turn ending refreshes the diff, checks the budgets and runs the checks", () => {
-    expect(reactionsTo(ev("turn_end", { usage: null, quota: null }))).toEqual([{ do: "refresh_diff", delay: 400 }, { do: "check_budgets" }, { do: "run_checks" }]);
+    expect(reactionsTo(ev("turn_end", { usage: null, quota: null }))).toEqual([{ do: "refresh_diff", delay: 400 }, { do: "check_budgets" }, { do: "run_checks" }, { do: "look_outside" }]);
   });
   test("a turn the agent took by itself ends like another: what it wrote has not been checked either", () => {
     expect(reactionsTo(ev("own_turn", { phase: "end" }))).toEqual(reactionsTo(ev("turn_end", {})));

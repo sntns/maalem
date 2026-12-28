@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } from "@maalem/protocol";
+import type { OutsideWork, RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } from "@maalem/protocol";
 import { CORE_SETTINGS, endsTurn, PROTOCOL_VERSION, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
@@ -19,6 +19,7 @@ import { git, setHookGuard, repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
+import { outsideNow, outsideWork, toldFolders } from "./outside-work.js";
 import { defaultTips } from "./review-diff.js";
 import { ReviewService } from "./review-service.js";
 import { KeptSessions } from "./kept-sessions.js";
@@ -137,7 +138,7 @@ export interface App {
    */
   closeSession(s: Session, remove: boolean): Promise<void>;
   /** What a session has left to land, for the pages; the others on the same repository are told when its default branch moved. */
-  changesOf(s: Session): ReturnType<Session["diff"]>;
+  changesOf(s: Session): Promise<{ parts: Awaited<ReturnType<Session["diff"]>>; outside?: OutsideWork[] }>;
 }
 
 export interface StartOptions {
@@ -431,15 +432,17 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
    */
   const defaultAt = new Map<string, string>();
   async function changesOf(s: Session) {
-    const parts = await s.diff();
+    const [parts, outside] = await Promise.all([s.diff(), outsideNow(s.events, takenDirs())]);
     for (const m of s.mounts) {
       const [was, now] = [defaultAt.get(m.repoRoot), await defaultTips(m.dir)];
       defaultAt.set(m.repoRoot, now);
       if (was === undefined || was === now) continue;
       for (const o of sessions.values()) if (o !== s && o.mounts.some((x) => x.repoRoot === m.repoRoot)) scheduleDiff(o);
     }
-    return parts;
+    return { parts, ...(outside.length ? { outside } : {}) };
   }
+  /** Every folder some session works in: what is written there shows on its page. */
+  const takenDirs = () => [...sessions.values()].flatMap((s) => s.mounts.map((m) => m.dir));
   // Debounced live diff refresh, so the Review tab follows the agent in real time.
   const diffTimers = new Map<string, NodeJS.Timeout>();
   function scheduleDiff(s: Session, delay = 400) {
@@ -448,7 +451,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       s.id,
       setTimeout(async () => {
         try {
-          broadcast({ t: "diff", session: s.id, parts: await changesOf(s) });
+          broadcast({ t: "diff", session: s.id, ...(await changesOf(s)) });
         } catch {
           /* worktree may be gone */
         }
@@ -544,6 +547,9 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
           if (defs.length) s.runChecks(defs).catch((e) => console.warn(`maalem: checks of ${s.id}: ${e instanceof Error ? e.message : e}`));
           break;
         }
+        case "look_outside":
+          outsideWork(s, takenDirs()).then((l) => l.forEach((w) => { if (!toldFolders(s.events).some((f) => f.dir === w.dir)) s.note("outside_work", w); }), (e) => console.warn(`maalem: folders of ${s.id}: ${e instanceof Error ? e.message : e}`));
+          break;
         default: r satisfies never;
       }
     }),

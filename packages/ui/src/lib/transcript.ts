@@ -1,7 +1,7 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { readCarried, type Carried } from "@/lib/carried";
 import { describeRule } from "@/lib/protocolText";
-import { compactionOf, endsTurn, toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
+import { compactionOf, endsTurn, toolMetaOf, type AgentAction, type AttachmentRef, type OutsideWork, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
   /** `carried`: no person wrote this prompt, it brought these messages of other sessions or notices of Maalem; drawn apart, never as the person's bubble. */
@@ -354,6 +354,11 @@ export function buildTranscript(events: SessionEvent[], { foreign = false, whole
         if (!d.outside) streaming = null;
         out.push({ kind: "changes", key, seq: ev.seq, ts: ev.ts, parts: (d.parts ?? []) as TurnPart[], outside: !!d.outside });
         break;
+      case "outside_work": {
+        const w = d as Partial<OutsideWork>;
+        if (w.name) out.push({ kind: "note", key, text: t(w.branch ? "transcriptLib.outsideOn" : "transcriptLib.outside", { name: w.name, branch: w.branch ?? "" }), tone: "warn" });
+        break;
+      }
       case "own_turn": // two turns with no prompt between them: what they say are two answers
         streaming = null;
         break;

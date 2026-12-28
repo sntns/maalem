@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ClientMessage, type ServerMessage, type UserInfo } from "@maalem/protocol";
 import type { WebSocket } from "ws";
-import type { AgentLauncher } from "./agent-link.js";
+import type { AgentLauncher, ClientSide } from "./agent-link.js";
 import { createApp, type App } from "./app.js";
 import { handlers, type Call } from "./handlers/index.js";
 import type { Session } from "./session.js";
@@ -17,6 +17,7 @@ const before = process.env.MAALEM_DATA;
 const git = (at: string, ...a: string[]) => execFileSync("git", ["-C", at, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const got: ServerMessage[] = [];
 let app: App;
+let during: (client: ClientSide) => void = () => {}; // what the agent does in its turn
 let me: UserInfo;
 const ws = { OPEN: 1, readyState: 1, send: (s: string) => void got.push(JSON.parse(s) as ServerMessage), close: () => {} } as unknown as WebSocket;
 
@@ -29,7 +30,7 @@ const launchAgent: AgentLauncher = (o) => ({
     loadSession: async () => ({}) as never,
     setMode: async () => undefined,
     setConfigOption: async () => ({}),
-    prompt: async () => ({ stopReason: "end_turn" }) as never,
+    prompt: async () => (during(o.client), { stopReason: "end_turn" }) as never,
     cancel: async () => undefined,
     quotaStatus: async () => ({ pools: [] }),
     close: () => o.exited(null, "SIGTERM"),
@@ -84,4 +85,25 @@ test("a session's counter falls when another session lands its branch", async ()
   git(repo, "merge", "-q", "--no-ff", "-m", "merge", one.mounts[0]!.branch);
   await ask({ t: "prompt", session: two.id, text: "merge it" });
   await waitFor(() => changes(one) === "", "the first session to be told");
+});
+
+test("what an agent writes in a folder of its own making is told on its session, until it lands", async () => {
+  const s = [...app.sessions.values()][1]!;
+  const side = path.join(root, "side");
+  const outside = () => got.flatMap((m) => (m.t === "diff" && m.session === s.id ? [m.outside?.map((w) => `${w.name} ${w.branch} ${w.files}`).join() ?? ""] : [])).at(-1);
+  during = (client) => {
+    git(repo, "worktree", "add", "-q", "-b", "feat/side", side);
+    writeFileSync(path.join(side, "side.txt"), "x\n");
+    client.update({ sessionId: "a", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "Terminal", kind: "execute", status: "pending", rawInput: { command: `git worktree add ${side} && echo x > ${side}/side.txt` } } });
+  };
+  await ask({ t: "prompt", session: s.id, text: "work" });
+  await waitFor(() => outside() === "side feat/side 1", "the folder to be told");
+  during = () => {
+    git(side, "add", "-A");
+    git(side, "commit", "-qm", "side");
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feat/side");
+  };
+  await ask({ t: "prompt", session: s.id, text: "merge it" });
+  await waitFor(() => outside() === "", "the folder to be left out");
+  expect(s.events.filter((e) => e.kind === "outside_work")).toHaveLength(1);
 });

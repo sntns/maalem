@@ -72,6 +72,7 @@ const rows = computed(() =>
       s, depth: Math.min(depth, 3), tone: sessionTone(s, item), unread,
       under: parent ? t("overview.openedBy", { title: parent.title }) : asked ? t("overview.asked", { text: asked }) : "",
       now: call || line, since: call ? line : "", said: sessionSaid(s, item),
+      elsewhere: (store.outside[s.id] ?? []).reduce((n, w) => n + w.files, 0), folders: (store.outside[s.id] ?? []).map((w) => w.dir).join("\n"),
       changes, nothing: !!changes && !changes.adds && !changes.dels,
       read: !unread && hasTurns(s.id, events),
       checks: checksSaid(store.checkStateOf(s)),
@@ -124,7 +125,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-semibold">{{ r.s.title }}</span>
             <span :class="cn('block truncate text-[0.8125rem]', NOW[r.tone])">{{ r.now }}</span>
-            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span><span v-if="r.pull" :class="CHECK[pullSaid(r.pull).tone]">#{{ r.pull.number }} {{ pullSaid(r.pull).text }}<template v-if="r.morePulls"> +{{ r.morePulls }}</template></span></span>
+            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.elsewhere" class="text-amber-300">{{ t("overview.elsewhere", { count: r.elsewhere }, r.elsewhere) }}</span><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span><span v-if="r.pull" :class="CHECK[pullSaid(r.pull).tone]">#{{ r.pull.number }} {{ pullSaid(r.pull).text }}<template v-if="r.morePulls"> +{{ r.morePulls }}</template></span></span>
           </span>
         </button>
       </template>
@@ -152,7 +153,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
               </div>
             </td>
             <td :class="TD"><span :class="cn('block truncate', NOW[r.tone])" :title="r.now">{{ r.now }}</span><span v-if="r.since" class="block truncate text-xs text-muted-foreground">{{ r.since }}</span></td>
-            <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-else class="text-muted-foreground">{{ r.nothing ? t("overview.noChange") : "–" }}</span></td>
+            <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-else class="text-muted-foreground">{{ r.nothing ? t("overview.noChange") : "–" }}</span><span v-if="r.elsewhere" class="block truncate text-xs text-amber-300" :title="`${t('overview.elsewhereWhat')}\n${r.folders}`">{{ t("overview.elsewhere", { count: r.elsewhere }, r.elsewhere) }}</span></td>
             <td :class="TD"><b v-if="r.unread" class="font-semibold text-sky-400">{{ t("overview.turns", { count: r.unread }, r.unread) }}</b><span v-else class="text-muted-foreground">{{ r.read ? t("overview.allRead") : "–" }}</span></td>
             <td :class="TD"><span v-if="r.checks" :class="cn('inline-block first-letter:uppercase', CHECK[r.checks.tone])">{{ r.checks.text }}</span><span v-else class="text-muted-foreground">–</span></td>
             <td v-if="hasPulls" :class="TD"><button v-if="r.pull" type="button" class="max-w-full truncate hover:underline" :title="r.pull.title ?? r.pull.url" @click.stop="openPull(r.s.id)">#{{ r.pull.number }} <span :class="CHECK[pullSaid(r.pull).tone]">{{ pullSaid(r.pull).text }}</span><span v-if="r.morePulls" class="ml-1.5 text-muted-foreground">+{{ r.morePulls }}</span></button><span v-else class="text-muted-foreground">–</span></td>

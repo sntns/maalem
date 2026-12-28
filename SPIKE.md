@@ -214,7 +214,7 @@ A link can point to a session of another machine (admins): `peers` tells the age
 - Collapsible **tree** (directories first, single-child chains merged: `src/components`), **fuzzy "go to file"** search (subsequence match scored for consecutive letters, word starts / camelCase,
   hits inside the file name, shorter paths; matched letters highlighted), keyboard navigation (`/` focuses the search from anywhere in the tab, arrows, Home/End, Enter, Left/Right to fold,
   Esc clears), collapse-all / expand-all, open state remembered per session.
-- **What changed is visible**: the daemon reports files added (A, untracked included) or modified (M) since the commit the session started from (`git diff --name-status <base>` + untracked, per
+- **What changed is visible**: the daemon reports files added (A, untracked included) or modified (M) that the default branch does not have yet (`pendingOf` in `review-diff.ts`, per
   mount, committed and uncommitted edits alike). The tree marks them (A green, M amber), shows a count on directories, can filter to "modifiés" only, and the viewer says so for the open file.
   On first sight of a session the directories where the agent worked are open; opening a file from anywhere reveals it in the tree.
 - Still read-only, still confined to the worktrees (same server-side checks as before); no language server, no go-to-definition (by design).

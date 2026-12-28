@@ -349,6 +349,8 @@ export const shellFr = {
     toRead: "À relire",
     asked: "« {text} »",
     openedBy: "ouverte par « {title} »",
+    elsewhere: "{count} fichier ailleurs | {count} fichiers ailleurs",
+    elsewhereWhat: "Écrit par l'agent hors du dossier de sa session :",
     noChange: "rien à fusionner",
     turns: "{count} tour | {count} tours",
     allRead: "tout lu",

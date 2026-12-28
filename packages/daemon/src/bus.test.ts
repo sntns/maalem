@@ -44,6 +44,6 @@ describe("bus", () => {
     r({ type: "session_event", session: "s", ev: ev("prompt_queued") });
     expect(ran).toEqual([]);
     r({ type: "session_event", session: "s", ev: ev("turn_end") });
-    expect(ran).toEqual(["s:refresh_diff", "s:check_budgets", "s:run_checks"]);
+    expect(ran).toEqual(["s:refresh_diff", "s:check_budgets", "s:run_checks", "s:look_outside"]);
   });
 });

@@ -123,6 +123,14 @@ try {
   server.page.send({ t: "link_delete", id: back.id });
   await laptop.page.until("removed on both", () => laptop!.page.links.length === 0 && server!.page.links.length === 0, 30_000);
   check(true, "removing it on one machine removes it on both");
+
+  // the direct connection that is open goes on without the service
+  relay.stop();
+  await wait(1500);
+  laptop.page.remoteSessions = [];
+  laptop.page.send({ t: "remote_sessions" });
+  await laptop.page.until("listed without the service", () => laptop!.page.remoteSessions.some((s) => s.id === server!.session), 20_000);
+  check(true, "with the service stopped, the other machine is still reached over the open connection");
 } catch (e) {
   check(false, "the run", e instanceof Error ? e.message : String(e));
 } finally {
@@ -131,7 +139,11 @@ try {
     m.page.ws.close();
     await stopDaemon(m.daemon);
   }
-  relay.stop();
+  try {
+    relay.stop();
+  } catch {
+    /* stopped above */
+  }
   gh.stop(true);
 }
 finish();

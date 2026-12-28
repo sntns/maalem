@@ -4,15 +4,21 @@ import { RTCPeerConnection, type RTCDataChannel } from "werift";
 import { z } from "zod";
 
 /**
- * The direct connection between two daemons of one account, used to pass messages between their sessions. One connection per
- * request: offer, one question, one answer, closed. The service only forwards the two signalling messages (each description is
- * sent once it holds all its candidates); what is asked and answered goes over the data channel, never through the service.
- * The other daemon gets these few operations and nothing else: it is not a page and is never attached as one.
+ * The direct connection between two daemons of one account, used to pass messages between their sessions. The service only
+ * forwards the two signalling messages that set it up (each description is sent once it holds all its candidates); what is asked
+ * and answered goes over the data channel, never through the service. The connection is kept for the next requests, so the
+ * service is not needed again, not even to be up, until it has been idle for a while. Each side asks on the connection it
+ * opened itself. The other daemon gets these few operations and nothing else: it is not a page and is never attached as one.
  */
 export const LINK_CHANNEL = "maalem-link";
 export const LINK_TIMEOUT_MS = 15_000;
-/** Requests from other daemons served at once: each one holds a peer connection. */
+/** A connection nothing was asked on for this long is closed. */
+export const LINK_IDLE_MS = 10 * 60_000;
+/** However busy, it is set up again after this: a daemon removed from the account while the service was out of reach goes with it. */
+const LINK_MAX_AGE_MS = 8 * 3_600_000;
+/** Connections of other daemons served at once (one each), and requests answered at once on one of them. */
 const MAX_SERVING = 8;
+const MAX_IN_FLIGHT = 8;
 
 const id = z.string().min(1).max(100);
 export const linkRequest = z.discriminatedUnion("op", [
@@ -53,6 +59,7 @@ export interface DaemonLinksDeps {
   send(to: string, link: string, data: unknown): void;
   serve: LinkServer;
   timeoutMs?: number;
+  idleMs?: number;
 }
 
 const iceServers = (ice: IceConfig) => [
@@ -64,74 +71,142 @@ function sendWhole(ch: RTCDataChannel, value: unknown) {
   for (const piece of chunkMessage(JSON.stringify(value), 1)) ch.send(piece);
 }
 
-/** Calls `done` once with the first whole message of the channel, parsed. */
+/** Calls `done` with each whole message of the channel, parsed (`undefined` when it is not JSON). */
 function onWhole(ch: RTCDataChannel, done: (value: unknown) => void) {
   const parts = new Reassembler();
-  let got = false;
   ch.onMessage.subscribe((data) => {
-    if (got) return;
     const whole = parts.push(typeof data === "string" ? data : Buffer.from(data).toString("utf8"));
     if (whole === undefined) return;
-    got = true;
+    let value: unknown;
     try {
-      done(JSON.parse(whole));
+      value = JSON.parse(whole);
     } catch {
-      done(undefined);
+      value = undefined;
     }
+    done(value);
   });
+}
+
+interface Waiter {
+  resolve(answer: Record<string, unknown>): void;
+  reject(error: Error): void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 interface Link {
   daemon: string;
+  linkId: string;
   pc: RTCPeerConnection;
-  /** Caller's side: the answer of the other daemon. */
+  /** The channel, once open. */
+  channel?: RTCDataChannel;
+  /** Caller's side: the answer of the other daemon, the channel being open, and what waits for an answer. */
   answer?: (sdp: string) => void;
+  opened?: Promise<RTCDataChannel>;
+  waiting: Map<number, Waiter>;
+  idle(): void;
   close(error?: string): void;
 }
 
+const closedError = "the connection to the other daemon closed";
+
 export class DaemonLinks {
-  private links = new Map<string, Link>();
-  private serving = 0;
+  /** The connections this daemon opened, one per other daemon. */
+  private out = new Map<string, Link>();
+  /** The ones the other daemons opened. */
+  private in = new Map<string, Link>();
+  private asked = 0;
   constructor(private readonly d: DaemonLinksDeps) {}
 
-  private open(key: string, daemon: string, onClose: (error?: string) => void): Link {
+  private open(into: Map<string, Link>, daemon: string, linkId: string, idleMs: number): Link {
     const pc = new RTCPeerConnection({ iceServers: iceServers(this.d.ice()) });
-    const timer = setTimeout(() => link.close("the other daemon did not answer in time"), this.d.timeoutMs ?? LINK_TIMEOUT_MS);
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const age = setTimeout(() => link.close("the connection to the other daemon is renewed"), LINK_MAX_AGE_MS);
     const link: Link = {
       daemon,
+      linkId,
       pc,
+      waiting: new Map(),
+      idle: () => {
+        clearTimeout(quiet);
+        quiet = setTimeout(() => (link.waiting.size ? link.idle() : link.close()), idleMs);
+      },
       close: (error) => {
-        if (this.links.get(key) !== link) return;
-        this.links.delete(key);
-        clearTimeout(timer);
-        onClose(error);
+        if (into.get(daemon) !== link) return;
+        into.delete(daemon);
+        clearTimeout(quiet);
+        clearTimeout(age);
+        for (const w of link.waiting.values()) {
+          clearTimeout(w.timer);
+          w.reject(new Error(error ?? closedError));
+        }
+        link.waiting.clear();
         void pc.close();
       },
     };
-    this.links.set(key, link);
+    into.set(daemon, link);
+    link.idle();
     return link;
   }
 
-  request(daemon: string, req: LinkRequest): Promise<Record<string, unknown>> {
-    const linkId = randomUUID();
-    return new Promise((resolve, reject) => {
-      let result: Record<string, unknown> | undefined;
-      const link = this.open(`out:${linkId}`, daemon, (error) => (result ? resolve(result) : reject(new Error(error ?? "the connection to the other daemon closed"))));
-      const channel = link.pc.createDataChannel(LINK_CHANNEL);
-      onWhole(channel, (value) => {
-        const v = value as { error?: unknown } | undefined;
-        if (!v || typeof v !== "object") return link.close("the other daemon sent an answer that cannot be read");
-        if (typeof v.error === "string") return link.close(v.error);
-        result = v as Record<string, unknown>;
-        link.close();
-      });
-      channel.stateChanged.subscribe((s) => s === "open" && sendWhole(channel, req));
-      link.answer = (sdp) => void link.pc.setRemoteDescription({ type: "answer", sdp }).catch(() => link.close("the direct connection failed"));
-      void (async () => {
-        await link.pc.setLocalDescription(await link.pc.createOffer());
-        this.d.send(daemon, linkId, { kind: "offer", sdp: link.pc.localDescription!.sdp });
-      })().catch(() => link.close("the direct connection failed"));
+  /** Is there a connection to this daemon that can be used without the service? */
+  connected(daemon: string): boolean {
+    return !!this.out.get(daemon)?.channel;
+  }
+
+  async request(daemon: string, req: LinkRequest): Promise<Record<string, unknown>> {
+    const reused = this.connected(daemon);
+    try {
+      return await this.ask(daemon, req);
+    } catch (e) {
+      // a kept connection may have died unnoticed: what only reads is asked again, on a new one
+      if (!reused || req.op !== "sessions" || this.out.has(daemon)) throw e;
+      return this.ask(daemon, req);
+    }
+  }
+
+  private async ask(daemon: string, req: LinkRequest): Promise<Record<string, unknown>> {
+    const link = this.out.get(daemon) ?? this.dial(daemon);
+    const n = ++this.asked;
+    const answered = new Promise<Record<string, unknown>>((resolve, reject) => {
+      // no answer in time: the connection is not to be trusted any more
+      const timer = setTimeout(() => link.close("the other daemon did not answer in time"), this.d.timeoutMs ?? LINK_TIMEOUT_MS);
+      link.waiting.set(n, { resolve, reject, timer });
     });
+    link.idle();
+    void link.opened!.then((ch) => link.waiting.has(n) && sendWhole(ch, { n, req })).catch(() => link.close("the direct connection failed"));
+    return answered;
+  }
+
+  private dial(daemon: string): Link {
+    const link = this.open(this.out, daemon, randomUUID(), this.d.idleMs ?? LINK_IDLE_MS);
+    const channel = link.pc.createDataChannel(LINK_CHANNEL);
+    onWhole(channel, (value) => {
+      const v = value as { n?: unknown; res?: Record<string, unknown> } | undefined;
+      const w = typeof v?.n === "number" ? link.waiting.get(v.n) : undefined;
+      if (!w) return;
+      link.waiting.delete(v!.n as number);
+      clearTimeout(w.timer);
+      link.idle();
+      const res = v!.res;
+      if (!res || typeof res !== "object") w.reject(new Error("the other daemon sent an answer that cannot be read"));
+      else if (typeof res.error === "string") w.reject(new Error(res.error));
+      else w.resolve(res);
+    });
+    link.opened = new Promise((resolve) => {
+      channel.stateChanged.subscribe((s) => {
+        if (s === "open") {
+          link.channel = channel;
+          resolve(channel);
+        } else if (s === "closed" || s === "closing") link.close();
+      });
+    });
+    link.pc.connectionStateChange.subscribe((s) => (s === "failed" || s === "closed" || s === "disconnected") && link.close());
+    link.answer = (sdp) => void link.pc.setRemoteDescription({ type: "answer", sdp }).catch(() => link.close("the direct connection failed"));
+    void (async () => {
+      await link.pc.setLocalDescription(await link.pc.createOffer());
+      this.d.send(daemon, link.linkId, { kind: "offer", sdp: link.pc.localDescription!.sdp });
+    })().catch(() => link.close("the direct connection failed"));
+    return link;
   }
 
   /** A signalling message the service forwarded from another daemon of the account. */
@@ -139,17 +214,26 @@ export class DaemonLinks {
     const parsed = signal.safeParse(data);
     if (!parsed.success) return;
     if (parsed.data.kind === "answer") {
-      const link = this.links.get(`out:${linkId}`);
-      if (link?.daemon === from.id) link.answer?.(parsed.data.sdp);
+      const link = this.out.get(from.id);
+      if (link?.linkId === linkId) link.answer?.(parsed.data.sdp);
       return;
     }
-    const key = `in:${from.id}:${linkId}`;
-    if (this.links.has(key) || this.serving >= MAX_SERVING) return;
-    this.serving++;
-    const link = this.open(key, from.id, () => this.serving--);
+    // a new offer of a daemon replaces its previous connection (it restarted, or gave up on it)
+    this.in.get(from.id)?.close();
+    if (this.in.size >= MAX_SERVING) return;
+    // a little longer than the caller keeps it: the side that asks is the one that lets go
+    const link = this.open(this.in, from.id, linkId, (this.d.idleMs ?? LINK_IDLE_MS) + 60_000);
+    let serving = 0;
     link.pc.onDataChannel.subscribe((ch) => {
       if (ch.label !== LINK_CHANNEL) return ch.close();
-      onWhole(ch, (value) => void this.answerRequest(ch, from, value));
+      link.channel = ch;
+      onWhole(ch, (value) => {
+        const v = value as { n?: unknown; req?: unknown } | undefined;
+        if (typeof v?.n !== "number" || serving >= MAX_IN_FLIGHT) return link.close();
+        serving++;
+        link.idle();
+        void this.answerRequest(ch, from, v.n, v.req).finally(() => serving--);
+      });
       ch.stateChanged.subscribe((s) => (s === "closed" || s === "closing") && link.close());
     });
     link.pc.connectionStateChange.subscribe((s) => (s === "failed" || s === "closed" || s === "disconnected") && link.close());
@@ -160,16 +244,16 @@ export class DaemonLinks {
     })().catch(() => link.close());
   }
 
-  private async answerRequest(ch: RTCDataChannel, from: LinkSender, value: unknown): Promise<void> {
+  private async answerRequest(ch: RTCDataChannel, from: LinkSender, n: number, value: unknown): Promise<void> {
     const req = linkRequest.safeParse(value);
-    let answer: Record<string, unknown>;
+    let res: Record<string, unknown>;
     try {
-      answer = req.success ? await this.d.serve(from, req.data) : { error: "this daemon does not understand the request" };
+      res = req.success ? await this.d.serve(from, req.data) : { error: "this daemon does not understand the request" };
     } catch (e) {
-      answer = { error: e instanceof Error ? e.message : "the other daemon could not do it" };
+      res = { error: e instanceof Error ? e.message : "the other daemon could not do it" };
     }
     try {
-      sendWhole(ch, answer);
+      sendWhole(ch, { n, res });
     } catch {
       /* the other side already left */
     }
@@ -177,10 +261,17 @@ export class DaemonLinks {
 
   /** The service says the daemon this link was for is not reachable. */
   gone(linkId: string): void {
-    this.links.get(`out:${linkId}`)?.close("the other daemon is offline");
+    for (const link of this.out.values()) if (link.linkId === linkId) link.close("the other daemon is offline");
   }
 
+  /** Close the connections with one daemon: it left the account, or came back after being away (it may have restarted). */
+  drop(daemon: string): void {
+    this.out.get(daemon)?.close();
+    this.in.get(daemon)?.close();
+  }
+
+  /** This daemon leaves the account, or stops. */
   end(): void {
-    for (const link of [...this.links.values()]) link.close("the link to the hosted service closed");
+    for (const link of [...this.out.values(), ...this.in.values()]) link.close(closedError);
   }
 }

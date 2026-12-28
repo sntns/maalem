@@ -175,6 +175,7 @@ export class RelayClient {
     if (this.briefTimer) clearInterval(this.briefTimer);
     this.briefTimer = undefined;
     this.dropAll();
+    this.forgetDaemons();
     const ws = this.ws;
     this.ws = undefined;
     ws?.close(1000, "disconnected");
@@ -226,6 +227,7 @@ export class RelayClient {
         // removed from the account on the service: nothing to reconnect to
         this.persist(undefined);
         this.stopped = true;
+        this.forgetDaemons();
         return this.set({ state: "error", message: "this daemon was removed from the account", url: s.url });
       }
       this.set({ state: "connecting", url: s.url });
@@ -233,15 +235,24 @@ export class RelayClient {
     };
   }
 
-  /** The other daemons of the account, as the service last told (none while offline, or with a service that does not say). */
+  /**
+   * The other daemons of the account, as the service last told. While the service is out of reach, those a direct connection is
+   * still open to stay reachable.
+   */
   siblings(): SiblingDaemon[] {
-    return this.others;
+    if (this.status.state === "online") return this.others;
+    return this.others.map((s) => ({ ...s, online: this.links.connected(s.id) }));
   }
 
   /** Ask another daemon of the account something, over a direct connection. */
   request(daemon: string, req: LinkRequest): Promise<Record<string, unknown>> {
-    if (!this.others.some((s) => s.id === daemon && s.online)) return Promise.reject(new Error("the other daemon is offline"));
+    if (!this.siblings().some((s) => s.id === daemon && s.online)) return Promise.reject(new Error("the other daemon is offline"));
     return this.links.request(daemon, req);
+  }
+
+  private forgetDaemons(): void {
+    this.others = [];
+    this.links.end();
   }
 
   private reconnect() {
@@ -312,9 +323,15 @@ export class RelayClient {
         if (link.sock && !link.rtc) link.sock.emit("message", Buffer.from(m.data));
         break;
       }
-      case "siblings":
-        this.others = Array.isArray(m.list) ? m.list : [];
+      case "siblings": {
+        const next = Array.isArray(m.list) ? m.list : [];
+        for (const was of this.others) {
+          const now = next.find((s) => s.id === was.id);
+          if (!now || (now.online && !was.online)) this.links.drop(was.id);
+        }
+        this.others = next;
         break;
+      }
       case "link":
         this.links.receive(m.from, m.link, m.data);
         break;
@@ -340,8 +357,6 @@ export class RelayClient {
     l.sock?.gone();
   }
   private dropAll(): void {
-    this.others = [];
-    this.links.end();
     for (const id of [...this.peers.keys()]) this.drop(id);
   }
 }

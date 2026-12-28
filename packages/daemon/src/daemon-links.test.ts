@@ -42,4 +42,23 @@ describe("DaemonLinks", () => {
     await expect(offline).rejects.toThrow("offline");
     await expect(a.request("B", { op: "sessions" })).rejects.toThrow("did not answer");
   }, 20_000);
+
+  test("the connection is kept: the service is only asked to set it up once, until it has been idle", async () => {
+    let offers = 0;
+    let down = false;
+    const a: DaemonLinks = new DaemonLinks({ ice, idleMs: 1500, serve: async () => ({}), send: (_to, link, data) => { if (down) return; offers++; b.receive({ id: "A", name: "laptop" }, link, data); } });
+    const b: DaemonLinks = new DaemonLinks({ ice, serve: async (_from, req) => ({ op: req.op }), send: (_to, link, data) => a.receive({ id: "B", name: "server" }, link, data) });
+    expect(await a.request("B", { op: "sessions" })).toEqual({ op: "sessions" });
+    down = true;
+    expect(await Promise.all([a.request("B", { op: "sessions" }), a.request("B", { op: "sessions" })])).toHaveLength(2);
+    expect(a.connected("B")).toBe(true);
+    expect(offers).toBe(1);
+    await Bun.sleep(2000);
+    expect(a.connected("B")).toBe(false);
+    down = false;
+    await a.request("B", { op: "sessions" });
+    expect(offers).toBe(2);
+    a.end();
+    b.end();
+  }, 30_000);
 });

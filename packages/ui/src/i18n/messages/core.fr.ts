@@ -39,7 +39,7 @@ export const coreFr = {
     moveFirst: "Passer en premier",
     removeFromQueue: "Retirer de la file",
     interrupt: "Interrompre l'agent",
-    send: "Envoyer (Ctrl/⌘ + Entrée)",
+    send: "Envoyer (Entrée ; Option + Entrée pour aller à la ligne)",
   },
   settings: {
   },

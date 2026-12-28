@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enterAction } from "@/lib/enterkey";
 import { ArrowUp, ChevronRight, ChevronsUp, Square, X } from "@lucide/vue";
 import { computed, nextTick, onActivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -54,7 +55,17 @@ watch(text, () => nextTick(fit));
 onMounted(fit);
 onActivated(fit);
 
-// Enter alone is a new line: the send button and Ctrl/⌘ + Enter send
+function onEnter(e: KeyboardEvent) {
+  const action = enterAction(e, touch);
+  if (action === "send") {
+    e.preventDefault();
+    submit();
+  } else if (action === "newline" && e.altKey) {
+    // Shift and a touch keyboard break the line by themselves; Option does not everywhere. `insertText` keeps undo.
+    e.preventDefault();
+    document.execCommand("insertText", false, "\n");
+  }
+}
 function submit() {
   const t = text.value.trim();
   if (!t || !store.selected) return; // while the agent works, the daemon queues it
@@ -89,9 +100,8 @@ function submit() {
         class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
         :placeholder="placeholder"
         :disabled="!store.selected"
-        enterkeyhint="enter"
-        @keydown.ctrl.enter.prevent="submit"
-        @keydown.meta.enter.prevent="submit"
+        :enterkeyhint="touch ? 'enter' : 'send'"
+        @keydown.enter="onEnter"
         @keydown.tab.exact="acceptSuggestion"
         @keydown.tab.shift.prevent="modes?.cycleMode()"
       />

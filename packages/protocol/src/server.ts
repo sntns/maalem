@@ -101,7 +101,7 @@ export type ServerMessage =
   /** `files` is left out when it is the list the page said it has (`known`). `tag` names the list. */
   | { t: "files"; session: string; files?: string[]; tag?: string; changed?: Record<string, "A" | "M"> }
   | { t: "dir_list"; path: string; parent: string | null; home: string; isRepo: boolean; entries: { name: string; isRepo: boolean }[] }
-  | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M"> }
+  | { t: "repo_files"; repo: string; files: string[]; changed: Record<string, "A" | "M">; /** The branch its folder is on; none on a detached commit. */ branch?: string }
   | { t: "repo_file"; repo: string; path: string; content: string; truncated: boolean; binary: boolean; mime?: string }
   | { t: "file"; session: string; path: string; content: string; truncated: boolean; binary: boolean; mime?: string }
   /** The images of one tool call, asked for when they are shown (events are sent without them, see the daemon's `slim.ts`). */

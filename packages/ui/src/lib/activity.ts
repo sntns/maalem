@@ -26,14 +26,16 @@ watch(activityOrder, (v) => localStorage.setItem("maalem.activity.order", JSON.s
 watch(activityHidden, (v) => localStorage.setItem("maalem.activity.hidden", JSON.stringify(v)), { deep: true });
 
 /** The lists of the workspace that are tabs of the Overview on a desktop. `label` is read when needed so that it follows the language. */
-export const CORE_ITEMS: { key: "messages" | "tasks"; readonly label: string }[] = [
+export const CORE_ITEMS: { key: "repos" | "messages" | "tasks"; readonly label: string }[] = [
+  { key: "repos", get label() { return t("activity.repos"); } },
   { key: "messages", get label() { return t("activity.messages"); } },
   { key: "tasks", get label() { return t("activity.tasks"); } },
 ];
 
-/** Every tab of the Overview one can move or hide, in the order the reader chose (by default the extensions' first: Git, the pull requests). */
+/** Every tab of the Overview one can move or hide, in the order the reader chose (by default the code first: the repositories, then the extensions' Git and pull requests). */
 export const allItems = computed(() => {
-  const natural = [...activityItems.value.map((i) => ({ key: i.key, label: i.label })), ...CORE_ITEMS.map((c) => ({ key: c.key as string, label: c.label }))];
+  const [repos, ...core] = CORE_ITEMS.map((c) => ({ key: c.key as string, label: c.label }));
+  const natural = [repos!, ...activityItems.value.map((i) => ({ key: i.key, label: i.label })), ...core];
   const rank = (k: string) => {
     const at = activityOrder.value.indexOf(k);
     return at === -1 ? 1000 + natural.findIndex((n) => n.key === k) : at;
@@ -61,7 +63,7 @@ export const overviewTabs = computed(() => [{ key: "overview", label: t("overvie
 /** The others, named in its "More". */
 export const overviewMore = computed(() => allItems.value.filter((i) => !overviewTabs.value.some((x) => x.key === i.key)));
 /** The pages that are tabs of the Overview. A task's own page is under Tasks. */
-export const inOverview = (view: { kind: string }) => ["overview", "messages", "tasks", "task", "ext"].includes(view.kind);
+export const inOverview = (view: { kind: string }) => ["overview", "repos", "messages", "tasks", "task", "ext"].includes(view.kind);
 
 /** Whether the left column is on screen; every reader asks this rather than `navOpen`, which a maximized pane leaves as it was. */
 export const navShown = () => columnShown({ open: navOpen.value, view: useMaalem().view.kind, maximized: useEditor().view.maximized });
@@ -76,7 +78,7 @@ export function toggleNav() {
 /** Click (or shortcut) on a tab of the Overview. */
 export function activate(key: string) {
   const store = useMaalem();
-  store.view = key === "overview" || key === "messages" || key === "tasks" ? { kind: key } : { kind: "ext", key };
+  store.view = key === "overview" || key === "repos" || key === "messages" || key === "tasks" ? { kind: key } : { kind: "ext", key };
 }
 export const isActive = (key: string) => {
   const view = useMaalem().view;

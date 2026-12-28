@@ -219,6 +219,7 @@ export const shellEn: typeof shellFr = {
     titleCopied: "Title copied",
   },
   activity: {
+    repos: "Repositories",
     sessions: "Sessions",
     tasks: "Tasks",
     messages: "Messages",

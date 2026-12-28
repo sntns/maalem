@@ -15,15 +15,15 @@ describe("order of the Overview's tabs", () => {
     m.activityOrder.value = [];
     m.activityHidden.value = [];
   });
-  test("the messages and the tasks keep their natural order; neither the sessions nor a session's files are in it", () => {
+  test("the repositories, the messages and the tasks keep their natural order; neither the sessions nor a session's files are in it", () => {
     const keys = m.allItems.value.map((i) => i.key);
-    expect(keys.slice(0, 2)).toEqual(["messages", "tasks"]);
+    expect(keys.slice(0, 3)).toEqual(["repos", "messages", "tasks"]);
     expect(keys).not.toContain("explorer");
     expect(keys).not.toContain("sessions");
   });
   test("moving an entry puts it before the target and is remembered", async () => {
     m.moveItem("tasks", "messages");
-    expect(m.visibleItems.value.map((i) => i.key).slice(0, 2)).toEqual(["tasks", "messages"]);
+    expect(m.visibleItems.value.map((i) => i.key).slice(0, 3)).toEqual(["repos", "tasks", "messages"]);
     await Promise.resolve();
     expect(m.activityOrder.value).toContain("tasks");
   });
@@ -45,11 +45,11 @@ describe("the Overview's tabs", () => {
   });
   const keys = () => m.overviewTabs.value.map((x) => x.key), more = () => m.overviewMore.value.map((x) => x.key);
   test("the agents first; Tasks only where there is one, otherwise by name in More", async () => {
-    expect(keys()).toEqual(["overview", "messages"]);
+    expect(keys()).toEqual(["overview", "repos", "messages"]);
     expect(more()).toEqual(["tasks"]);
     store.wsTasks = [{}];
     m.activityOrder.value = ["tasks", "messages"]; // the store here is not reactive: a new order asks again
-    expect(keys()).toEqual(["overview", "tasks", "messages"]);
+    expect(keys()).toEqual(["overview", "tasks", "messages", "repos"]);
     expect(more()).toEqual([]);
   });
   test("a hidden tab is still named in More", () => {
@@ -58,7 +58,7 @@ describe("the Overview's tabs", () => {
     expect(more()).toContain("messages");
   });
   test("a page opened by an old link or a stored place is one of its tabs, a task under Tasks", () => {
-    for (const kind of ["overview", "messages", "tasks", "task", "ext"]) expect(m.inOverview({ kind })).toBe(true);
+    for (const kind of ["overview", "repos", "messages", "tasks", "task", "ext"]) expect(m.inOverview({ kind })).toBe(true);
     for (const kind of ["session", "workspace", "settings", "history"]) expect(m.inOverview({ kind })).toBe(false);
     m.activate("ext:git:git");
     expect(store.view).toEqual({ kind: "ext", key: "ext:git:git" });

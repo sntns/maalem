@@ -18,6 +18,8 @@ export function useAppBackLayers(): void {
   // Review, a preview or a file goes back to the conversation
   useBackLayer({ order: 3, open: () => mobileDetail.value && session() && shownPanel() !== "transcript", close: () => editor.openPanel("transcript") });
   useBackLayer({ order: 4, open: () => !session(), close: () => (store.view = { kind: "session" }) });
+  // a repository's file goes back to the tree
+  useBackLayer({ order: 5, open: () => store.view.kind === "repos" && !!store.view.path, close: () => (store.view = { kind: "repos" }) });
   useBackLayer({ order: 10, open: () => mobileMore.value, close: () => (mobileMore.value = false) });
   useBackLayer({ order: 30, open: () => !!menu.value, close: closeMenu });
   useBackLayer({ order: 40, open: () => !!lightbox.value, close: () => (lightbox.value = null) });

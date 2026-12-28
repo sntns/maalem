@@ -217,6 +217,7 @@ export const shellFr = {
     titleCopied: "Titre copié",
   },
   activity: {
+    repos: "Dépôts",
     sessions: "Sessions",
     tasks: "Tâches",
     messages: "Messages",

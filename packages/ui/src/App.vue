@@ -201,6 +201,12 @@ onBeforeUnmount(() => {
   document.removeEventListener("keydown", onEscape, true);
   removeEventListener("pointerup", dragOver);
 });
+/** The "back" bar of a phone's page: from a repository's file to the tree, else to the sessions. */
+function leavePage() {
+  if (store.view.kind === "repos" && store.view.path) return void (store.view = { kind: "repos" });
+  store.view = { kind: "session" };
+  mobileDetail.value = false;
+}
 </script>
 
 <template>
@@ -237,7 +243,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-else>
         <header class="flex shrink-0 items-center border-b px-1 py-1">
-          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="(store.view = { kind: 'session' }), (mobileDetail = false)"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
+          <button type="button" class="flex min-h-10 items-center gap-1 rounded-md pr-3 text-sm text-muted-foreground active:bg-accent" @click="leavePage"><ChevronLeft class="size-6" />{{ t("app.back") }}</button>
         </header>
         <div class="min-h-0 flex-1 overflow-y-auto"><PageContent /></div>
       </template>

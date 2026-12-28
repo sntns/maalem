@@ -88,7 +88,7 @@ function sessionMenuAt(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
       <p v-if="!listed.length && !store.creating" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="askNewSession()">{{ t("sessionPicker.createOne") }}</button></p>
       <div v-for="s in listed" :key="s.id" :class="cn('group relative transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent hover:bg-accent font-medium')" @contextmenu="sessionMenuAt($event, s)">
         <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-10 text-left" :aria-current="s.id === store.selectedId" @click="pick(s.id)">
-          <StateBadge :state="s.state" class="mt-[3px] [&_svg]:size-3.5" />
+          <StateBadge :session="s" class="mt-[3px] [&_svg]:size-3.5" />
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[0.8125rem]">{{ s.title }}</span>
             <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">

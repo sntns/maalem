@@ -24,6 +24,7 @@ function setup(extra: Partial<CoordHost> = {}) {
     const events: { kind: string; ts: number; data: unknown }[] = [];
     return {
       id, taskId, workspaceId, title: `S-${id}`, state, mounts: [{ name: repo }], events, createdAt: NOW, pendingApprovals: 0, unattended: () => false,
+      get stateSaid(): string { return (this as unknown as { state: string }).state; },
       note: (kind: string, data: unknown) => {
         (notes[id] ??= []).push({ kind, data });
         events.push({ kind, ts: Date.now(), data });

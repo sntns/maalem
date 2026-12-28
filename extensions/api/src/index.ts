@@ -10,9 +10,9 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
+import type { BackgroundTask, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
 
-export type { QuotaPoolInfo, SettingDef, UserInfo };
+export type { BackgroundTask, QuotaPoolInfo, SettingDef, UserInfo };
 
 // ---------------------------------------------------------------------------------------------
 // Daemon half
@@ -107,8 +107,22 @@ export interface AgentProvider {
    * confirms). Nothing else of the account, never a token, and never logged. Undefined when nobody is signed in.
    */
   account?(): Promise<{ name?: string; email?: string } | undefined>;
+  /**
+   * Follows what the agent leaves running when it hands the turn back, from the start of its process to its end (one watch per process).
+   * Without it Maalem believes a session is done whenever its turn is over.
+   */
+  watchBackground?(o: { sessionId: string; cwd: string }): BackgroundWatch;
   /** Account quota: a request to ask for it and a notification the agent pushes (both carry `{ pools }`). */
   quota?: { statusMethod: string; updateMethod: string; supported(agentCapabilities: unknown): boolean };
+}
+
+/** What an agent left running, as its provider can tell. */
+export interface BackgroundWatch {
+  /** Every update of the agent, in order. `ownTurnEnded`: it says that a turn the agent took without a prompt is over. */
+  update(update: unknown): { ownTurnEnded?: boolean };
+  /** Looks for the ends no update tells of: when a turn ends (`turnEnded`), and now and then while the agent waits. Never throws. */
+  refresh(turnEnded?: boolean): Promise<void>;
+  tasks(): BackgroundTask[];
 }
 
 export interface DaemonContext {
@@ -163,12 +177,17 @@ export interface PullRequestStatus {
   filesComplete: boolean;
 }
 
+/** What can be asked often: how a pull request stands, without its files nor its reviews. `mergeable` is false for a conflict only, not for a rule to meet. */
+export type PullRequestGlance = Pick<PullRequestStatus, "number" | "url" | "state" | "draft" | "head" | "checks" | "mergeable">;
+
 /** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
 export interface PullRequestAccess {
   /** The number of this pull request URL when it is one of this forge's, else undefined. */
   numberOf(url: string): number | undefined;
   /** Every call runs for the repository whose checkout is `dir`. */
   status(dir: string, number: number): Promise<PullRequestStatus>;
+  /** The same in fewer requests, for what is polled; `status` is asked without it. */
+  glance?(dir: string, number: number): Promise<PullRequestGlance>;
   /** `sha`: only if the branch still points there. */
   merge(dir: string, number: number, method: "merge" | "squash" | "rebase", sha?: string): Promise<void>;
   mergeMethods: readonly ("merge" | "squash" | "rebase")[];

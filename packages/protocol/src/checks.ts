@@ -1,4 +1,4 @@
-import { eventAs } from "./events.js";
+import { endsTurn, eventAs } from "./events.js";
 
 /** A command a workspace runs in a session's worktree to produce evidence (tests, typecheck, lint…). Defined by an admin. */
 export interface CheckDef {
@@ -49,7 +49,7 @@ export function foldChecks(events: Ev[]): CheckResult[] {
   for (const e of events) {
     const started = eventAs(e, "check_started");
     const finished = eventAs(e, "check_finished");
-    if (e.kind === "turn_end") lastTurnEnd = e.seq;
+    if (endsTurn(e)) lastTurnEnd = e.seq;
     else if (started && typeof started.data.runId === "string" && typeof started.data.checkId === "string") {
       const d = started.data;
       const r = { runId: d.runId, checkId: d.checkId, name: String(d.name ?? ""), command: String(d.command ?? ""), mount: String(d.mount ?? ""), status: "running" as CheckStatus, startedAt: e.ts, stale: false, seq: e.seq, ...(typeof d.by === "string" ? { by: d.by } : {}) };

@@ -52,6 +52,8 @@ describe("BudgetService", () => {
   test("a running turn is stopped when the budget is reached in stop mode only", () => {
     const run = session("a", [cost(12)], { state: "working" });
     expect(service([run], { "budget.session.cost": 10 }).check(run).stop).toBe(true);
+    const alone = { ...session("a", [cost(12)]), worksAlone: true };
+    expect(service([alone], { "budget.session.cost": 10 }).check(alone).stop).toBe(true);
     expect(service([run], { "budget.session.cost": 10, "budget.mode": "warn" }).check(run).stop).toBe(false);
     const idle = session("b", [cost(12)]);
     expect(service([idle], { "budget.session.cost": 10 }).check(idle).stop).toBe(false);

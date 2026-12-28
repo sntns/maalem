@@ -202,7 +202,7 @@ export class DeliveryService {
   async sessionItems(session: string): Promise<DeliveryItem[]> {
     const s = this.host.session(session);
     if (!s || s.state === "closed") return [];
-    const busy = s.state === "working" || s.state === "waiting-approval";
+    const busy = s.busy;
     const items = await Promise.all(s.mounts.map((m) => this.item(s, m.name).then((i) => ({ ...i, busy }), () => undefined)));
     return items.filter((i): i is DeliveryItem => !!i);
   }
@@ -212,7 +212,7 @@ export class DeliveryService {
     const m = s?.mounts.find((x) => x.name === mountName);
     if (!s || !m) throw new Error("unknown session or repository");
     if (s.state === "closed") throw new Error("the session is closed");
-    if (s.state === "working" || s.state === "waiting-approval") throw new Error("the agent is working: wait for the end of its turn");
+    if (s.busy) throw new Error("the agent is working: wait for the end of its turn");
     return { s, m };
   }
 
@@ -231,7 +231,7 @@ export class DeliveryService {
     return {
       session: s.id, mount: m.name, repo: m.repoRoot, branch: m.branch, rank,
       dirty: info.dirty, changedFiles: info.changedFiles, ahead: info.ahead, target: info.target, mergeable: info.mergeable,
-      remotes: info.remotes, state: d.state, blockedBy: [], busy: s.state === "working" || s.state === "waiting-approval",
+      remotes: info.remotes, state: d.state, blockedBy: [], busy: s.busy,
       ...(d.remote ? { remote: d.remote } : {}), ...(d.prUrl ? { prUrl: d.prUrl } : {}), ...(d.mergedInto ? { mergedInto: d.mergedInto } : {}),
       ...(info.mergeBlocked ? { mergeBlocked: info.mergeBlocked } : {}),
     };

@@ -4,7 +4,7 @@ import { useI18n } from "vue-i18n";
 import Counts from "./Counts.vue";
 import PageSection from "./PageSection.vue";
 import { Button } from "@/components/ui/button";
-import { TONE_CLASS, heldBesides, quickAnswers, railSessions, sessionSaid, sessionTone, waitsUnder, type AttentionItem } from "@/lib/attention";
+import { TONE_CLASS, atWork, heldBesides, quickAnswers, railSessions, sessionSaid, sessionTone, waitsUnder, type AttentionItem } from "@/lib/attention";
 import { byLog } from "@/lib/bylog";
 import { useClock } from "@/lib/clock";
 import { openMenu } from "@/lib/contextmenu";
@@ -13,6 +13,7 @@ import { isMobile } from "@/lib/mobile";
 import { sessionMenu } from "@/lib/sessionmenu";
 import { doing, lastAsked, sessionLine } from "@/lib/sessionnow";
 import { parentOf, sessionTree } from "@/lib/sessiontree";
+import { currentPull, pullSaid } from "@/lib/pullrequests";
 import { checksSaid } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -37,7 +38,7 @@ const beat = useClock(2000);
 const calls = computed(() => {
   void beat.value;
   const logs = toRaw(store.events);
-  return new Map(store.wsSessions.filter((s) => s.state === "working").map((s) => [s.id, doing(toRaw(logs[s.id] ?? []), [s.cwd])]));
+  return new Map(store.wsSessions.filter(atWork).map((s) => [s.id, doing(toRaw(logs[s.id] ?? []), [s.cwd])]));
 });
 const askedOf = byLog(lastAsked), hasTurns = byLog((events) => events.some((e) => e.kind === "turn_changes"));
 const rows = computed(() =>
@@ -58,9 +59,12 @@ const rows = computed(() =>
       changes, nothing: !!changes && !changes.adds && !changes.dels,
       read: !unread && hasTurns(s.id, events),
       checks: checksSaid(store.checkStateOf(s)),
+      pull: currentPull(s),
     };
   }),
 );
+/** The column is there once a session has a pull request: most workspaces have none. */
+const hasPulls = computed(() => rows.value.some((r) => r.pull));
 // the daemon sends a session's changes when they move: ask once for those it has not sent yet
 const asked = new Set<string>();
 watch(
@@ -103,18 +107,19 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-semibold">{{ r.s.title }}</span>
             <span :class="cn('block truncate text-[0.8125rem]', NOW[r.tone])">{{ r.now }}</span>
-            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span></span>
+            <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span><span v-if="r.pull" :class="CHECK[pullSaid(r.pull).tone]">#{{ r.pull.number }} {{ pullSaid(r.pull).text }}</span></span>
           </span>
         </button>
       </template>
       <table v-else-if="rows.length" class="w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr class="bg-muted/40">
-            <th scope="col" :class="cn(TH, 'w-[33%] rounded-tl-xl')">{{ t("overview.session") }}</th>
+            <th scope="col" :class="cn(TH, 'rounded-tl-xl', hasPulls ? 'w-[28%]' : 'w-[33%]')">{{ t("overview.session") }}</th>
             <th scope="col" :class="TH">{{ t("overview.now") }}</th>
-            <th scope="col" :class="cn(TH, 'w-[18%]')">{{ t("sessionTabs.code") }}</th>
+            <th scope="col" :class="cn(TH, hasPulls ? 'w-[15%]' : 'w-[18%]')">{{ t("sessionTabs.code") }}</th>
             <th scope="col" :class="cn(TH, 'w-[11%]')">{{ t("overview.toRead") }}</th>
-            <th scope="col" :class="cn(TH, 'w-[13%] rounded-tr-xl')">{{ t("sessionTabs.checksTitle") }}</th>
+            <th scope="col" :class="cn(TH, 'w-[13%]', !hasPulls && 'rounded-tr-xl')">{{ t("sessionTabs.checksTitle") }}</th>
+            <th v-if="hasPulls" scope="col" :class="cn(TH, 'w-[16%] rounded-tr-xl')">{{ t("sessionTabs.pullRequest") }}</th>
           </tr>
         </thead>
         <tbody class="[&_td]:border-t [&_td]:border-border/80">
@@ -133,6 +138,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
             <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-else class="text-muted-foreground">{{ r.nothing ? t("overview.noChange") : "–" }}</span></td>
             <td :class="TD"><b v-if="r.unread" class="font-semibold text-sky-400">{{ t("overview.turns", { count: r.unread }, r.unread) }}</b><span v-else class="text-muted-foreground">{{ r.read ? t("overview.allRead") : "–" }}</span></td>
             <td :class="TD"><span v-if="r.checks" :class="cn('inline-block first-letter:uppercase', CHECK[r.checks.tone])">{{ r.checks.text }}</span><span v-else class="text-muted-foreground">–</span></td>
+            <td v-if="hasPulls" :class="TD"><a v-if="r.pull" :href="r.pull.url" target="_blank" rel="noopener noreferrer" class="hover:underline" :title="r.pull.url" @click.stop>#{{ r.pull.number }} <span :class="CHECK[pullSaid(r.pull).tone]">{{ pullSaid(r.pull).text }}</span></a><span v-else class="text-muted-foreground">–</span></td>
           </tr>
         </tbody>
       </table>

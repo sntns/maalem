@@ -60,7 +60,10 @@ export class Store {
     return this.db.transaction(fn)();
   }
 
+  /** The daemon is stopping: what still runs on a timer must not ask for anything. */
+  closed = false;
   close(): void {
+    this.closed = true;
     this.db.close();
   }
 }

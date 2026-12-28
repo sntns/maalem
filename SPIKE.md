@@ -73,6 +73,8 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
   answers normally after the crash.
 - Same flow checked by hand in the Vue UI (suspendue badge, Reprendre button, agent remembers "kumquat").
 
+**An idle session is not always a finished one** (`session-background.ts`). Claude hands its turn back while a subagent, a watch or a wake-up still runs, then takes a turn by itself when it is told of its end; the adapter only answers `session/prompt`, so neither is a turn over ACP. What was verified on real logs and with the real agent (`bun run e2e:background`): the starts are in the tools' `toolResponse`; such a turn closes with a `usage_update` whose `_claude/origin` is not `human`; the end of a task is only in Claude Code's own transcript (`<task-notification>` with a status, or `[Monitor expired`). The adapter's `asyncTasks` capability would tell all of it, but only to a client that says it is JetBrains AIR, which changes a dozen other behaviours: not used. Limits: a background shell command never holds a session back (it may be a server), and an agent without `watchBackground` still reads as done when its turn is.
+
 ## Syntax highlighting, Markdown, code browser
 
 - **Shiki 4** with the Oniguruma engine (WASM, inlined in a lazy chunk; with the JavaScript one a single Go comment froze the page for half a minute) and every language it has, each a lazy chunk. Theme `github-dark-default`.

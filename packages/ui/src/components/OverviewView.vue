@@ -10,7 +10,7 @@ import TaskView from "./TaskView.vue";
 import { Button } from "@/components/ui/button";
 import { activityItems, type ActivityItem } from "@/extensions/host";
 import { activate, hiddenItems, hideItem, isActive, moveItem, overviewMore, overviewTabs, showItem } from "@/lib/activity";
-import { railSessions } from "@/lib/attention";
+import { atWork, railSessions } from "@/lib/attention";
 import { openMenu } from "@/lib/contextmenu";
 import type { TabState } from "@/lib/sessionviews";
 import { useMaalem } from "@/stores/maalem";
@@ -24,7 +24,7 @@ provide("overview", true);
 const store = useMaalem();
 const { t } = useI18n();
 const sessions = computed(() => railSessions(store.wsSessions));
-const working = computed(() => sessions.value.filter((s) => s.state === "working" || s.state === "starting").length);
+const working = computed(() => sessions.value.filter(atWork).length);
 const addingTask = ref(false);
 
 /** What waits behind a tab: messages to let through, a contract to decide on its task's page, or the number an extension gives. */

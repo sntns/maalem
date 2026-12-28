@@ -14,6 +14,8 @@ import PermissionCard from "./PermissionCard.vue";
 import QuotedMessage from "./QuotedMessage.vue";
 import ToolGroup from "./ToolGroup.vue";
 import TurnChanges from "./TurnChanges.vue";
+import { TONE_CLASS, awaitedSaid } from "@/lib/attention";
+import { startsTurn } from "@maalem/protocol";
 import { cn } from "@/lib/utils";
 import { copyText, openMenu } from "@/lib/contextmenu";
 import { sessionFileOf, type FileLink } from "@/lib/filelink";
@@ -90,11 +92,12 @@ const loginOffer = computed(() => {
   const later = items.slice(at + 1).some((it) => it.kind === "note" && it.login);
   return later ? "" : items[at]!.key;
 });
-const working = computed(() => store.selected?.state === "working");
-// when the turn began: the last prompt of the session
+const working = computed(() => store.selected?.state === "working" || !!store.selected?.ownTurn);
+const waits = computed(() => (store.selected ? awaitedSaid(store.selected) : ""));
+// when the agent went to work: the last prompt of the session, or by itself
 const turnStart = computed(() => {
   const list = store.events[store.selectedId ?? ""] ?? [];
-  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.kind === "user_prompt") return list[i]!.ts;
+  for (let i = list.length - 1; i >= 0; i--) if (startsTurn(list[i]!)) return list[i]!.ts;
   return undefined;
 });
 /** The last thing the agent said in each turn: only there is its age written, not under every sentence between two actions. */
@@ -294,6 +297,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
         </template>
       </template>
       <WorkingIndicator v-if="working" :since="turnStart" />
+      <p v-else-if="waits" class="flex items-baseline gap-2 text-[0.8125rem] text-muted-foreground"><span :class="cn('size-[7px] shrink-0 self-center rounded-full', TONE_CLASS.working.dot)" aria-hidden="true" />{{ waits }}</p>
     </div>
   </div>
 </template>

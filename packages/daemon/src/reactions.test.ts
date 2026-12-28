@@ -9,6 +9,10 @@ describe("reactionsTo", () => {
   test("a turn ending refreshes the diff, checks the budgets and runs the checks", () => {
     expect(reactionsTo(ev("turn_end", { usage: null, quota: null }))).toEqual([{ do: "refresh_diff", delay: 400 }, { do: "check_budgets" }, { do: "run_checks" }]);
   });
+  test("a turn the agent took by itself ends like another: what it wrote has not been checked either", () => {
+    expect(reactionsTo(ev("own_turn", { phase: "end" }))).toEqual(reactionsTo(ev("turn_end", {})));
+    expect(reactionsTo(ev("own_turn", { phase: "start" }))).toEqual([]);
+  });
   test("a file the agent wrote refreshes the diff only", () => {
     expect(reactionsTo(ev("fs_write", { path: "/w/a" }))).toEqual([{ do: "refresh_diff", delay: 400 }]);
   });

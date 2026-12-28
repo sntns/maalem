@@ -34,6 +34,16 @@ describe("what a session is at", () => {
     const o = { turnStartedAt: NOW - 5 * MIN, turnEndedAt: NOW - 3 * H };
     expect(sessionLine(s("suspended", o), { span: latestSpan(o, {}), unread: 4, now: NOW })).toBe("Interrompue, 5 min");
   });
+  it("is not done while its agent works by itself or waits for what it started", () => {
+    const span = { start: NOW - 6 * MIN, end: NOW - 9 * MIN };
+    const review = { id: "a", kind: "agent", label: "Review the merge", returns: true };
+    const on = (o: object) => sessionLine(s("idle", o), { span, unread: 1, now: NOW });
+    expect(on({ ownTurn: true, background: [review] })).toBe("Au travail, 6 min");
+    expect(on({ background: [review] })).toBe("Attend : Review the merge");
+    expect(on({ background: [review, { ...review, id: "b", label: "CI" }] })).toBe("Attend : Review the merge (+ 1)");
+    expect(on({ background: [{ ...review, label: "" }] })).toBe("Attend : un agent");
+    expect(on({ background: [{ id: "c", kind: "command", label: "bun run dev", returns: false }] })).toBe("A fini, à relire"); // a server never ends
+  });
   it("is not fooled by a log that is still loading", () => {
     const list = { turnStartedAt: NOW - 3 * MIN, turnEndedAt: NOW - 2 * MIN };
     const span = latestSpan(list, { start: NOW - 15 * H, end: NOW - 15 * H });
@@ -47,6 +57,7 @@ describe("read from the log", () => {
   const tool = (seq: number, id: string, status: string, o = {}) => ev(seq, "update", { sessionUpdate: seq % 2 ? "tool_call" : "tool_call_update", toolCallId: id, title: "bun test", kind: "execute", status, ...o });
   it("the last turn's start and end", () => {
     expect(turnSpan([ev(1, "user_prompt"), ev(2, "turn_end"), ev(3, "user_prompt")])).toEqual({ start: 3, end: 2 });
+    expect(turnSpan([ev(1, "user_prompt"), ev(2, "turn_end"), ev(3, "own_turn", { phase: "start" }), ev(4, "own_turn", { phase: "end" })])).toEqual({ start: 3, end: 4 });
     expect(turnSpan([])).toEqual({});
   });
   it("the call that runs, by its own description, and nothing once it is over", () => {

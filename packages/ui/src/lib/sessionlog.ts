@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import type { SessionEvent } from "@maalem/protocol";
+import { endsTurn, type SessionEvent } from "@maalem/protocol";
 
 /**
  * What the page knows of each session's event log: the events themselves, the last seq seen per session (the cursor sent in `hello`
@@ -25,7 +25,7 @@ export function createSessionLog() {
     if (ev.seq <= (cursors[session] ?? 0)) return false;
     list.push(markRaw(ev)); // an event never changes: watching the inside of each one only costs time
     cursors[session] = ev.seq;
-    if (ev.kind === "turn_end") lastTurnEnd[session] = ev.ts;
+    if (endsTurn(ev)) lastTurnEnd[session] = ev.ts;
     return true;
   }
 
@@ -44,7 +44,7 @@ export function createSessionLog() {
     const all = (events[session] ??= []);
     for (const e of fresh) all.push(markRaw(e)); // one by one: too many arguments for one call in a very long session
     cursors[session] = fresh[fresh.length - 1]!.seq;
-    const end = [...fresh].reverse().find((e) => e.kind === "turn_end");
+    const end = [...fresh].reverse().find(endsTurn);
     if (end) lastTurnEnd[session] = end.ts;
     return fresh.length;
   }

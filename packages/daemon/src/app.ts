@@ -2,12 +2,13 @@ import { DELIVERY_MODES, isAdminRole, notFound, type DeliveryMode } from "@maale
 import type { SiblingDaemon } from "@maalem/protocol";
 import type { LinkRequest, LinkSender } from "./daemon-links.js";
 import { TriggerService } from "./triggers.js";
+import { PullRequests } from "./pull-requests.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RepoInfo, ServerMessage, SettingDef, UserInfo, WorkspaceInfo } from "@maalem/protocol";
-import { CORE_SETTINGS, PROTOCOL_VERSION, resolveSetting } from "@maalem/protocol";
+import { CORE_SETTINGS, endsTurn, PROTOCOL_VERSION, resolveSetting } from "@maalem/protocol";
 import type { WebSocket } from "ws";
 import { Team } from "./auth.js";
 import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
@@ -209,7 +210,24 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     const online = new Set([...who.values()].map((u) => u.id));
     return store.users.listUsers().map((u) => ({ ...u, online: online.has(u.id) }));
   };
-  const listSessions = () => [...sessions.values()].map((s) => s.summary());
+  const prSession = (s: Session) => ({ id: s.id, events: s.events, recorded: s.mounts.flatMap((m) => store.sessions.getDelivery(s.id, m.name).prUrl ?? []), dirs: [...new Set(s.mounts.map((m) => m.repoRoot))] });
+  const pullRequests = new PullRequests({
+    sessions: () => [...sessions.values()].filter((s) => s.state !== "closed" && !s.reviewOf).map(prSession),
+    forge: (url) => {
+      const found = extHost.pullRequest(url);
+      return found && { number: found.number, glance: (dir) => (found.access.glance ?? found.access.status).call(found.access, dir, found.number) };
+    },
+    record: (id, url) => void sessions.get(id)?.note("pull_request", { url }),
+    watched: () => !store.closed && clients.size > 0,
+    changed: () => { if (!store.closed) broadcast({ t: "sessions", list: listSessions() }); }, // the forge may answer while the daemon stops
+    log: (m) => console.warn(`maalem: ${m}`),
+    now: () => Date.now(),
+  });
+  const listSessions = () =>
+    [...sessions.values()].map((s) => {
+      const prs = s.state === "closed" ? [] : pullRequests.of(prSession(s));
+      return { ...s.summary(), ...(prs.length ? { pullRequests: prs } : {}) };
+    });
   const sessionDirs = (s: Session) => [...new Set([s.cwd, ...s.mounts.map((m) => m.dir)])];
 
   const pushComments = (sid: string) => broadcast({ t: "comments", session: sid, list: store.comments.listComments(sid) });
@@ -465,9 +483,16 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     }),
   );
 
+  bus.subscribe((e) => {
+    if (e.type !== "session_event") return;
+    pullRequests.see(e.session, e.ev);
+    if (endsTurn(e.ev) || e.ev.kind === "delivery") pullRequests.due(e.session);
+  });
+
   function track(s: Session) {
     sessions.set(s.id, s);
     s.onTitle = () => bus.publish({ type: "session_title", session: s.id });
+    s.onBackground = () => bus.publish({ type: "session_state", session: s.id });
     s.onEvent((ev) => bus.publish({ type: "session_event", session: s.id, ev }));
     s.onState(() => {
       bus.publish({ type: "session_state", session: s.id });
@@ -611,6 +636,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     now: () => Date.now(),
   });
   setInterval(() => void triggers.tick(), 60_000).unref();
+  // more often than one pull request is asked about: a new one, or one just pushed to, does not wait a minute more
+  setInterval(() => void pullRequests.tick(), 15_000).unref();
   // Data from before workspaces: group each session / task under a workspace made of its repositories.
   for (const sess of sessions.values()) if (!sess.workspaceId) sess.setWorkspace(workspaceFor(sess.mounts.map((m) => m.repoId)));
   for (const t of store.tasks.listTasks()) if (!t.workspaceId) store.tasks.setTaskWorkspace(t.id, workspaceFor(t.repoIds));

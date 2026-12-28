@@ -47,6 +47,17 @@ describe("attentionItems", () => {
     expect(items.map((i) => [i.sessionId, i.kind])).toEqual([["busy", "approval"], ["a", "handoff"]]);
     expect(heldBesides(handoffs, items).map((h) => h.id)).toEqual(["2"]);
   });
+  test("an agent that goes on by itself is not done: nothing is announced until it is", () => {
+    const wait = { id: "b1", kind: "monitor" as const, label: "CI", returns: true };
+    const at = (o: Partial<SessionSummary>) => attentionItems({ ...base, sessions: [sess({ id: "a", ...o })], lastTurnEnd: { a: 300 } }).map((i) => i.kind);
+    expect(at({ background: [wait] })).toEqual([]);
+    expect(at({ ownTurn: true })).toEqual([]);
+    expect(at({ background: [{ ...wait, returns: false }] })).toEqual(["done"]);
+    expect(at({ state: "suspended", background: [wait] })).toEqual(["done"]); // its process is gone, and what it waited for with it
+    expect(at({ ownTurn: true, pendingApprovals: 1 })).toEqual(["approval"]);
+    expect([sessionTone(sess({ id: "a", background: [wait] })), sessionTone(sess({ id: "a", ownTurn: true }))]).toEqual(["working", "working"]);
+    expect(sessionSaid(sess({ id: "a", background: [wait] }))).toBe("Attend : CI");
+  });
   test("decided handoffs and closed sessions do not count", () => {
     expect(attentionItems({ ...base, sessions: [sess({ id: "a" }), sess({ id: "c", state: "closed", pendingApprovals: 1 })], handoffs: [ho({ from: "a", status: "approved" })] })).toEqual([]);
   });
@@ -91,11 +102,11 @@ describe("TONE_CLASS", () => {
 
 describe("stateTone", () => {
   test("the state alone gives the badge the colours of the left column", () => {
-    expect(stateTone("working")).toBe("working");
-    expect(stateTone("starting")).toBe("working");
-    expect(stateTone("waiting-approval")).toBe("waiting");
-    expect(stateTone("failed")).toBe("error");
-    for (const state of ["idle", "suspended", "closed"] as const) expect(stateTone(state)).toBe("idle");
+    expect(stateTone({ state: "working" })).toBe("working");
+    expect(stateTone({ state: "starting" })).toBe("working");
+    expect(stateTone({ state: "waiting-approval" })).toBe("waiting");
+    expect(stateTone({ state: "failed" })).toBe("error");
+    for (const state of ["idle", "suspended", "closed"] as const) expect(stateTone({ state })).toBe("idle");
   });
 });
 

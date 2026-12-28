@@ -42,6 +42,9 @@ export function githubPrNumber(url: string): number | undefined {
   }
 }
 
+/** A commit status (the older way for a service to report). */
+export const fromStatus = (s: any): PrCheck => ({ name: String(s.context ?? ""), status: s.state === "success" ? "success" : s.state === "pending" ? "pending" : "failure", ...(s.target_url ? { url: String(s.target_url) } : {}) });
+
 export function toCheck(c: any): PrCheck {
   const status: PrCheck["status"] =
     c.status !== "completed" ? "pending"
@@ -85,6 +88,12 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
   const json = async (dir: string, path: string) => JSON.parse(await call(dir, "GET", path)) as any;
   const headSha = async (dir: string, n: number) => (await json(dir, P(`pulls/${n}`))).head.sha as string;
 
+  /** What ran on a commit: its check runs, and the statuses other services set on it. */
+  const checksOn = async (dir: string, sha: string): Promise<PrCheck[]> => {
+    const [runs, status] = await Promise.all([json(dir, P(`commits/${sha}/check-runs?per_page=100`)), json(dir, P(`commits/${sha}/status?per_page=100`))]);
+    return [...(runs.check_runs ?? []).map(toCheck), ...(status.statuses ?? []).map(fromStatus)];
+  };
+
   return {
     capabilities: CAPS,
     async available() {
@@ -119,14 +128,14 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
         json(dir, P(`pulls/${n}/comments?per_page=100`)),
         json(dir, P(`pulls/${n}/reviews?per_page=100`)),
         json(dir, P(`pulls/${n}/files?per_page=100`)),
-        json(dir, P(`commits/${sha}/check-runs?per_page=100`)).catch(() => ({ check_runs: [] })),
+        checksOn(dir, sha).catch((): PrCheck[] => []),
       ]);
       return {
         ...toSummary(pr),
         body: pr.body ?? "",
         labels: (pr.labels ?? []).map((l: any) => l.name),
         reviewers: (pr.requested_reviewers ?? []).map((u: GhUser) => login(u)),
-        checks: (checks.check_runs ?? []).map(toCheck),
+        checks,
         files: (files as any[]).map((f) => ({ path: f.filename, adds: f.additions, dels: f.deletions })),
         comments: toComments(issue, inline, reviews),
         mergeable: pr.merged_at ? false : (pr.mergeable ?? null),
@@ -135,6 +144,10 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
         filesComplete: typeof pr.changed_files === "number" && pr.changed_files === (files as any[]).length,
         approvals: countApprovals(reviews),
       };
+    },
+    async glance(dir, n) {
+      const pr = await json(dir, P(`pulls/${n}`));
+      return { ...toSummary(pr), checks: await checksOn(dir, pr.head.sha), mergeable: pr.merged_at ? false : (pr.mergeable ?? null) };
     },
     diff: (dir, n) => call(dir, "GET", P(`pulls/${n}`), { accept: "application/vnd.github.diff" }),
     async comment(dir, n, body) {

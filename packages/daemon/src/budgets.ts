@@ -6,6 +6,8 @@ export interface BudgetedSession {
   workspaceId?: string | undefined;
   state: SessionState;
   events: SessionEvent[];
+  /** The agent works in a turn it took by itself (the state is then `idle`). */
+  worksAlone?: boolean;
 }
 
 export interface BudgetView {
@@ -87,7 +89,7 @@ export class BudgetService {
         return e.kind === kind && d.scope === v.scope && d.limit === v.limit && d.week === v.week;
       });
       if (!said) notes.push({ kind, data: { scope: v.scope, used: v.used, limit: v.limit, currency: v.currency, week: v.week, mode } });
-      if (v.state === "reached" && mode === "stop" && (s.state === "working" || s.state === "waiting-approval")) stop = true;
+      if (v.state === "reached" && mode === "stop" && (s.state === "working" || s.state === "waiting-approval" || !!s.worksAlone)) stop = true;
     }
     return { notes, stop };
   }

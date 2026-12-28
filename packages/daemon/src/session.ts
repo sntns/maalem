@@ -6,10 +6,11 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, startsTurn, endsTurn, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
+import { SessionBackground } from "./session-background.js";
 import { TurnChanges } from "./session-changes.js";
 import { errMsg, type Emit } from "./session-emit.js";
 import { AgentOptions } from "./session-options.js";
@@ -147,6 +148,7 @@ export class Session {
   private approvals: Approvals;
   private options: AgentOptions;
   private changes: TurnChanges;
+  private background: SessionBackground;
 
   private turnStartedAt?: number;
   private turnEndedAt?: number;
@@ -169,8 +171,8 @@ export class Session {
     this.acpSessionId = row.acp_session_id ?? undefined;
     this.events = init.events;
     this.queued = foldPromptQueue(init.events);
-    this.turnStartedAt = init.events.findLast((e) => e.kind === "user_prompt")?.ts;
-    this.turnEndedAt = init.events.findLast((e) => e.kind === "turn_end")?.ts;
+    this.turnStartedAt = init.events.findLast(startsTurn)?.ts;
+    this.turnEndedAt = init.events.findLast(endsTurn)?.ts;
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
@@ -187,6 +189,7 @@ export class Session {
       emit,
       state: () => this.state,
       setState: (s) => this.setState(s),
+      inTurn: () => this.inTurn,
       rules: () => this.services.rulesFor?.(this.workspaceId) ?? [],
       roots: () => [this.cwd, ...this.mounts.map((m) => m.dir)],
       isOwnTool: (params) => this.services.isOwnTool?.(params, this.services.agentFor(this.agentId)?.toolMeta?.(params.toolCall._meta).name) ?? false,
@@ -203,6 +206,7 @@ export class Session {
       grant: (mode, by) => this.grantMode(mode, by, "default"),
     }, row.config);
     this.changes = new TurnChanges({ id: this.id, mounts: this.mounts, emit, deleted: () => this.deleted });
+    this.background = new SessionBackground({ emit, free: () => this.free, changed: () => this.onBackground?.() });
     const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
     this.adoptedId = adopted?.externalId;
     this.readFrom(adopted?.reviewFrom);
@@ -392,8 +396,8 @@ export class Session {
     const e: SessionEvent = { seq: (this.events[this.events.length - 1]?.seq ?? 0) + 1, ts: Date.now(), kind, data };
     this.events.push(e);
     this.queued = applyQueueEvent(this.queued, e);
-    if (kind === "user_prompt") this.turnStartedAt = e.ts;
-    else if (kind === "turn_end") this.turnEndedAt = e.ts;
+    if (startsTurn(e)) this.turnStartedAt = e.ts;
+    else if (endsTurn(e)) this.turnEndedAt = e.ts;
     if (!this.deleted) {
       try {
         if (row && Object.keys(row).length) this.store.transaction(() => { this.store.sessions.updateSession(this.id, row); this.store.events.insertEvent(this.id, e); });
@@ -445,6 +449,7 @@ export class Session {
       createdAt: this.createdAt,
       ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
       ...(this.turnEndedAt !== undefined ? { turnEndedAt: this.turnEndedAt } : {}),
+      ...(this.state === "idle" ? this.background.summary() : {}),
       ...(this.continueCommand() ? { continueCommand: this.continueCommand()! } : {}),
       ...(this.createdBy ? { createdBy: this.createdBy } : {}),
       queued: this.queued.length,
@@ -455,6 +460,24 @@ export class Session {
       lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
       resumable: isResumable(this.state, this.mounts.every((m) => existsSync(m.dir))),
     };
+  }
+
+  /** The agent works in a turn it took by itself (the state is then `idle`). */
+  get worksAlone(): boolean {
+    return this.background.alone;
+  }
+
+  /** Its files may change under whoever touches them: a turn runs, or the agent works by itself. */
+  get busy(): boolean {
+    return this.state === "working" || this.state === "waiting-approval" || this.worksAlone;
+  }
+
+  /** Its state as another agent should read it: "idle" does not say that it is still at work, or waits for something. */
+  get stateSaid(): string {
+    if (this.state !== "idle") return this.state;
+    if (this.worksAlone) return "working (by itself, after something it had started came back)";
+    const waits = (this.background.summary().background ?? []).filter((b) => b.returns);
+    return waits.length ? `idle, not done: waits for ${waits.length} background task(s)` : this.state;
   }
 
   private mountInfos(): MountInfo[] {
@@ -495,6 +518,7 @@ export class Session {
         if (this.run !== launched) return; // a newer agent replaced this one
         this.run = undefined;
         this.link = undefined;
+        this.background.stop();
         this.emit("agent_exit", { code, signal });
         this.approvals.drop("agent exited");
         if (!this.expectedExit && this.state !== "closed" && this.state !== "suspended") this.setState("failed");
@@ -553,7 +577,8 @@ export class Session {
         this.keepPublished(provider, params.update, name);
         this.adoptAgentTitle(params.update);
         // during a turn started here, its end says what changed; while the agent session opens, its updates are history
-        if (!turnRunning(this.state, this.turnClaimed) && this.state !== "starting" && !this.options.restoring) this.changes.watchOutside(params.update);
+        this.background.update(params.update, parentId);
+        if (this.free) this.changes.watchOutside(params.update);
         this.options.rememberAgentMode(params.update);
       },
       quota: (pools) => this.services.onQuota?.(pools),
@@ -619,6 +644,7 @@ export class Session {
         } else {
           throw new Error("agent cannot resume sessions");
         }
+        this.watchBackground();
         await this.options.applyMode(modes);
         await this.options.restore(configOptions, true);
         // first in line: it goes out as soon as the agent is idle (at once after a daemon restart)
@@ -635,8 +661,13 @@ export class Session {
     this.stillOpen();
     this.acpSessionId = created.sessionId;
     this.emit("session_created", { acpSessionId: created.sessionId, modes: created.modes ?? null, configOptions: (created as { configOptions?: unknown }).configOptions ?? null }, { acp_session_id: created.sessionId });
+    this.watchBackground();
     await this.options.applyMode(created.modes);
     await this.options.restore((created as { configOptions?: unknown }).configOptions);
+  }
+
+  private watchBackground(): void {
+    this.background.start(this.services.agentFor(this.agentId)?.watchBackground?.({ sessionId: this.acpSessionId!, cwd: this.cwd }));
   }
 
   /** Our coordination tools, offered only when the agent can reach HTTP MCP servers and the session belongs to a task. */
@@ -707,6 +738,7 @@ export class Session {
     // forget the link now: the exit report comes later, and until then `resume()` would think the agent is still there
     const link = this.link;
     this.link = undefined;
+    this.background.stop();
     link?.close();
   }
 
@@ -784,6 +816,8 @@ export class Session {
   }
   /** Set by the app: the list of sessions changed. */
   onTitle?: () => void;
+  /** What the agent does outside turns changed (see `SessionBackground`). */
+  onBackground?: () => void;
 
   /** A title nobody typed (first prompt, the agent's, a review's): recorded in the log and on the row together. */
   setTitle(title: string, source: "prompt" | "agent" | "review"): void {
@@ -842,6 +876,7 @@ export class Session {
       await this.startTurn(text, onAccepted, by, origin, attachments, via);
     } catch (err) {
       this.turnClaimed = false; // the turn never started
+      this.inTurn = false;
       throw err;
     }
     await this.finishTurn();
@@ -852,6 +887,12 @@ export class Session {
    * state changes, because the listeners of `working`/`idle` run at once and may start the next turn.
    */
   private turnClaimed = false;
+  /** A turn asked for here runs: the state alone does not say it, since the agent may ask for an approval in a turn it took by itself. */
+  private inTurn = false;
+  /** Neither a turn of ours nor the agent's conversation being opened: what the agent does now, it does by itself. */
+  private get free(): boolean {
+    return !this.inTurn && !this.turnClaimed && this.state !== "starting" && !this.options.restoring;
+  }
   private turnRequest?: Promise<unknown>;
   /** The turn has started but the agent does not have the prompt yet; a cancel then keeps it from being sent. */
   private preparing = false;
@@ -872,6 +913,8 @@ export class Session {
     this.turnClaimed = false;
     this.cancelAsked = false;
     this.preparing = true;
+    this.inTurn = true;
+    this.background.takenOver();
     this.setState("working");
     try {
       await this.changes.record(true); // what changed since the last turn, and where this one starts from
@@ -898,8 +941,12 @@ export class Session {
       // not waited for: the turn is over now, and the next one takes its place in line behind this picture before it starts
       void this.changes.record(false);
       await this.options.applyPending(); // still `working`: the next queued prompt goes out after it
+      this.background.show();
+      this.inTurn = false; // before the state: its listeners may start the next turn
       this.setState("idle");
+      void this.background.look(true);
     } catch (err) {
+      this.inTurn = false;
       if (this.expectedExit) return; // we stopped the agent on purpose (suspend / close)
       void this.changes.record(false);
       this.reportFailure(err);
@@ -1078,6 +1125,7 @@ export class Session {
     if (!this.link || !this.acpSessionId) return;
     if (this.preparing) this.cancelAsked = true;
     this.approvals.cancelAll();
+    this.background.interrupted(); // before the agent answers
     await this.link.cancel(this.acpSessionId);
   }
 

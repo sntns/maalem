@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentLauncher, AgentLink, ClientSide, LaunchOptions } from "./agent-link.js";
+import type { BackgroundTask } from "@maalem/ext-api";
 import { Session, type SessionServices } from "./session.js";
 import { Store } from "./store.js";
 
@@ -174,6 +175,111 @@ describe("Session against an in-memory agent", () => {
     agents[0]!.turns[0]!.fail(new Error("model overloaded"));
     await waitFor("failed", () => s.state === "failed");
     expect(s.events.find((e) => e.kind === "error")!.data).toMatchObject({ message: "model overloaded" });
+  });
+
+  /** An agent whose provider tells what it left running: `left` is what it says, a `usage_update` marked `own` ends a turn it took alone. */
+  function background(left: BackgroundTask[]) {
+    setup();
+    const { agentFor } = services;
+    services.agentFor = (id) => ({ ...agentFor(id)!, toolMeta: (m) => ({ parentId: (m as { parent?: string } | undefined)?.parent }), watchBackground: () => ({
+      update: (u) => ((u as { own?: boolean }).own ? { ownTurnEnded: true } : {}),
+      refresh: async () => {},
+      tasks: () => left,
+    }) });
+    const say = (update: object) => agents[0]!.client.update({ sessionId: "acp-1", update } as unknown as acp.SessionNotification);
+    return {
+      message: () => say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "the checks passed" } }),
+      tool: (id: string, parent?: string) => say({ sessionUpdate: "tool_call", toolCallId: id, title: "merge", status: "in_progress", ...(parent ? { _meta: { parent } } : {}) }),
+      ends: () => say({ sessionUpdate: "usage_update", used: 1, size: 2, own: true }),
+    };
+  }
+  const review: BackgroundTask = { id: "a1", kind: "agent", label: "Review the merge", returns: true };
+
+  test("a session whose turn is over says what its agent still waits for", async () => {
+    const left = [review];
+    background(left);
+    const s = await start();
+    expect(s.summary().background).toBeUndefined(); // nothing was asked yet: this process has nothing running
+    await go(s, "review it");
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    await waitFor("what is left", () => !!s.summary().background);
+    expect(s.summary().background).toEqual([review]);
+    await s.suspend(); // it died with the process
+    expect(s.summary().background).toBeUndefined();
+  });
+
+  test("an agent that goes back to work without a prompt is at work until it says it is over", async () => {
+    const left = [review];
+    const agent = background(left);
+    const s = await start();
+    await go(s, "review it");
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    agent.tool("inner", "toolu_agent"); // the subagent's own work
+    expect(s.summary().ownTurn).toBeUndefined();
+    left.pop();
+    agent.message();
+    agent.tool("t1");
+    expect(s.state).toBe("idle"); // a prompt still goes straight to it
+    expect(s.summary()).toMatchObject({ ownTurn: true });
+    const own = () => s.events.filter((e) => e.kind === "own_turn").map((e) => (e.data as { phase: string }).phase);
+    expect(own()).toEqual(["start"]);
+    agent.ends();
+    await waitFor("its end", () => !s.summary().ownTurn);
+    expect(own()).toEqual(["start", "end"]);
+    const end = s.events.findLast((e) => e.kind === "own_turn")!;
+    expect(s.summary()).toMatchObject({ turnEndedAt: end.ts });
+    expect(s.summary().background).toBeUndefined();
+  });
+
+  test("an approval asked in a turn the agent took alone does not leave the session at work for good", async () => {
+    const agent = background([]);
+    const s = await start();
+    await go(s, "one");
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    agent.tool("t1");
+    const answer = agents[0]!.client.permission({ sessionId: "acp-1", toolCall: { toolCallId: "t1", title: "merge" }, options: [{ optionId: "yes", kind: "allow_once", name: "Yes" }] });
+    expect(s.state).toBe("waiting-approval");
+    s.resolvePermission(s.summary().ask!.id, "yes", "u1");
+    await answer;
+    expect(s.state).toBe("idle");
+    expect(s.summary()).toMatchObject({ ownTurn: true });
+    agent.ends();
+    expect(s.summary().ownTurn).toBeUndefined();
+  });
+
+  test("stopping an agent that works alone ends that turn once, when the agent says so", async () => {
+    const agent = background([]);
+    const s = await start();
+    await go(s, "one");
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    agent.tool("t1");
+    await s.cancel();
+    agent.message(); // on its way when the agent was told
+    agent.ends();
+    expect(s.summary().ownTurn).toBeUndefined();
+    expect(s.events.filter((e) => e.kind === "own_turn").map((e) => (e.data as { phase: string }).phase)).toEqual(["start", "end"]);
+    expect(agents[0]!.calls.at(-1)).toBe("cancel");
+  });
+
+  test("a prompt takes over the turn the agent took alone", async () => {
+    const agent = background([]);
+    const s = await start();
+    await go(s, "one");
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+    agent.tool("t1");
+    const turn = s.prompt("two");
+    turn.catch(() => {});
+    await waitFor("the second prompt", () => agents[0]!.turns.length === 2);
+    expect(s.summary().ownTurn).toBeUndefined();
+    agent.ends(); // the figures of the turn it was in
+    agents[0]!.turns[1]!.end();
+    await turn;
+    expect(s.events.filter((e) => e.kind === "own_turn")).toHaveLength(1);
   });
 
   test("an agent that asks to be signed in again: the session offers its login, runs it, and comes back", async () => {

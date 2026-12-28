@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineExtension, type AgentProvider } from "@maalem/ext-api";
 import { claudeAccount } from "./account.js";
+import { watchBackground } from "./background.js";
 import { claudeHistory } from "./history.js";
 
 // Resolve the adapter wherever the package manager put it (hoisted or per-workspace).
@@ -37,6 +38,8 @@ export const claudeCode: AgentProvider = {
     const url = /https:\/\/claude\.ai\/[A-Za-z0-9/_-]*artifacts?\/[A-Za-z0-9/_-]+/.exec(output)?.[0];
     return url ? { file: i.file_path, url, ...(typeof i.title === "string" ? { title: i.title } : {}) } : undefined;
   },
+  // the subagents, watches and wake-ups Claude leaves running when it hands the turn back
+  watchBackground: (o) => watchBackground(o),
   // the adapter's "leave plan mode" answers switch the mode along with the approval
   permissionOptionMode: (optionId) => ({ "exit-plan-bypass": "bypassPermissions", "exit-plan-auto": "auto", "exit-plan-accept-edits": "acceptEdits", "exit-plan-default": "default" })[optionId],
   // quota/status and quota/status_update are unstable ACP methods of this adapter

@@ -26,6 +26,12 @@ const TEXTS = {
     checkForUpdates: "Rechercher les mises à jour…",
     releaseNotes: "Notes de version",
     view: "Affichage",
+    allMachines: "Toutes mes machines (maalem.dev)",
+    thisMachine: "Cette machine seulement",
+    runDaemon: "Faire tourner un démon sur cette machine",
+    stopDaemon: "Arrêter le démon de cette machine ?",
+    stopDaemonDetail: "Ses sessions sont mises en pause et ne sont plus joignables, d'ici ou d'ailleurs. L'application redémarre comme simple interface.",
+    stop: "Arrêter",
   },
   en: {
     ready: (v: string) => `Maalem ${v} is ready`,
@@ -53,6 +59,12 @@ const TEXTS = {
     checkForUpdates: "Check for updates…",
     releaseNotes: "Release notes",
     view: "View",
+    allMachines: "All my machines (maalem.dev)",
+    thisMachine: "This machine only",
+    runDaemon: "Run a daemon on this machine",
+    stopDaemon: "Stop this machine's daemon?",
+    stopDaemonDetail: "Its sessions are paused and cannot be reached, from here or elsewhere. The app starts over as an interface only.",
+    stop: "Stop",
   },
 };
 

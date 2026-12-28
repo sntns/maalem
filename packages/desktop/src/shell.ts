@@ -44,6 +44,15 @@ export function viewFor(config: ShellConfig, paired: boolean): View {
 }
 
 /**
+ * What a page of the window may be given of the machine: the microphone, to dictate, and only to the app's own pages. A previewed app or a
+ * page an agent published, shown in a frame, has another origin or none.
+ */
+export function mayUse(permission: string, asked: { mediaTypes?: readonly string[]; requestingUrl?: string }, own: string[]): boolean {
+  if (permission !== "media" || !asked.mediaTypes?.length || asked.mediaTypes.some((m) => m !== "audio")) return false;
+  return !!asked.requestingUrl && URL.canParse(asked.requestingUrl) && own.includes(new URL(asked.requestingUrl).origin);
+}
+
+/**
  * May the window itself go from `from` to `to`? Only within the app's own pages (the daemon's, the service's), and through
  * GitHub's sign-in, whose cookie must land in this window. Everything else belongs to the system's browser.
  */

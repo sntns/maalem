@@ -1,6 +1,8 @@
 import { reactive, ref, watch } from "vue";
 import { activePanel } from "@/lib/activity";
 import { parseKnown } from "@/lib/draftoptions";
+import { composerDraft, newSessionTask, storeDraft } from "@/lib/composerdraft";
+import { spoken } from "@/lib/dictation";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { paletteAsked } from "@/lib/palette";
 import { startingOptions, type ConfigOption } from "@/lib/sessionmeta";
@@ -29,6 +31,17 @@ export function askNewSession(taskId = "") {
 
 /** First prompts being written, by task ("" = none): leaving the view does not lose them. */
 export const drafts = reactive<Record<string, string>>({});
+
+/** Adds what was dictated to the text kept for `key`, whose composer is no longer on screen. */
+export function keepSpoken(key: string, said: string) {
+  const kept = composerDraft(key);
+  const task = newSessionTask(key);
+  const before = (task === undefined ? undefined : drafts[task]) ?? kept.text; // the new-session view's own copy leads
+  const text = before + spoken(before, said, "");
+  kept.text = text;
+  if (task !== undefined) drafts[task] = text;
+  storeDraft(key, true);
+}
 
 // What each agent offered when one of its sessions on screen was made, with its own starting values: a new session shows it before its
 // agent runs (lib/draftoptions.ts). Not that session's later choices: a model picked once must not follow every new session.

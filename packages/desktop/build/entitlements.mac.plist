@@ -10,5 +10,8 @@
   <!-- The daemon loads native modules that are not signed with our identity. -->
   <key>com.apple.security.cs.disable-library-validation</key>
   <true/>
+  <!-- To dictate a message. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
 </dict>
 </plist>

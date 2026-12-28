@@ -1,0 +1,138 @@
+import { SPEECH_MAX_SECONDS } from "@maalem/protocol";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createDictation, dictationKey, spoken } from "./dictation";
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+const settle = () => vi.advanceTimersByTimeAsync(0);
+function make(o: { samples?: number; answers?: { text?: string; error?: string }[]; refuse?: string } = {}) {
+  const said: string[] = [], troubles: string[] = [];
+  let stopped = 0, grant: () => void = () => {};
+  const wrote: number[] = [];
+  let lost = () => {};
+  const d = createDictation({
+    record: (_heard, gone) => new Promise((resolve, reject) => {
+      lost = gone;
+      if (o.refuse) return reject(Object.assign(new Error(), { name: o.refuse }));
+      grant = () => resolve({ stop: () => (stopped++, new Int16Array(o.samples ?? 32_000)) });
+    }),
+    write: async (s) => (wrote.push(s.length), (o.answers ?? [{ text: " Hello. " }]).shift()!),
+    warm: () => {},
+    trouble: (w) => troubles.push(w),
+  });
+  return { d, said, troubles, wrote, put: (x: string) => void said.push(x), grant: async () => (grant(), settle()), lost: () => lost(), stopped: () => stopped };
+}
+
+describe("dictating", () => {
+  test("listens, writes, and puts the text where it was started", async () => {
+    const m = make();
+    void m.d.start(m.put);
+    expect(m.d.phase.value).toBe("asking");
+    await m.grant();
+    expect(m.d.phase.value).toBe("listening");
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(m.d.seconds.value).toBe(3);
+    m.d.finish();
+    expect(m.d.phase.value).toBe("writing");
+    await settle();
+    expect([m.said, m.d.phase.value, m.stopped()]).toEqual([["Hello."], "off", 1]);
+  });
+  test("cancelled at any moment, nothing is written and the microphone is let go", async () => {
+    const m = make();
+    void m.d.start(m.put);
+    m.d.cancel(); // before the browser's answer
+    await m.grant();
+    expect([m.d.phase.value, m.stopped()]).toEqual(["off", 1]);
+    void m.d.start(m.put);
+    await m.grant();
+    m.d.cancel();
+    expect(m.stopped()).toBe(2);
+    void m.d.start(m.put);
+    await m.grant();
+    m.d.finish();
+    m.d.cancel(); // while it is written down
+    await settle();
+    expect([m.said, m.wrote.length, m.d.phase.value]).toEqual([[], 1, "off"]);
+  });
+  test("a second one cannot start over the first", async () => {
+    const m = make();
+    void m.d.start(m.put);
+    await m.grant();
+    void m.d.start(() => m.said.push("other"));
+    expect(m.d.phase.value).toBe("listening");
+    m.d.finish();
+    await settle();
+    expect(m.said).toEqual(["Hello."]);
+  });
+  test("a failure keeps the recording, to try again", async () => {
+    const m = make({ answers: [{ error: "offline" }, { text: "Again." }] });
+    void m.d.start(m.put);
+    await m.grant();
+    m.d.finish();
+    await settle();
+    expect([m.d.phase.value, m.d.error.value]).toEqual(["failed", "offline"]);
+    m.d.retry();
+    await settle();
+    expect([m.said, m.wrote, m.d.phase.value]).toEqual([["Again."], [32_000, 32_000], "off"]);
+  });
+  test("says what is wrong: no permission, no microphone, nothing said", async () => {
+    for (const [refuse, why] of [["NotAllowedError", "refused"], ["NotFoundError", "noMicrophone"], ["NotReadableError", "microphone"]]) {
+      const m = make({ refuse: refuse! });
+      void m.d.start(m.put);
+      await settle();
+      expect([m.troubles, m.d.phase.value]).toEqual([[why], "off"]);
+    }
+    const short = make({ samples: 100 });
+    void short.d.start(short.put);
+    await short.grant();
+    short.d.finish();
+    expect([short.troubles, short.wrote]).toEqual([["nothing"], []]);
+    const silent = make({ answers: [{ text: "  " }] });
+    void silent.d.start(silent.put);
+    await silent.grant();
+    silent.d.finish();
+    await settle();
+    expect([silent.troubles, silent.said]).toEqual([["nothing"], []]);
+  });
+  test("ends by itself: too long, the microphone unplugged, or let go before it was there", async () => {
+    const m = make();
+    void m.d.start(m.put);
+    await m.grant();
+    await vi.advanceTimersByTimeAsync((SPEECH_MAX_SECONDS + 1) * 1000);
+    expect(m.said).toEqual(["Hello."]);
+    const n = make();
+    void n.d.start(n.put);
+    await n.grant();
+    n.lost();
+    await settle();
+    expect(n.said).toEqual(["Hello."]);
+    const h = make();
+    void h.d.start(h.put);
+    h.d.finish();
+    await h.grant();
+    expect([h.d.phase.value, h.stopped(), h.said]).toEqual(["off", 1, []]);
+  });
+});
+
+test("what was said is set apart from what is around it", () => {
+  expect(spoken("", "Hello.", "")).toBe("Hello.");
+  expect(spoken("First.", "Then.", "")).toBe(" Then.");
+  expect(spoken("First.\n", "Then.", "end")).toBe("Then. ");
+  expect(spoken("(", "so", ")")).toBe("so");
+});
+
+test("Enter and Escape are the dictation's only when they are meant for it", () => {
+  const free = { here: true, covered: false };
+  expect(dictationKey("Enter", "listening", free)).toBe("finish");
+  expect(dictationKey("Escape", "listening", free)).toBe("cancel");
+  expect(dictationKey("Escape", "writing", free)).toBe("cancel");
+  expect(dictationKey("Enter", "writing", free)).toBeUndefined();
+  expect(dictationKey("a", "listening", free)).toBeUndefined();
+  expect(dictationKey("Escape", "failed", free)).toBeUndefined(); // the recording is kept: only its button drops it
+  for (const key of ["Enter", "Escape"]) {
+    expect(dictationKey(key, "off", free)).toBeUndefined();
+    expect(dictationKey(key, "listening", { here: true, covered: true })).toBeUndefined();
+    expect(dictationKey(key, "listening", { here: false, covered: false })).toBeUndefined();
+  }
+});

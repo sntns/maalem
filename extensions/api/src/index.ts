@@ -10,7 +10,7 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { BackgroundTask, CiRepo, CiRun, CiStep, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
+import type { BackgroundTask, CiRepo, CiRun, CiStep, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, SpeechState, UserInfo } from "@maalem/protocol";
 
 export type { BackgroundTask, QuotaPoolInfo, SettingDef, UserInfo };
 export { ciStateOf } from "@maalem/protocol";
@@ -212,6 +212,19 @@ export interface CiAccess {
   rerun(dir: string, number?: number): Promise<void>;
 }
 
+/** Turns speech into text. */
+export interface SpeechAccess {
+  state(): SpeechState;
+  /** Told each time the state changes. */
+  watch(told: (s: SpeechState) => void): void;
+  /** Fetches what it needs, once. Never throws: the state says how it went. */
+  install(): Promise<void>;
+  /** Somebody starts to speak: get ready. */
+  warm(): void;
+  /** What is said in `samples` (one channel, `rate` a second). `words`: names it may hear, to spell them right. */
+  write(samples: Int16Array, rate: number, words: readonly string[]): Promise<string>;
+}
+
 /** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */
 export interface Issue {
   number: number;
@@ -226,6 +239,8 @@ export interface DaemonContributions {
   pullRequests?: PullRequestAccess;
   /** What runs on a repository's branches and pull requests, for the CI views. */
   ci?: CiAccess;
+  /** Writes down what people dictate. The first extension that offers it is used. */
+  speech?: SpeechAccess;
   /**
    * The open issues carrying `label` of the repository checked out in `dir`; an empty list when the repository is not on this
    * forge. Recipes started by an issue ask every extension that has this.

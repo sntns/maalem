@@ -276,6 +276,23 @@ Everything comes from what the agent already says over ACP; Maalem invents nothi
 - Verified by `scripts/preview-e2e.ts` against the real adapter (model list, model and effort change, unknown option refused, quota read) and in the browser with a real permission request.
 - Not done: per-message token counts, quota history, choosing the model before the first message of a session.
 
+## Dictation
+
+- The page records (16 kHz, mono) and sends the recording over its own socket, so it works the same through the hosted service. The
+  daemon has it written down **on its own machine**: no key, no account, nothing goes to a third party and nothing is stored. The text
+  goes into the field; the person reads it and sends it.
+- Engine: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with NVIDIA's
+  [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC-BY-4.0, 25 European languages, int8 conversion by
+  the sherpa-onnx project). An admin downloads the model once (672 MB) from Hugging Face, at a pinned revision, each file checked
+  against its SHA-256.
+- The model lives in a process of its own, with none of the daemon's credentials, stopped after a minute without dictation (0.6 to
+  1.4 GB while loaded; it loads in under a second).
+- Measured on an M3 Pro: a 10 s sentence in 0.2 to 0.4 s, 90 s of speech in 2.6 s. Claude Code's own dictation was not an option: its
+  service is reserved to Claude's apps.
+- The desktop app grants the microphone to Maalem's own pages only; macOS and Android ask the person first.
+- Not verified: a real microphone and a real voice (a synthetic French voice in headless Chrome only), Windows, Linux beyond loading
+  the library, Android, the packaged and signed macOS app.
+
 ## Findings that change the design
 
 1. **The adapter starts in `auto` mode** (Claude decides permissions itself). Maalem must force

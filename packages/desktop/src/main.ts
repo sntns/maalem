@@ -15,14 +15,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, screen, session, shell, systemPreferences } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 import { texts } from "./texts.js";
 import { besideWindow, DEFAULT_SIZE, placeWindow, readWindows, searchOf, windowShowing, writeWindows, type SavedWindow } from "./windows.js";
-import { DEFAULT_SERVICE, pairedService, readShellConfig, staysInApp, viewFor, writeShellConfig, type View } from "./shell.js";
+import { DEFAULT_SERVICE, mayUse, pairedService, readShellConfig, staysInApp, viewFor, writeShellConfig, type View } from "./shell.js";
 
 const dataDir = process.env.MAALEM_DATA ?? path.join(os.homedir(), ".maalem");
 // Packaged app: electron-builder puts the bundled daemon, the UI and a Bun binary in resources/ (see scripts/stage-desktop.ts).
@@ -393,7 +393,12 @@ app.whenReady().then(async () => {
   if (!firstInstance) return;
   // before any window, whichever way it comes: the menu opens one too after a start that failed
   app.on("web-contents-created", (_e, wc) => wc.getType() === "window" && harden(wc));
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    if (!mayUse(permission, details, ownOrigins())) return cb(false);
+    // macOS asks the person itself, once
+    if (process.platform !== "darwin") return cb(true);
+    systemPreferences.askForMediaAccess("microphone").then(cb, () => cb(false));
+  });
   menu();
   try {
     if (!remoteUrl && shellConfig.daemon) {

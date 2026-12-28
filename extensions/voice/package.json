@@ -1,0 +1,16 @@
+{
+  "name": "@maalem/ext-voice",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Dictation: turns speech into text on the daemon's machine",
+  "exports": {
+    "./daemon": "./src/daemon.ts"
+  },
+  "dependencies": {
+    "@maalem/ext-api": "workspace:*",
+    "@maalem/protocol": "workspace:*",
+    "sherpa-onnx-node": "2.0.4"
+  },
+  "license": "MIT"
+}

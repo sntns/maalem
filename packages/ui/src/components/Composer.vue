@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Paperclip, Slash, Square, X } from "@lucide/vue";
+import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Mic, Paperclip, Slash, Square, X } from "@lucide/vue";
 import { useResizeObserver } from "@vueuse/core";
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import { ATTACHMENT_IMAGE_TYPES, attachmentKind, type AttachmentUpload } from "@maalem/protocol";
 import AgentMap from "./AgentMap.vue";
+import DictationBar from "./DictationBar.vue";
 import SessionOptions from "./SessionOptions.vue";
 import UsageChip from "./UsageChip.vue";
 import { composerDraft, newSessionDraftKey, PASTE_STORE_MAX, sessionDraftKey, storeDraft, takeDraft } from "@/lib/composerdraft";
@@ -15,6 +16,11 @@ import { isMobile } from "@/lib/mobile";
 import { expandPastes, isLargePaste, lineCount, livePastes, nextPasteId, normalizePaste, PASTE_MAX_LINES, type Paste } from "@/lib/pastefold";
 import { atDraft, historyStep, keptText, promptHistory } from "@/lib/prompthistory";
 import { clearPending, fileMime, isText, offered, pastedName, pendingFor, promptCapsOf, refusal, sizeLabel, toBase64, toUploads, type PendingAttachment } from "@/lib/attachments";
+import { spoken } from "@/lib/dictation";
+import { keepSpoken } from "@/lib/newsession";
+import { canRecord } from "@/lib/recorder";
+import { isMac } from "@/lib/titlebar";
+import { dictation } from "@/lib/voice";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -146,9 +152,13 @@ onActivated(() => (fit(), focusDraft()));
 
 const outgoing = computed(() => expandPastes(text.value, entry.value.pastes).trim());
 const attached = computed(() => pendingFor(key.value));
-const sendable = computed(() => (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
+/** Being dictated for this very text: it is not sent without what is being said. */
+const dictatedFor = ref("");
+const midSpeech = computed(() => dictatedFor.value === key.value && dictation.phase.value !== "off" && dictation.phase.value !== "failed");
+const sendable = computed(() => !midSpeech.value && (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
 
 function submit() {
+  if (midSpeech.value) return;
   const out = outgoing.value;
   const files = toUploads(attached.value);
   if (props.draft) {
@@ -361,6 +371,59 @@ function onDrop(e: DragEvent) {
   void addFiles([...(e.dataTransfer?.files ?? [])]);
 }
 
+// ---- dictation (lib/dictation.ts): the text comes into the field, the person sends it
+const speaking = dictation.phase;
+const offerSpeech = ref(false); // the speech model is not on the daemon's machine yet: said when the microphone is asked for
+const hears = canRecord();
+/** Into the field where it was started, at the caret; into its kept text when another one is on screen by then. */
+function putSpoken(k: string, said: string) {
+  const el = area.value;
+  if (k !== key.value || !el) return keepSpoken(k, said);
+  const s = spoken(el.value.slice(0, el.selectionStart), said, el.value.slice(el.selectionEnd));
+  // Not while the person has moved on to something else: what they type there would land here, and Enter would send it.
+  const free = document.activeElement === el || !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest("[data-mic]");
+  // and on a touch screen, focusing the field would bring the keyboard over what was just written
+  if (free && !touch) return insert(s);
+  el.setRangeText(s, el.selectionStart, el.selectionEnd, "end");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function dictate() {
+  if (speaking.value === "listening" || speaking.value === "asking") return dictation.finish();
+  if (store.speech?.is !== "ready") return void (offerSpeech.value = !offerSpeech.value);
+  offerSpeech.value = false;
+  const k = key.value;
+  dictatedFor.value = k;
+  void dictation.start((said) => putSpoken(k, said));
+}
+// a tap starts it and another ends it; held, it ends when let go
+const HELD_MS = 500;
+let pressed = 0;
+function pressMic(e: PointerEvent) {
+  if (e.button) return;
+  const was = speaking.value;
+  dictate();
+  pressed = (was === "off" || was === "failed") && (speaking.value as string) === "asking" ? Date.now() : 0;
+  if (pressed) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+function releaseMic() {
+  if (pressed && Date.now() - pressed > HELD_MS) dictation.finish();
+  pressed = 0;
+}
+let onScreen = true;
+function speechKey(e: KeyboardEvent) {
+  if (!onScreen || !canSpeak.value || e.repeat || e.altKey || !e.shiftKey || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "d") return;
+  e.preventDefault();
+  dictate();
+}
+const canSpeak = computed(() => hears && !!store.speech && store.speech.is !== "unsupported" && (!!store.selected || !!props.draft));
+/** Never a microphone left on behind something else: what was said so far is written where it was said. */
+const leaveMic = () => dictation.finish();
+watch(key, leaveMic);
+onMounted(() => window.addEventListener("keydown", speechKey));
+onActivated(() => void (onScreen = true));
+onDeactivated(() => (leaveMic(), void (onScreen = false)));
+onBeforeUnmount(() => (leaveMic(), window.removeEventListener("keydown", speechKey)));
+
 // ---- large pastes stay one token in the field (lib/pastefold.ts)
 function onPaste(e: ClipboardEvent) {
   // a screenshot or a copied file; a copy from an office app also carries a picture of itself, but its text is what was meant
@@ -502,6 +565,7 @@ function removePaste(p: Paste) {
           <button type="button" class="rounded-full p-0.5 hover:bg-accent hover:text-foreground" :title="t('composer.removePaste')" :aria-label="t('composer.removePaste')" @click="removePaste(p)"><X class="size-3" /></button>
         </li>
       </ul>
+      <DictationBar v-if="speaking !== 'off' || (offerSpeech && canSpeak)" :offer="offerSpeech" @close="offerSpeech = false" />
       <!-- beside a wide pane there is not room for everything on one line: the right part goes under, nothing is cut -->
       <div class="flex min-w-0 items-center gap-0.5 md:flex-wrap">
         <button
@@ -516,6 +580,23 @@ function removePaste(p: Paste) {
           <Paperclip class="size-3.5" />
         </button>
         <input ref="picker" type="file" multiple class="hidden" :accept="accept" @change="pick" />
+        <button
+          v-if="store.speech && store.speech.is !== 'unsupported'"
+          type="button"
+          :class="cn('grid size-6 shrink-0 touch-none select-none place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40', (speaking === 'listening' || speaking === 'asking') && 'text-red-400 hover:text-red-400')"
+          :disabled="!canSpeak || speaking === 'writing'"
+          :title="hears ? t('dictation.title', { keys: isMac ? '⇧⌘D' : 'Ctrl+Shift+D' }) : t('dictation.insecure')"
+          :aria-label="hears ? t('dictation.label') : t('dictation.insecure')"
+          :aria-pressed="speaking === 'listening' || speaking === 'asking'"
+          data-mic
+          @pointerdown="pressMic"
+          @pointerup="releaseMic"
+          @pointercancel="releaseMic"
+          @contextmenu.prevent
+          @click="$event.detail === 0 && dictate()"
+        >
+          <Mic class="size-3.5" />
+        </button>
         <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[0.625rem] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
         <slot name="left">
           <SessionOptions v-if="store.selected" part="left" />
@@ -540,7 +621,7 @@ function removePaste(p: Paste) {
             type="button"
             :class="cn('ml-1 grid size-6 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity', !sendable && 'opacity-40')"
             :disabled="!sendable"
-            :title="isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
+            :title="midSpeech ? t('dictation.first') : isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
             :aria-label="isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
             @click="submit"
           >

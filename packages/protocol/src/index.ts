@@ -8,6 +8,7 @@ export * from "./server.js";
 export * from "./audit.js";
 export * from "./checks.js";
 export * from "./ci.js";
+export * from "./speech.js";
 export * from "./events.js";
 export * from "./ids.js";
 export * from "./toolmeta.js";

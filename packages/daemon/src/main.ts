@@ -153,6 +153,8 @@ function attachSocket(ws: WebSocket, me0: UserInfo) {
   // sessions, tasks, handoffs and contracts follow once the page says which workspace it opened (`hello`)
   send(ws, app.settingsFor(me0));
   if (isAdminRole(me0.role)) send(ws, { t: "relay_status", status: app.relay.status });
+  const speech = extHost.speech();
+  if (speech) send(ws, { t: "voice_state", state: speech.state() });
   void extHost.agents().then((agents) => send(ws, { t: "extensions", list: extHost.summaries(), agents }));
 
   ws.on("message", async (raw) => {

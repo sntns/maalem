@@ -27,7 +27,7 @@ import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useAppBackLayers } from "@/lib/backlayers";
-import { lightbox } from "@/lib/lightbox";
+import { covered, lightbox } from "@/lib/lightbox";
 import { activate, navShown, overviewTabs, toggleNav } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane } from "@/lib/layout";
 import { watchAgentOptions } from "@/lib/newsession";
@@ -129,8 +129,7 @@ watch(transcript, (p) => p && void nextTick(syncMaximized));
 function onEscape(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
   const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']");
-  const overlay = !!lightbox.value || !!document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']");
-  if (escapeRestoresPane({ maximized: editor.view.maximized, inField, overlay })) editor.setMaximized(false);
+  if (escapeRestoresPane({ maximized: editor.view.maximized, inField, overlay: covered() })) editor.setMaximized(false);
 }
 // a narrower window squeezes the pane; a wider one gives it back the width the person chose
 // (after the splitter has laid itself out for the new width, which it does on its own resize observer)

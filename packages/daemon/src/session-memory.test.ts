@@ -388,7 +388,7 @@ describe("Session against an in-memory agent", () => {
       { name: "spec.pdf", mime: "application/pdf", data: Buffer.from("%PDF-1.4").toString("base64") },
     ]);
     expect(refs.map((r) => r.kind)).toEqual(["image", "text", "pdf"]);
-    const turn = s.prompt("look", undefined, "u1", refs);
+    const turn = s.prompt("look", undefined, "u1", undefined, refs);
     turn.catch(() => {});
     await waitFor("the agent to get the prompt", () => (agents[0]?.turns.length ?? 0) > 0);
     expect(agents[0]!.turns[0]!.params.prompt).toEqual([
@@ -412,7 +412,7 @@ describe("Session against an in-memory agent", () => {
     setup(() => new FakeAgent({ promptCapabilities: { image: true } }));
     const s = await start();
     const refs = await s.saveAttachments([{ name: "shot.png", mime: "image/png", data: PNG }]);
-    const turn = s.prompt("", undefined, undefined, refs);
+    const turn = s.prompt("", undefined, undefined, undefined, refs);
     turn.catch(() => {});
     await waitFor("the agent to get the prompt", () => (agents[0]?.turns.length ?? 0) > 0);
     expect(agents[0]!.turns[0]!.params.prompt).toEqual([{ type: "image", mimeType: "image/png", data: PNG }]);

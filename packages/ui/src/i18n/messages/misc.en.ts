@@ -188,9 +188,14 @@ export const miscEn: typeof miscFr = {
       }
     },
     coordination: {
-      linkedDirect: {
-        label: "Direct messages between linked sessions",
-        description: "An agent can list the other open sessions, from all workspaces, and write to them (\"peers\" and \"send_message\" tools). By default, each message waits for your approval. When enabled, a message between two sessions you have linked (\"Links\" button) is delivered right away, without approval: the link is the authorization. It stays in both sessions' history."
+      delivery: {
+        label: "Messages between sessions",
+        description: "An agent can list the other open sessions, from all workspaces, and write to them (\"peers\" and \"send_message\" tools). Messages are read in the \"Messages\" thread, not in the Transcripts. \"Ask me\": each message waits for your approval. \"Linked sessions\": delivered at once between two sessions you have linked (\"Links\" button); the others wait. \"Automatic\": delivered at once. Between two workspaces, the stricter of the two settings applies. In every case, beyond 10 exchanges in a row between agents without you, or 3 messages sent by one session in one turn, the next ones wait for your approval.",
+        options: {
+          approve: "Ask me",
+          linked: "Linked sessions",
+          auto: "Automatic"
+        }
       }
     },
     checks: {

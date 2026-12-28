@@ -207,6 +207,7 @@ export const shellEn: typeof shellFr = {
     sessions: "Sessions",
     explorer: "Workspace",
     tasks: "Tasks",
+    messages: "Messages",
   },
   activityBar: {
     team: "Team",

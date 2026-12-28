@@ -5,6 +5,11 @@ export const transcriptEn: typeof transcriptFr = {
   transcriptView: {
     attachmentGone: "{name} is no longer on this machine",
     openAttachment: "Enlarge {name}",
+    messageFrom: "Message from \"{title}\"",
+    messageTo: "Message to \"{title}\"",
+    messageHeld: "waits for your approval",
+    seeThread: "see in the thread",
+    seeThreadOf: "See the message of \"{title}\" in the thread",
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
     older: {

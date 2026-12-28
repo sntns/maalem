@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -710,8 +710,11 @@ export class Session {
     return saveAttachments(this.attachmentsDir, uploads, caps, { gone: () => this.deleted });
   }
 
-  /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
-  async prompt(text: string, onAccepted?: () => void, by?: string, attachments: AttachmentRef[] = []): Promise<void> {
+  /**
+   * `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). `origin`: the prompt carries
+   * messages of other sessions (the coordinator's inbox), recorded on the `user_prompt`.
+   */
+  async prompt(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin, attachments: AttachmentRef[] = []): Promise<void> {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
     if (turnRunning(this.state, this.turnClaimed)) throw new Error("a turn is already running");
@@ -719,7 +722,7 @@ export class Session {
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
     try {
-      await this.startTurn(text, onAccepted, by, attachments);
+      await this.startTurn(text, onAccepted, by, origin, attachments);
     } catch (err) {
       this.turnClaimed = false; // the turn never started
       throw err;
@@ -738,7 +741,7 @@ export class Session {
   private cancelAsked = false;
 
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
-  private async startTurn(text: string, onAccepted: (() => void) | undefined, by: string | undefined, attachments: AttachmentRef[]): Promise<void> {
+  private async startTurn(text: string, onAccepted: (() => void) | undefined, by: string | undefined, origin: PeerOrigin | undefined, attachments: AttachmentRef[]): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
     const files = await attachmentBlocks(this.attachmentsDir, attachments); // read before anything is recorded: a missing one stops here
@@ -759,7 +762,7 @@ export class Session {
       this.preparing = false;
     }
     if (this.link !== link) throw new Error("the agent stopped before the message was sent");
-    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}) });
+    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(origin ? { origin } : {}), ...(attachments.length ? { attachments } : {}) });
     onAccepted?.();
     // the words first, then what goes with them; a message of attachments alone has no empty text block
     const prompt: acp.ContentBlock[] = [...(text || !files.length ? [{ type: "text" as const, text }] : []), ...files];
@@ -793,7 +796,7 @@ export class Session {
    */
   async submit(text: string, by?: string, attachments: AttachmentRef[] = []): Promise<void> {
     const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
-    if (plan === "send") return this.prompt(text, undefined, by, attachments);
+    if (plan === "send") return this.prompt(text, undefined, by, undefined, attachments);
     if (plan === "closed") throw new Error("session is closed");
     if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
     this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}) });
@@ -824,7 +827,7 @@ export class Session {
     const next = this.queued[0];
     if (!next || !canDrain({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, overBudget: !!this.services.budgetBlock?.(this) })) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
-    this.prompt(next.text, undefined, next.by, next.attachments).catch((err) => {
+    this.prompt(next.text, undefined, next.by, undefined, next.attachments).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
       this.emit("error", { message: `queued prompt not sent: ${errMsg(err)}` });
       this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}), ...(next.attachments ? { attachments: next.attachments } : {}) });

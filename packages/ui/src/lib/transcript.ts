@@ -3,7 +3,10 @@ import { describeRule } from "@/lib/protocolText";
 import { toolMetaOf, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
-  | { kind: "user"; key: string; text: string; by?: string; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
+  /** `peers`: the prompt carried messages of other sessions (the thread has their text); drawn as one line each. */
+  | { kind: "user"; key: string; text: string; by?: string; peers?: { id: string; title: string; session: string }[]; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
+  /** A message this session sent to another (`held`: it waits for a person). `title` is empty when the log does not say it. */
+  | { kind: "message"; key: string; id: string; title: string; session: string; held?: boolean }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -125,6 +128,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
   const perms = new Map<string, Extract<TranscriptItem, { kind: "permission" }>>();
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
+  /** Who sent each message received, to name it on the prompt that carried it. */
+  const senders = new Map<string, string>();
   /** The person's last message that came through the agent, to add its other blocks to it. */
   let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
 
@@ -143,9 +148,20 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "user_prompt": {
         streaming = null;
         const attachments = attachmentsOf(d.attachments);
-        out.push({ kind: "user", key, text: String(d.text ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(attachments.length ? { attachments } : {}) });
+        const origin = d.origin as { kind?: string; messages?: unknown } | undefined;
+        const peers = !d.by && origin?.kind === "peer" && Array.isArray(origin.messages)
+          ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string").map((m) => ({ id: m.id, title: senders.get(m.id) ?? "", session: String(m.from ?? "") }))
+          : undefined;
+        // with no message named (an older log), the prompt stays a bubble: its text is all there is
+        out.push({ kind: "user", key, text: String(d.text ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(peers?.length ? { peers } : {}), ...(attachments.length ? { attachments } : {}) });
         break;
       }
+      case "message_received":
+        if (typeof d.id === "string" && typeof d.fromTitle === "string" && d.fromTitle) senders.set(d.id, d.fromTitle);
+        break;
+      case "message_sent":
+        if (typeof d.id === "string") out.push({ kind: "message", key, id: d.id, title: typeof d.toTitle === "string" ? d.toTitle : "", session: String(d.to ?? ""), ...(d.held ? { held: true } : {}) });
+        break;
       case "update": {
         const u = ev.data as Update;
         // what a subagent says or thinks belongs to its own run, not to the conversation

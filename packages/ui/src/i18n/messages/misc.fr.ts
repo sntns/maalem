@@ -187,9 +187,14 @@ export const miscFr = {
       }
     },
     coordination: {
-      linkedDirect: {
-        label: "Messages directs entre sessions liées",
-        description: "Un agent peut lister les autres sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message »). Par défaut, chaque message attend votre accord. Activé, un message entre deux sessions que vous avez reliées (bouton « Liens ») est remis tout de suite, sans validation : le lien vaut autorisation. Il reste dans l'historique des deux sessions."
+      delivery: {
+        label: "Messages entre sessions",
+        description: "Un agent peut lister les autres sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message »). Les messages se lisent dans le fil « Messages », pas dans les Transcripts. « Me demander » : chaque message attend votre accord. « Sessions liées » : remis tout de suite entre deux sessions que vous avez reliées (bouton « Liens »), les autres attendent. « Automatique » : remis tout de suite. Entre deux workspaces, le réglage le plus strict des deux s'applique. Dans tous les cas, au-delà de 10 échanges d'affilée entre agents sans vous, ou de 3 messages envoyés par une session dans un même tour, les suivants attendent votre accord.",
+        options: {
+          approve: "Me demander",
+          linked: "Sessions liées",
+          auto: "Automatique"
+        }
       }
     },
     checks: {

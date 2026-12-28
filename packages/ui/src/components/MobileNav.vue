@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, History, Laptop, FolderTree, Gauge, ListChecks, LogOut, MessagesSquare, Settings, X, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, Ellipsis, History, Laptop, FolderTree, Gauge, ListChecks, LogOut, MessageCircleMore, MessagesSquare, Settings, X, type LucideIcon, Users } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
@@ -9,15 +9,16 @@ import { mobileDetail, mobileMore } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The bottom bar of the phone layout: the three core lists, and a sheet for the rest (extensions, usage, team, settings). */
+/** The bottom bar of the phone layout: the core lists (sessions, files, tasks, messages between sessions), and a sheet for the rest (extensions, usage, team, settings). */
 const store = useMaalem();
 const { t } = useI18n();
 const CORE: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "sessions", label: "nav.sessions", icon: MessagesSquare },
   { key: "explorer", label: "nav.files", icon: FolderTree },
   { key: "tasks", label: "nav.tasks", icon: ListChecks },
+  { key: "messages", label: "nav.messages", icon: MessageCircleMore },
 ];
-const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.length : 0);
+const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.filter((h) => h.kind !== "message").length : key === "messages" ? store.pendingHandoffs.filter((h) => h.kind === "message").length : 0);
 const onList = computed(() => store.view.kind === "session" && !mobileDetail.value);
 
 function go(key: string) {

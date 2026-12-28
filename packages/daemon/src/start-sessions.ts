@@ -106,7 +106,7 @@ export interface StartedSession {
   state: string;
   setConfigOption(configId: string, value: string | boolean): Promise<void>;
   note(kind: "error", data: { message: string }): void;
-  prompt(text: string, onAccepted: undefined, by: string, attachments?: AttachmentRef[]): Promise<void>;
+  prompt(text: string, onAccepted: undefined, by: string, origin: undefined, attachments?: AttachmentRef[]): Promise<void>;
   saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]>;
   close(removeTree: boolean): Promise<void>;
 }
@@ -162,7 +162,7 @@ export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan,
       if (model) await set("model", model, "model");
       for (const [id, value] of Object.entries(others)) await set(id, value, `option ${id}`);
       if (mode !== undefined) await set("mode", mode, "mode");
-      if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, await sess.saveAttachments(plan.attachments));
+      if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, undefined, await sess.saveAttachments(plan.attachments));
     };
     go().catch(fail);
   });

@@ -115,7 +115,7 @@ class Fake implements StartedSession {
   note(_k: "error", d: { message: string }) {
     this.log.push(`note:${d.message}`);
   }
-  async prompt(t: string, _a: undefined, by: string, attachments: AttachmentRef[] = []) {
+  async prompt(t: string, _a: undefined, by: string, _origin: undefined, attachments: AttachmentRef[] = []) {
     this.log.push(`prompt:${t}:${by}${attachments.map((a) => `+${a.name}`).join("")}`);
   }
   async saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]> {

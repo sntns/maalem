@@ -72,7 +72,7 @@ try {
   await waitFor("B done", () => (events[b.id] ?? []).filter((e) => e.kind === "turn_end").length === 1, 90_000);
 
   log("== phase 2: linked + workspace setting: delivered directly");
-  send({ t: "setting_set", scope: "workspace", workspaceId: w.id, key: "coordination.linkedDirect", value: true });
+  send({ t: "setting_set", scope: "workspace", workspaceId: w.id, key: "coordination.delivery", value: "linked" });
   send({ t: "link_add", workspaceId: w.id, from: { kind: "maalem", id: a.id }, to: { kind: "maalem", id: b.id }, kind: "related" });
   await waitFor("link", () => links.length === 1);
   const before = handoffs.length;
@@ -81,6 +81,22 @@ try {
   check(true, "B received PING-8 with no approval");
   check(handoffs.length === before, "no proposal was created for it");
   check((events[a.id] ?? []).some((e) => e.kind === "message_sent") && (events[b.id] ?? []).some((e) => e.kind === "message_received"), "both sessions keep a trace of it");
+
+  log("== phase 3: automatic delivery, the thread's trace and the prompt's origin");
+  const idle = (id: string) => sessions.find((s) => s.id === id)?.state === "idle";
+  await waitFor("both idle", () => idle(a.id) && idle(b.id), 180_000);
+  send({ t: "setting_set", scope: "workspace", workspaceId: w.id, key: "coordination.delivery", value: "auto" });
+  send({ t: "link_delete", id: links[0]!.id });
+  await waitFor("unlinked", () => links.length === 0);
+  const handoffsBefore = handoffs.length;
+  askA(`Call your "send_message" tool to the session with id ${b.id} with the text PING-9. Then reply with only DONE.`);
+  await waitFor("B got the automatic one", () => (events[b.id] ?? []).some((e) => e.kind === "user_prompt" && /PING-9/.test(e.data.text)), 90_000);
+  check(handoffs.length === handoffsBefore, "delivered with no proposal, though the sessions are not linked");
+  const sent = (events[a.id] ?? []).filter((e) => e.kind === "message_sent").at(-1)?.data;
+  const got = (events[b.id] ?? []).find((e) => e.kind === "user_prompt" && /PING-9/.test(e.data.text))?.data;
+  check(!!sent?.id && sent.text.includes("PING-9") && sent.hop === 1 && !sent.held, "A's log names the message, its text and hop 1", JSON.stringify(sent));
+  check(got?.origin?.kind === "peer" && got.origin.messages?.[0]?.id === sent?.id && !got.by, "B's prompt says it came from A's message, not from a person", JSON.stringify(got?.origin));
+  check(/^\[Maalem\] Message from another session/.test(got?.text ?? ""), "B's agent reads it after Maalem's own header");
 } catch (err) {
   check(false, err instanceof Error ? err.message : String(err));
 } finally {

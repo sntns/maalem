@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
+import { CircleHelp, Ellipsis, FolderTree, History, Gauge, Layers, ListChecks, MessageCircleMore, Plus, Settings, WifiOff, type LucideIcon, Users } from "@lucide/vue";
 import { refDebounced } from "@vueuse/core";
 import AccountMenu from "./AccountMenu.vue";
 import StateBadge from "./StateBadge.vue";
@@ -21,13 +21,14 @@ const store = useMaalem();
 const { t } = useI18n();
 // only a cut that lasts is worth an icon: not the first moment of a page, nor a quick reconnection
 const offline = refDebounced(computed(() => !store.connected), 1500);
-const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks };
+const CORE_ICONS: Record<string, LucideIcon> = { explorer: FolderTree, tasks: ListChecks, messages: MessageCircleMore };
 const mod = modKey;
 
 const items = computed(() =>
   visibleItems.value.map((i, n) => {
     const ext = activityItems.value.find((x) => x.key === i.key);
-    const badge = i.key === "tasks" ? store.pendingHandoffs.length : ext?.badge?.();
+    // messages wait in the thread, contract proposals on their task's page
+    const badge = i.key === "tasks" ? store.pendingHandoffs.filter((h) => h.kind !== "message").length : i.key === "messages" ? store.pendingHandoffs.filter((h) => h.kind === "message").length : ext?.badge?.();
     return { ...i, icon: ext ? iconFor(ext.icon) : CORE_ICONS[i.key]!, badge: badge || undefined, pulse: false, shortcut: n < 9 ? `${mod}${n + 1}` : "" };
   }),
 );

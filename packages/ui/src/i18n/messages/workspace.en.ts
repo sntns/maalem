@@ -22,7 +22,7 @@ export const workspaceEn: typeof workspaceFr = {
     rulesHelp: "A denial always wins. With no rule, you are asked.",
     rulesMore:
       "A rule answers in your place when an agent of this workspace asks for permission. Deny wins over ask, which wins over allow. \"In the worktree\" only applies if all the files involved are inside the session's worktree.",
-    noRules: "No rule: every request is put to you.",
+    noRules: "No rule: when an agent asks for permission, you are the one who answers.",
     deleteRule: "Delete the rule",
     actionLabel: "Answer",
     allow: "Always allow",

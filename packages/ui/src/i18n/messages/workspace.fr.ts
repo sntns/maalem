@@ -20,7 +20,7 @@ export const workspaceFr = {
     rulesHelp: "Un refus l'emporte toujours. Sans règle, la demande vous est posée.",
     rulesMore:
       "Une règle répond à votre place quand un agent de ce workspace demande une autorisation. Refuser l'emporte sur demander, qui l'emporte sur autoriser. « Dans le worktree » ne s'applique que si tous les fichiers visés sont dans le worktree de la session.",
-    noRules: "Aucune règle : toutes les demandes vous sont posées.",
+    noRules: "Aucune règle : quand un agent demande une autorisation, c'est vous qui répondez.",
     deleteRule: "Supprimer la règle",
     actionLabel: "Réponse",
     allow: "Toujours autoriser",

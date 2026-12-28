@@ -7,6 +7,7 @@ export const transcriptEn: typeof transcriptFr = {
     messageTo: "Message to \"{title}\"",
     messageHeld: "waits for your approval",
     seeThread: "see in the thread",
+    seeThreadOf: "See the message of \"{title}\" in the thread",
     notASessionFile: "{path} is not a file of this session.",
     loginAdminOnly: "Only an admin can start the login again.",
     older: {

@@ -39,7 +39,7 @@ function taskMenu(e: MouseEvent, task: (typeof store.wsTasks)[number]) {
   ]);
 }
 const sessionsOf = (id: string) => store.sessions.filter((s) => s.taskId === id).length;
-const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId === id).length;
+const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId === id && h.kind !== "message").length;
 </script>
 
 <template>

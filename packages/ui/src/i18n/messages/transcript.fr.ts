@@ -5,6 +5,7 @@ export const transcriptFr = {
     messageTo: "Message à « {title} »",
     messageHeld: "attend votre accord",
     seeThread: "voir dans le fil",
+    seeThreadOf: "Voir dans le fil le message de « {title} »",
     notASessionFile: "{path} n'est pas un fichier de cette session.",
     loginAdminOnly: "Seul un administrateur peut relancer la connexion.",
     older: {

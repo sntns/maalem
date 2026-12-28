@@ -403,7 +403,7 @@ export const useMaalem = defineStore("maalem", () => {
   /** Go where a proposal is decided: a message in the shared thread, a contract on its task's page. */
   function openHandoff(h: { id?: string; kind?: string; from: string; taskId?: string }) {
     // imported when used: the thread's module reads this store
-    if (h.kind === "message") void import("@/lib/thread").then((m) => m.openThread(h.id ?? ""));
+    if (h.kind === "message") void import("@/lib/thread").then((m) => m.openThread(h.id ?? "")).catch((e) => console.error("could not open the thread", e));
     else if (h.taskId) showTask(h.taskId);
     else select(h.from);
   }

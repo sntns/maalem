@@ -216,15 +216,15 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           <div v-if="b.item.kind === 'user' && b.item.peers" class="flex flex-col gap-1">
             <p v-for="m in b.item.peers" :key="m.id" class="flex w-fit max-w-full items-center gap-1.5 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground">
               <MessageCircleMore class="size-3.5 shrink-0" />
-              <span class="min-w-0 truncate">{{ t("transcriptView.messageFrom", { title: m.title }) }}</span> ·
-              <button type="button" class="shrink-0 text-sky-400 hover:underline" @click="openThread(m.id)">{{ t("transcriptView.seeThread") }}</button>
+              <span class="min-w-0 truncate">{{ t("transcriptView.messageFrom", { title: m.title || store.sessionLabel(m.session) }) }}</span> ·
+              <button type="button" class="shrink-0 text-sky-400 hover:underline" :aria-label="t('transcriptView.seeThreadOf', { title: m.title || store.sessionLabel(m.session) })" @click="openThread(m.id)">{{ t("transcriptView.seeThread") }}</button>
             </p>
           </div>
           <p v-else-if="b.item.kind === 'message'" class="flex w-fit max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <MessageCircleMore class="size-3.5 shrink-0" />
-            <span class="min-w-0 truncate">{{ t("transcriptView.messageTo", { title: b.item.title }) }}</span>
-            <span v-if="b.item.held" class="shrink-0 text-amber-300">({{ t("transcriptView.messageHeld") }})</span> ·
-            <button type="button" class="shrink-0 text-sky-400 hover:underline" @click="openThread(b.item.id)">{{ t("transcriptView.seeThread") }}</button>
+            <span class="min-w-0 truncate">{{ t("transcriptView.messageTo", { title: b.item.title || store.sessionLabel(b.item.session) }) }}</span>
+            <span v-if="b.item.held && store.pendingHandoffs.some((h) => h.id === (b.item as { id: string }).id)" class="shrink-0 text-amber-300">({{ t("transcriptView.messageHeld") }})</span> ·
+            <button type="button" class="shrink-0 text-sky-400 hover:underline" :aria-label="t('transcriptView.seeThreadOf', { title: b.item.title || store.sessionLabel(b.item.session) })" @click="openThread(b.item.id)">{{ t("transcriptView.seeThread") }}</button>
           </p>
           <div v-else-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
             <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(b.item.by) }}</span>

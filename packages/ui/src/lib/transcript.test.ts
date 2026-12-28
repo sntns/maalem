@@ -140,7 +140,7 @@ describe("messages between sessions", () => {
       ev("user_prompt", { text: "go on", by: "u1" }),
     ]);
     const users = items.filter((i) => i.kind === "user");
-    expect(users[0]).toMatchObject({ kind: "user", peers: [{ id: "m1", title: "Toasts" }, { id: "m9", title: "s3" }] });
+    expect(users[0]).toMatchObject({ kind: "user", peers: [{ id: "m1", title: "Toasts", session: "s2" }, { id: "m9", title: "", session: "s3" }] });
     expect(users[1]).toMatchObject({ kind: "user", text: "go on", by: "u1" });
     expect((users[1] as { peers?: unknown }).peers).toBeUndefined();
   });
@@ -152,7 +152,24 @@ describe("messages between sessions", () => {
     ]);
     expect(items.filter((i) => i.kind === "message")).toEqual([
       expect.objectContaining({ kind: "message", id: "m2", title: "Toasts" }),
-      expect.objectContaining({ kind: "message", id: "m3", title: "s3", held: true }),
+      expect.objectContaining({ kind: "message", id: "m3", title: "", session: "s3", held: true }),
     ]);
+  });
+});
+
+describe("messages between sessions: older or partial logs", () => {
+  test("a peer origin naming no message leaves the prompt a bubble, so its text is not lost", () => {
+    const items = buildTranscript([ev("user_prompt", { text: "hello from far", origin: { kind: "peer", messages: [{ from: "s2" }], hop: 1 } })]);
+    const u = items.find((i) => i.kind === "user") as { text: string; peers?: unknown };
+    expect(u.text).toBe("hello from far");
+    expect(u.peers).toBeUndefined();
+  });
+  test("an unknown title stays empty with the session's id, for the page to name it", () => {
+    const items = buildTranscript([
+      ev("user_prompt", { text: "x", origin: { kind: "peer", messages: [{ id: "m1", from: "s2" }], hop: 1 } }),
+      ev("message_sent", { id: "m2", to: "s3", direct: true, text: "y", hop: 1 }),
+    ]);
+    expect(items.find((i) => i.kind === "user")).toMatchObject({ peers: [{ id: "m1", title: "", session: "s2" }] });
+    expect(items.find((i) => i.kind === "message")).toMatchObject({ id: "m2", title: "", session: "s3" });
   });
 });

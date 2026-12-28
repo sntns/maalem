@@ -4,9 +4,9 @@ import { toolMetaOf, type PermissionEventData, type PermissionOption, type Sessi
 
 export type TranscriptItem =
   /** `peers`: the prompt carried messages of other sessions (the thread has their text); drawn as one line each. */
-  | { kind: "user"; key: string; text: string; by?: string; peers?: { id: string; title: string }[] }
-  /** A message this session sent to another (`held`: it waits for a person). */
-  | { kind: "message"; key: string; id: string; title: string; held?: boolean }
+  | { kind: "user"; key: string; text: string; by?: string; peers?: { id: string; title: string; session: string }[] }
+  /** A message this session sent to another (`held`: it waits for a person). `title` is empty when the log does not say it. */
+  | { kind: "message"; key: string; id: string; title: string; session: string; held?: boolean }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -143,16 +143,17 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         streaming = null;
         const origin = d.origin as { kind?: string; messages?: unknown } | undefined;
         const peers = !d.by && origin?.kind === "peer" && Array.isArray(origin.messages)
-          ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string").map((m) => ({ id: m.id, title: senders.get(m.id) ?? String(m.from ?? "") }))
+          ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string").map((m) => ({ id: m.id, title: senders.get(m.id) ?? "", session: String(m.from ?? "") }))
           : undefined;
-        out.push({ kind: "user", key, text: String(d.text), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(peers ? { peers } : {}) });
+        // with no message named (an older log), the prompt stays a bubble: its text is all there is
+        out.push({ kind: "user", key, text: String(d.text), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(peers?.length ? { peers } : {}) });
         break;
       }
       case "message_received":
-        if (typeof d.id === "string") senders.set(d.id, typeof d.fromTitle === "string" && d.fromTitle ? d.fromTitle : String(d.from ?? ""));
+        if (typeof d.id === "string" && typeof d.fromTitle === "string" && d.fromTitle) senders.set(d.id, d.fromTitle);
         break;
       case "message_sent":
-        if (typeof d.id === "string") out.push({ kind: "message", key, id: d.id, title: typeof d.toTitle === "string" && d.toTitle ? d.toTitle : String(d.to ?? ""), ...(d.held ? { held: true } : {}) });
+        if (typeof d.id === "string") out.push({ kind: "message", key, id: d.id, title: typeof d.toTitle === "string" ? d.toTitle : "", session: String(d.to ?? ""), ...(d.held ? { held: true } : {}) });
         break;
       case "update": {
         const u = ev.data as Update;

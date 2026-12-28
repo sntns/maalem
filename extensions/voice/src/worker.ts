@@ -8,7 +8,7 @@ import type { Heard } from "./take.js";
  * Writes down recordings, in a process of its own: the model takes 0.6 to 1.4 GB while it is loaded, and a native library that crashes
  * must not take the daemon and its agents with it. Started by `engine.ts` with the model's folder; talks through Bun's IPC.
  */
-export type Asked = { id: number; samples: Int16Array; rate: number };
+export type Asked = { id: number; samples: Int16Array; rate: number; words: string[] };
 export type Answered = { ready: true } | ({ id: number } & Heard) | { id: number; error: string };
 
 const dir = process.argv[2]!;
@@ -21,14 +21,18 @@ const recognizer = new sherpa.OfflineRecognizer({
     transducer: { encoder: file("encoder.int8.onnx"), decoder: file("decoder.int8.onnx"), joiner: file("joiner.int8.onnx") },
     tokens: file("tokens.txt"),
     modelType: "nemo_transducer",
+    modelingUnit: "bpe",
+    bpeVocab: file("bpe.vocab"),
     numThreads: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
   },
-  // its beam search takes words to favour, for two to four times the work: too slow to follow somebody who speaks
-  decodingMethod: "greedy_search",
+  // The only way of reading that takes words to favour. Two paths: four cost more, for hardly any word more.
+  decodingMethod: "modified_beam_search",
+  maxActivePaths: 2,
+  hotwordsScore: 3,
 });
 
 function write(m: Asked): Heard {
-  const stream = recognizer.createStream();
+  const stream = recognizer.createStream(m.words.join("/"));
   stream.acceptWaveform({ sampleRate: m.rate, samples: Float32Array.from(m.samples, (v) => v / 32_768) });
   recognizer.decode(stream);
   const r = recognizer.getResult(stream);

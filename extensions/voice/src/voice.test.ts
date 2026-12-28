@@ -9,6 +9,7 @@ import { SpeechEngine } from "./engine.js";
 import { SpeechModel, type ModelSource } from "./model.js";
 import { sentenceEnds } from "./sentences.js";
 import { Take, type Heard } from "./take.js";
+import { corrected, favoured } from "./trade.js";
 
 const root = mkdtempSync(path.join(tmpdir(), "maalem-voice-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -159,6 +160,25 @@ test("a sentence is over when the next one has begun; it is cut between the two"
   expect(read([" Hel", "lo", ".", " And"])).toEqual([]); // may still change
   expect(read([" It", " is", " 3", ".", "5", " or", " so"])).toEqual([]); // not the end of a sentence
   expect(read([])).toEqual([]);
+});
+
+describe("the trade's words", () => {
+  test("favoured with the workspace's names, without what the engine cannot read", () => {
+    const w = favoured(["manta-ovh", "nemo_next", "x", "a/../b", "73b4f08c", "nemo\nx"]);
+    expect(w).toEqual(expect.arrayContaining(["pull request", "worktree", "manta ovh", "nemo next"]));
+    expect(w.some((x) => /[^\p{L}\d ]/u.test(x) || x === "x" || x === "73b4f08c")).toBe(false);
+    expect(favoured(Array.from({ length: 200 }, (_, i) => `name ${i}`)).length).toBeLessThanOrEqual(80);
+  });
+  test.each([
+    ["Crée un work trait, puis fais un rebat sur main.", "Crée un worktree, puis fais un rebase sur main."],
+    ["Regarde les lots du frontant et du baccan.", "Regarde les logs du frontend et du backend."],
+    ["Type chèque d'abord, et ouvre une poule request quand la scie est verte.", "Typecheck d'abord, et ouvre une pull request quand la CI est verte."],
+    ["Push la branche émerge quand la série est verte, ou quand la sille est verte.", "Push la branche et merge quand la CI est verte, ou quand la CI est verte."],
+    ["Fais un commis dans ma lemme avec cloud code.", "Fais un commit dans Maalem avec Claude Code."],
+  ])("%s", (heard, said) => expect(corrected(heard)).toBe(said));
+  test("a sentence that has nothing to do with code comes out as said", () => {
+    for (const s of ["J'ai commis une erreur.", "Il y a des lots de dix, et les lots de vingt.", "Le rendez-vous est pris, il rendait service.", "Il rebat les cartes.", "Un bac en plastique, mal en point.", "Mets-le dans ma poche.", "Le démon de midi.", "La série est finie.", "Une idée émerge."]) expect(corrected(s)).toBe(s);
+  });
 });
 
 test("the native library of this system loads", async () => {

@@ -5,6 +5,7 @@ import type { SpeechState } from "@maalem/protocol";
 import { SpeechEngine } from "./engine.js";
 import { PARAKEET, SpeechModel } from "./model.js";
 import { Take } from "./take.js";
+import { corrected, favoured } from "./trade.js";
 
 /** The worker: beside the bundled daemon in the packaged app (`scripts/stage-desktop.ts`), its source otherwise. */
 const worker = ["voice-worker.js", "worker.ts"].map((f) => path.join(import.meta.dir, f)).find((f) => existsSync(f));
@@ -40,7 +41,10 @@ export default defineExtension({
         watch: (f) => void told.add(f),
         install: () => model.install(),
         warm: () => void (ready() && engine.warm()),
-        listen: (rate) => new Take(rate, (samples) => (ready() ? engine.write(samples, rate) : Promise.reject(new Error("the speech model is not installed")))),
+        listen: (rate, words) => {
+          const names = favoured(words);
+          return new Take(rate, (samples) => (ready() ? engine.write(samples, rate, names) : Promise.reject(new Error("the speech model is not installed"))), corrected);
+        },
       },
       dispose: () => {
         model.dispose();

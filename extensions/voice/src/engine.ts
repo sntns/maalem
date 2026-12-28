@@ -52,10 +52,10 @@ export class SpeechEngine {
     return (this.child = child);
   }
 
-  write(samples: Int16Array, rate: number): Promise<Heard> {
+  write(samples: Int16Array, rate: number, words: readonly string[] = []): Promise<Heard> {
     return new Promise((done, failed) => {
       const patience = this.o.patience ?? PATIENCE + (samples.length / rate) * 1000;
-      this.queue.push({ asked: { id: ++this.seq, samples, rate }, patience, done, failed });
+      this.queue.push({ asked: { id: ++this.seq, samples, rate, words: [...words] }, patience, done, failed });
       this.next();
     });
   }

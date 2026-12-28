@@ -288,7 +288,8 @@ Everything comes from what the agent already says over ACP; Maalem invents nothi
 - The model lives in a process of its own, with none of the daemon's credentials, stopped after a minute without dictation (0.6 to
   1.4 GB while loaded; it loads in under a second).
 - Measured on an M3 Pro, on battery: new words about every half second, the end 0.4 s after the person stops. On 36 recordings of
-  people reading French (FLEURS) 5.4 % of the words were wrong, and spontaneous phone calls (MINDS-14) came out clean. Claude Code's own dictation was not an option: its
+  people reading French (FLEURS) 5.4 % of the words were wrong, and spontaneous phone calls (MINDS-14) came out clean. Of 168 technical words said in French sentences by synthetic voices, 117 were right
+  (70 without the help). Claude Code's own dictation was not an option: its
   service is reserved to Claude's apps.
 - The desktop app grants the microphone to Maalem's own pages only; macOS and Android ask the person first.
 - Not verified: a real microphone in our own tests (recordings of real voices played in headless Chrome), Windows, Linux beyond loading

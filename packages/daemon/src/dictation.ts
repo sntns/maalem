@@ -21,10 +21,10 @@ export class Dictation {
   constructor(private readonly speech: () => SpeechAccess | undefined) {}
 
   /** The text, when the page asks for it with this part. */
-  async receive(page: object, m: RecordingPart): Promise<string | undefined> {
+  async receive(page: object, m: RecordingPart, words: readonly string[] = []): Promise<string | undefined> {
     const speech = this.speech();
     if (!speech) throw new Error("dictation is not available on this machine");
-    const r = m.part === 0 ? { id: m.id, parts: 0, bytes: 0, take: speech.listen(SPEECH_RATE), reading: false } : this.sending.get(page);
+    const r = m.part === 0 ? { id: m.id, parts: 0, bytes: 0, take: speech.listen(SPEECH_RATE, words), reading: false } : this.sending.get(page);
     if (!r || r.id !== m.id || r.parts !== m.part || r.reading) throw new Error("a part of the recording is missing");
     this.sending.set(page, r);
     const drop = () => void (this.sending.get(page) === r && this.sending.delete(page));

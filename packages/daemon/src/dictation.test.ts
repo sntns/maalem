@@ -6,12 +6,12 @@ import { Dictation } from "./dictation.js";
 const b64 = (...v: number[]) => Buffer.from(Int16Array.from(v).buffer).toString("base64");
 /** Writes down the samples themselves. */
 function make(text = async (all: number[]) => all.join(" ")) {
-  const heard: number[] = [];
+  const heard: [number, readonly string[]][] = [];
   const speech: SpeechAccess = {
     state: () => ({ is: "ready" }), watch: () => {}, install: async () => {}, warm: () => {},
-    listen: (rate) => {
+    listen: (rate, words) => {
       const all: number[] = [];
-      heard.push(rate);
+      heard.push([rate, words]);
       return { push: (s) => void all.push(...s), soFar: async () => `so far ${await text(all)}`, all: () => text(all) };
     },
   };
@@ -21,10 +21,10 @@ function make(text = async (all: number[]) => all.join(" ")) {
 describe("Dictation", () => {
   test("gives the text as the recording comes, then the whole of it", async () => {
     const { d, heard } = make(), page = {};
-    expect(await d.receive(page, { id: "a", part: 0, data: b64(1, -2), want: "soFar" })).toBe("so far 1 -2");
+    expect(await d.receive(page, { id: "a", part: 0, data: b64(1, -2), want: "soFar" }, ["nemo"])).toBe("so far 1 -2");
     expect(await d.receive(page, { id: "a", part: 1, data: b64(3) })).toBeUndefined();
     expect(await d.receive(page, { id: "a", part: 2, data: b64(-32768), want: "all" })).toBe("1 -2 3 -32768");
-    expect(heard).toEqual([SPEECH_RATE]);
+    expect(heard).toEqual([[SPEECH_RATE, ["nemo"]]]);
     await expect(d.receive(page, { id: "a", part: 3, data: "" })).rejects.toThrow("missing"); // it is over
   });
   test("two pages at once do not mix", async () => {

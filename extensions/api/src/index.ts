@@ -221,8 +221,8 @@ export interface SpeechAccess {
   install(): Promise<void>;
   /** Somebody starts to speak: get ready. */
   warm(): void;
-  /** Somebody speaks (one channel, `rate` samples a second). */
-  listen(rate: number): SpeechTake;
+  /** Somebody speaks (one channel, `rate` samples a second). `words`: names it may hear, to spell them right. */
+  listen(rate: number, words: readonly string[]): SpeechTake;
 }
 
 /** What one person says in one go. */

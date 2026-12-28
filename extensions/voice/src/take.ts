@@ -45,7 +45,7 @@ export class Take implements SpeechTake {
   private before: string[] = [];
   private shown: string[] = [];
 
-  constructor(private readonly rate: number, private readonly read: (samples: Int16Array) => Promise<Heard>) {}
+  constructor(private readonly rate: number, private readonly read: (samples: Int16Array) => Promise<Heard>, private readonly corrected: (text: string) => string = (t) => t) {}
 
   push(samples: Int16Array): void {
     this.parts.push(samples);
@@ -62,7 +62,7 @@ export class Take implements SpeechTake {
     return this.joined(await this.reading());
   }
   private joined(last: string): string {
-    return [...this.settled, last].filter(Boolean).join(" ");
+    return this.corrected([...this.settled, last].filter(Boolean).join(" "));
   }
 
   /** Reads what is not settled yet, settles the sentences that are over, and gives the rest. */

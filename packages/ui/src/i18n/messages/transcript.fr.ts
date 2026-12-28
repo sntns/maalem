@@ -228,6 +228,7 @@ export const transcriptFr = {
     done: "A fait : {what}",
     approved: "Approuvé par {name} : {what}",
     failed: "N'a pas pu {what} : {message}",
+    refused: "Refusé : {what}",
     fromSession: "Session « {title} »",
     open: "Ouvrir",
     action: {
@@ -237,6 +238,7 @@ export const transcriptFr = {
       close: "fermer « {title} »",
       deliver: "livrer le travail de « {title} »",
       pr_merge: "fusionner la pull request de « {title} »",
+      unknown: "agir sur « {title} »",
     },
   },
 };

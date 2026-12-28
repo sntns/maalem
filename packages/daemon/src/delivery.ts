@@ -58,15 +58,25 @@ export async function inspectMount(m: GitMount): Promise<Inspection> {
 }
 
 /**
- * What removing this worktree would lose: files not committed, and commits of its branch that no other branch and no remote-tracking
- * branch holds (pushed or merged work is saved). Throws when the worktree cannot be read.
+ * What removing this worktree would lose: every file not committed (each untracked file counted), and commits of its branch or of its
+ * HEAD (a detached one too) that no other local branch and no remote-tracking branch of a configured remote holds (pushed or merged
+ * work is saved; a stray ref under refs/remotes proves nothing). Throws when the worktree cannot be read.
  */
 export async function unsavedWork(m: GitMount): Promise<{ unpushed: number; uncommitted: number }> {
-  const [status, unpushed] = await Promise.all([
-    git(m.dir, ["status", "--porcelain=v1"]),
-    git(m.dir, ["rev-list", "--count", "HEAD", "--not", `--exclude=${m.branch}`, "--branches", "--remotes"]),
-  ]);
+  const [status, remotes] = await Promise.all([git(m.dir, ["status", "--porcelain=v1", "-uall"]), git(m.dir, ["remote"])]);
+  const trusted = remotes.split("\n").map((r) => r.trim()).filter(Boolean).map((r) => `--remotes=${r}/*`);
+  const unpushed = await git(m.dir, ["rev-list", "--count", "--ignore-missing", "HEAD", `refs/heads/${m.branch}`, "--not", `--exclude=${m.branch}`, "--branches", ...trusted]);
   return { unpushed: Number(unpushed.trim()) || 0, uncommitted: status.trim() ? status.trim().split("\n").length : 0 };
+}
+
+/**
+ * What a local merge of this worktree would take: the commit its branch points at, and the files that branch changes since it left
+ * the source repository's checkout (what `merge` would bring in; uncommitted work is not merged, so not counted).
+ */
+export async function branchFacts(m: GitMount): Promise<{ head: string; files: string[] }> {
+  const head = (await git(m.repoRoot, ["rev-parse", "--verify", `refs/heads/${m.branch}^{commit}`])).trim();
+  const files = await git(m.repoRoot, ["diff", "--name-only", "--no-renames", "-z", `HEAD...${head}`]);
+  return { head, files: files.split("\0").filter(Boolean) };
 }
 
 /** Commit everything in the worktree (what the agent left, ignoring what .gitignore ignores). */

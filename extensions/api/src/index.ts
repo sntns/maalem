@@ -139,10 +139,18 @@ export interface PullRequestStatus {
   draft: boolean;
   head: string;
   base: string;
-  checks: { name: string; status: "success" | "failure" | "pending" | "neutral" }[];
+  /** `skipped`: did not run (skipped, stale, manual): never a pass. */
+  checks: { name: string; status: "success" | "failure" | "pending" | "neutral" | "skipped" }[];
   /** null = unknown / still being computed. */
   mergeable: boolean | null;
   approvals: number;
+  /** The commit the branch points at (a merge is pinned to it). */
+  headSha?: string;
+  /** The forge's verdict on merging when it gives one: `clean` = every rule of the target branch is met. */
+  mergeState?: string;
+  /** Paths the pull request changes; `filesComplete` false when the forge cut the list. */
+  files: string[];
+  filesComplete: boolean;
 }
 
 /** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
@@ -151,7 +159,8 @@ export interface PullRequestAccess {
   numberOf(url: string): number | undefined;
   /** Every call runs for the repository whose checkout is `dir`. */
   status(dir: string, number: number): Promise<PullRequestStatus>;
-  merge(dir: string, number: number, method: "merge" | "squash" | "rebase"): Promise<void>;
+  /** `sha`: only if the branch still points there. */
+  merge(dir: string, number: number, method: "merge" | "squash" | "rebase", sha?: string): Promise<void>;
   mergeMethods: readonly ("merge" | "squash" | "rebase")[];
 }
 

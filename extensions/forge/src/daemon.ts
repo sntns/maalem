@@ -29,24 +29,26 @@ function repoDir(req: ExtRequest, id: string): string {
  * their name since the forge sees only the machine's account. Merging and closing are admin-only: they cannot be undone
  * from here and they act with the machine's credentials.
  */
-export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter; /** A pull request URL of this forge; its first group is the number. */ prUrl: RegExp }): DaemonExtension {
+export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter; /** The number of a pull request URL of this forge (its host checked), else undefined. */ prNumber: (url: string) => number | undefined }): DaemonExtension {
   const { adapter } = opts;
   // the daemon's own reads and merges (an agent following its pull request): the same adapter as the panel, no second client
   const pullRequests: PullRequestAccess = {
     mergeMethods: adapter.capabilities.mergeMethods,
-    numberOf(url) {
-      const n = Number(opts.prUrl.exec(url)?.[1]);
-      return Number.isInteger(n) && n > 0 ? n : undefined;
-    },
+    numberOf: (url) => opts.prNumber(url),
     async status(dir, number) {
       const av = await adapter.available();
       if (!av.ok) throw new Error(av.reason);
       const pr = await adapter.detail(dir, number);
-      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, base: pr.base, checks: pr.checks.map((c) => ({ name: c.name, status: c.status })), mergeable: pr.mergeable, approvals: pr.approvals };
+      return {
+        number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, base: pr.base,
+        checks: pr.checks.map((c) => ({ name: c.name, status: c.skipped ? "skipped" : c.status })), mergeable: pr.mergeable, approvals: pr.approvals,
+        ...(pr.headSha ? { headSha: pr.headSha } : {}), ...(pr.mergeState ? { mergeState: pr.mergeState } : {}),
+        files: pr.files.map((f) => f.path), filesComplete: pr.filesComplete === true,
+      };
     },
-    async merge(dir, number, method) {
+    async merge(dir, number, method, sha) {
       if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
-      await adapter.merge(dir, number, method);
+      await adapter.merge(dir, number, method, sha);
     },
   };
   const admin = (req: ExtRequest, what: string) => {

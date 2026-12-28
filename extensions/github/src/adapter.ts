@@ -30,13 +30,25 @@ export function toSummary(p: any): PrSummary {
   };
 }
 
+/** The number of a pull request URL of github.com, else undefined. */
+export function githubPrNumber(url: string): number | undefined {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.hostname !== "github.com") return undefined;
+    const n = Number(/^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(u.pathname)?.[1]);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function toCheck(c: any): PrCheck {
   const status: PrCheck["status"] =
     c.status !== "completed" ? "pending"
     : c.conclusion === "success" ? "success"
     : ["failure", "timed_out", "cancelled", "action_required", "startup_failure"].includes(c.conclusion) ? "failure"
     : "neutral";
-  return { name: c.name, status, ...(c.html_url ? { url: c.html_url } : {}) };
+  return { name: c.name, status, ...(c.html_url ? { url: c.html_url } : {}), ...(status === "neutral" && ["skipped", "stale"].includes(c.conclusion) ? { skipped: true } : {}) };
 }
 
 const VERDICT = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", COMMENTED: "commented", DISMISSED: "dismissed" } as const;
@@ -106,6 +118,9 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
         files: (files as any[]).map((f) => ({ path: f.filename, adds: f.additions, dels: f.deletions })),
         comments: toComments(issue, inline, reviews),
         mergeable: pr.merged_at ? false : (pr.mergeable ?? null),
+        headSha: sha,
+        ...(typeof pr.mergeable_state === "string" ? { mergeState: pr.mergeable_state } : {}),
+        filesComplete: typeof pr.changed_files === "number" && pr.changed_files === (files as any[]).length,
         approvals: countApprovals(reviews),
       };
     },
@@ -120,8 +135,8 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
       const event = { approve: "APPROVE", request_changes: "REQUEST_CHANGES", comment: "COMMENT" }[r.verdict];
       await call(dir, "POST", P(`pulls/${n}/reviews`), { body: { event, ...(r.body ? { body: r.body } : {}), commit_id: await headSha(dir, n) } });
     },
-    async merge(dir, n, method: MergeMethod) {
-      await call(dir, "PUT", P(`pulls/${n}/merge`), { body: { merge_method: method } });
+    async merge(dir, n, method: MergeMethod, sha?: string) {
+      await call(dir, "PUT", P(`pulls/${n}/merge`), { body: { merge_method: method, ...(sha ? { sha } : {}) } });
     },
     async close(dir, n) {
       await call(dir, "PATCH", P(`pulls/${n}`), { body: { state: "closed" } });

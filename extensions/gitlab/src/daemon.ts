@@ -1,6 +1,6 @@
 import { createForgeExtension } from "@maalem/ext-forge";
 import { defineExtension } from "@maalem/ext-api";
-import { defaultOptions, gitlabAdapter } from "./adapter.js";
+import { defaultOptions, gitlabAdapter, gitlabPrNumber } from "./adapter.js";
 
 let hosts: string[] = [];
 
@@ -11,7 +11,7 @@ const forge = createForgeExtension({
   version: "0.1.0",
   description: "Merge requests of the workspace repositories hosted on GitLab: follow, comment (also on lines), review, approve, merge. Needs GITLAB_TOKEN in the daemon's environment.",
   adapter: gitlabAdapter(defaultOptions(() => hosts)),
-  prUrl: /\/-\/merge_requests\/(\d+)(?:[/?#]|$)/,
+  prNumber: gitlabPrNumber(() => hosts),
 });
 
 export default defineExtension({

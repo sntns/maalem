@@ -34,6 +34,8 @@ export interface PrCheck {
   name: string;
   status: "success" | "failure" | "pending" | "neutral";
   url?: string;
+  /** It did not run (skipped, stale, manual): shown as neutral, never counted as a pass. */
+  skipped?: boolean;
 }
 
 export interface PrFile {
@@ -52,6 +54,12 @@ export interface PrDetail extends PrSummary {
   /** null = unknown / still being computed. */
   mergeable: boolean | null;
   approvals: number;
+  /** The commit the pull request's branch points at. */
+  headSha?: string;
+  /** The forge's own verdict on merging: `clean` when every rule of the target branch is met (GitHub's mergeable_state; GitLab's "mergeable" maps to it). */
+  mergeState?: string;
+  /** `files` lists every changed file (false: the forge cut the list). */
+  filesComplete?: boolean;
 }
 
 export type MergeMethod = "merge" | "squash" | "rebase";
@@ -76,6 +84,7 @@ export interface ForgeAdapter {
   /** A comment on a line of the diff. The adapter looks up whatever commit reference the forge needs. */
   inline(dir: string, number: number, c: { path: string; line: number; side: "old" | "new"; body: string }): Promise<void>;
   review(dir: string, number: number, r: { verdict: Verdict; body: string }): Promise<void>;
-  merge(dir: string, number: number, method: MergeMethod): Promise<void>;
+  /** `sha`: merge only if the branch still points there (the forge refuses otherwise). */
+  merge(dir: string, number: number, method: MergeMethod, sha?: string): Promise<void>;
   close(dir: string, number: number): Promise<void>;
 }

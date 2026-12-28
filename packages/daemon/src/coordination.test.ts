@@ -554,4 +554,13 @@ describe("Coordinator: an agent's request approved", () => {
     expect(prompts.a!.at(-1)).toBe("The human approved your request h1: done");
     expect(() => coord.decide("h1", "approve", undefined, undefined, "admin")).toThrow("already decided");
   });
+  test("an executor that throws leaves a failed outcome and tells the agent; nothing is left unhandled", async () => {
+    const { coord, store, prompts } = setup();
+    (coord as any).host.control = { call: async () => "", run: async () => { throw new Error("the store is locked"); } };
+    store.coordination.insertHandoff({ id: "h2", kind: "action", from: "a", text: "{}", summary: "archive session b", status: "pending", createdAt: NOW });
+    coord.decide("h2", "approve", undefined, undefined, "admin");
+    await tick();
+    expect(store.coordination.getHandoff("h2")).toMatchObject({ status: "approved", outcome: "failed", result: "the store is locked" });
+    expect(prompts.a!.at(-1)).toBe("The human approved your request h2, but it could not run: the store is locked");
+  });
 });

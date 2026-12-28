@@ -263,6 +263,24 @@ describe("unsavedWork", () => {
     await mergeLocal(m, "merge");
     expect((await unsavedWork(m)).unpushed).toBe(0); // in main now
   });
+  test("counts each untracked file, commits left on a detached HEAD, and trusts only the refs of configured remotes", async () => {
+    const { m } = await fixture();
+    execFileSync("mkdir", ["-p", path.join(m.dir, "new")]);
+    writeFileSync(path.join(m.dir, "new", "a.txt"), "a\n");
+    writeFileSync(path.join(m.dir, "new", "b.txt"), "b\n");
+    expect((await unsavedWork(m)).uncommitted).toBe(2);
+    await commitAll(m, "add new");
+    await pushBranch(m, "origin");
+    // a commit on a detached HEAD: the branch is pushed, the work is not
+    sh(m.dir, "checkout", "-q", "--detach");
+    writeFileSync(path.join(m.dir, "c.txt"), "c\n");
+    sh(m.dir, "add", ".");
+    sh(m.dir, "commit", "-q", "-m", "detached");
+    expect((await unsavedWork(m)).unpushed).toBe(1);
+    // a ref under refs/remotes of a remote nobody configured proves nothing
+    sh(m.dir, "update-ref", "refs/remotes/ghost/keep", "HEAD");
+    expect((await unsavedWork(m)).unpushed).toBe(1);
+  });
   test("a worktree that cannot be read says so (the removal is then refused)", async () => {
     await expect(unsavedWork({ dir: path.join(root, "nope"), repoRoot: root, branch: "x", base: "y" })).rejects.toThrow();
   });

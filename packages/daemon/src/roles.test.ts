@@ -254,4 +254,89 @@ describe("a member and the tools agents use", () => {
     await member.ask({ t: "handoff_decide", id: h.id, decision: "reject", reason: "not now" });
     expect(app.store.coordination.getHandoff(h.id)!.status).toBe("rejected");
   });
+  const plan = (o: Partial<StartPlan> = {}): StartPlan => ({ repos: [app.repoById(repoId)], workspace: app.workspaceById(w), racers: [{ agent: "claude-code" }], isRace: false, options: {}, prompt: "hello", ...o });
+  const pending = (from: Session) => app.store.coordination.listHandoffs().filter((x) => x.from === from.id && x.status === "pending");
+  async function hersWithChild(childOwner: UserInfo, key: string): Promise<{ hers: Session; c: Session }> {
+    const known = new Set(app.sessions.keys());
+    await member.ask({ t: "create", workspaceId: w });
+    const hers = [...app.sessions.values()].find((x) => !known.has(x.id))!;
+    await waitFor(() => hers.state === "idle");
+    const [c] = await app.startPlanned(plan(), childOwner, { fail: () => {}, parentId: hers.id, spawnKey: key, promptBy: `agent:${hers.id}` });
+    await waitFor(() => c!.state === "working"); // turns stay open here
+    return { hers, c: c! };
+  }
+
+  test("she cannot approve a merge her session asks for: merging is an admin's", async () => {
+    const { hers, c } = await hersWithChild(member.user, "m1");
+    expect(await app.coordinator.call(hers.id, "session_deliver", { id: c.id, mount: c.mounts[0]!.name, step: "merge", message: "m" })).toContain("Waiting for the human");
+    const h = pending(hers).at(-1)!;
+    await expect(member.ask({ t: "handoff_decide", id: h.id, decision: "approve" })).rejects.toThrow("only an admin can approve a merge");
+    expect(app.store.coordination.getHandoff(h.id)!.status).toBe("pending");
+    await member.ask({ t: "handoff_decide", id: h.id, decision: "reject" });
+  });
+
+  test("she cannot approve closing a sub-session that is an admin's", async () => {
+    const { hers, c } = await hersWithChild(admin.user, "m2");
+    expect(await app.coordinator.call(hers.id, "session_close", { id: c.id })).toContain("Waiting for the human");
+    const h = pending(hers).at(-1)!;
+    await expect(member.ask({ t: "handoff_decide", id: h.id, decision: "approve" })).rejects.toThrow("may not act on that session");
+    expect(app.store.coordination.getHandoff(h.id)!.status).toBe("pending");
+    expect(c.state).not.toBe("closed");
+    await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+    await waitFor(() => app.store.coordination.getHandoff(h.id)!.outcome !== undefined);
+    expect(app.store.coordination.getHandoff(h.id)!.outcome).toBe("executed");
+    expect(c.state).toBe("closed");
+  });
+
+  test("an approved sub-session works for her, not for the admin who approved it", async () => {
+    const known = new Set(app.sessions.keys());
+    await member.ask({ t: "create", workspaceId: w });
+    const hers = [...app.sessions.values()].find((x) => !known.has(x.id))!;
+    await waitFor(() => hers.state === "idle");
+    await app.coordinator.call(hers.id, "session_create", { key: "own", prompt: "x" });
+    const h = pending(hers).at(-1)!;
+    await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+    await waitFor(() => app.store.coordination.getHandoff(h.id)!.outcome !== undefined);
+    const c = [...app.sessions.values()].find((x) => x.parentId === hers.id)!;
+    expect(c.createdBy).toBe("ana");
+    expect(hers.events.filter((e) => e.kind === "agent_action").at(-1)!.data).toMatchObject({ action: "create", onBehalfOf: "ana", approvedBy: admin.user.id });
+  });
+
+  test("her session never acts alone, even in a mode an admin granted it", async () => {
+    const known = new Set(app.sessions.keys());
+    await member.ask({ t: "create", workspaceId: w });
+    const hers = [...app.sessions.values()].find((x) => !known.has(x.id))!;
+    await waitFor(() => hers.state === "idle");
+    await admin.ask({ t: "session_config", session: hers.id, configId: "mode", value: "bypassPermissions" });
+    expect(hers.permissionMode).toBe("bypassPermissions");
+    expect(hers.unattended()).toBe(false);
+    expect(await app.coordinator.call(hers.id, "session_create", { key: "alone?", prompt: "x" })).toContain("Waiting for the human");
+  });
+
+  test("pr_status reads any session of her workspace, and none of another", async () => {
+    const known = new Set(app.sessions.keys());
+    await member.ask({ t: "create", workspaceId: w });
+    const hers = [...app.sessions.values()].find((x) => !known.has(x.id))!;
+    await waitFor(() => hers.state === "idle");
+    const mine = new Set(app.sessions.keys());
+    await admin.ask({ t: "create", workspaceId: w });
+    const his = [...app.sessions.values()].find((x) => !mine.has(x.id))!;
+    await waitFor(() => his.state === "idle");
+    // an admin's session of the same workspace: read (it has no pull request, which is what it says)
+    await expect(app.coordinator.call(hers.id, "pr_status", { id: his.id, mount: his.mounts[0]!.name })).rejects.toThrow("No pull request is recorded");
+    const repo2 = path.join(root, "web");
+    mkdirSync(repo2);
+    const git = (...a: string[]) => execFileSync("git", ["-C", repo2, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(repo2, "b.txt"), "two\n");
+    git("add", ".");
+    git("commit", "-qm", "init");
+    const w2 = app.workspaceFor([(await app.registerRepo(repo2)).id], "elsewhere");
+    expect(w2).not.toBe(w);
+    const before = new Set(app.sessions.keys());
+    await admin.ask({ t: "create", workspaceId: w2 });
+    const far = [...app.sessions.values()].find((x) => !before.has(x.id))!;
+    await waitFor(() => far.state === "idle");
+    await expect(app.coordinator.call(hers.id, "pr_status", { id: far.id, mount: far.mounts[0]!.name })).rejects.toThrow("Unknown session in your workspace");
+  });
 });

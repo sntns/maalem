@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { MAX_PEER_HOPS, describeGate, isAdminRole, turnHop, type AgentAction, type HandoffInfo, type UserInfo } from "@maalem/protocol";
 import type { PullRequestAccess, PullRequestStatus } from "@maalem/ext-api";
-import { ActionRefused, actionTarget, capChildMode, checkClose, checkRemovable, sessionNodes, spawnedByKey, type SpawnSlots, type WorkFacts } from "./agent-actions.js";
+import { ActionRefused, actionTarget, capChildMode, checkClose, checkRemovable, localMergeBlockers, prMergeBlockers, scriptsNamedIn, sessionNodes, spawnedByKey, type SpawnSlots, type WorkFacts } from "./agent-actions.js";
+import { can } from "./auth.js";
 import type { ChecksPolicy } from "./checks-policy.js";
 import type { DeliveryService } from "./delivery.js";
 import { deliverOwn, mergeBranch, recorded } from "./delivery-steps.js";
 import type { McpTool } from "./mcp.js";
-import type { AgentVia, Session } from "./session.js";
+import type { AgentVia, Mount, Session } from "./session.js";
 import type { StartRequest } from "./start-sessions.js";
 import type { Store } from "./store.js";
 
@@ -15,6 +16,18 @@ import type { Store } from "./store.js";
  * pull requests. Who may act on what is `agent-actions.ts`; this gathers the facts, decides whether the agent may act alone (only an
  * unattended session, by a person's grant, and for a merge only when every check says so), runs the step through the same code the
  * pages use, or holds it as an `action` handoff for a person, and audits both (`agent_action`).
+ *
+ * Merges are where an agent could grade its own work, so they have rules of their own:
+ * - a pull request merges alone only when the caller is unattended and `prMergeBlockers` finds nothing: open, at least one check
+ *   passed and none pending, failed or skipped, the forge says it can merge and (when it tells) its merge state is `clean`, every
+ *   changed file is known and none is CI configuration (`.github/**`, `.gitlab-ci.yml`, `.gitlab/**`, … : the agent could have made
+ *   its own CI pass), and the workspace's checks gate is green;
+ * - a local merge alone needs the workspace to require its checks, green, and a branch that changes neither CI configuration nor a
+ *   file the checks' commands run from (`localMergeBlockers`, `scriptsNamedIn`);
+ * - the head a decision was made on is pinned: a held request stores it (and the verdict), the card shows it, and right before the
+ *   merge everything is read again: alone, every condition again; approved, the head and the verdict must be what the person saw,
+ *   or it fails with "facts changed, ask again". A forge merge is sent with that head (`sha`), so a push in between makes the forge
+ *   refuse it. Nothing is merged while the target session is working.
  */
 
 const MAX_TEXT = 20_000;
@@ -113,6 +126,10 @@ export interface AgentControlHost {
   /** planStart with this request as `me`, then app.startPlanned (no grant: an agent's mode is nobody's). */
   start(req: StartRequest, me: UserInfo, o: { parentId: string; spawnKey: string; promptBy: string; via: AgentVia }): Promise<Session[]>;
   closeSession(s: Session, remove: boolean): Promise<void>;
+  /** The commit a local merge of this repository would take, and the files it changes against the source repository's checkout. */
+  branchFacts(s: Session, mount: Mount): Promise<{ head: string; files: string[] }>;
+  /** The commands of the workspace's checks. */
+  checkCommands(workspaceId: string): string[];
   /** By repository: what removing the session would lose (throws when it cannot be read). */
   unsavedWork(s: Session): Promise<WorkFacts[]>;
   delivery: Pick<DeliveryService, "commit" | "push" | "pullRequest" | "merge">;
@@ -126,7 +143,17 @@ interface Assessment {
   target?: Session;
   alone: boolean;
   card: string;
+  /** A merge: the head it was assessed on and whether nothing kept it from going alone, kept with a held request. */
+  pin?: Pin;
 }
+/** What a merge decision was made on. */
+interface Pin {
+  headSha: string;
+  green: boolean;
+}
+const FACTS_CHANGED = "facts changed since the human was asked (the head or the checks): ask again";
+const busy = (t: Session) => t.state === "working" || t.state === "waiting-approval";
+const short = (sha: string) => (sha ? line(sha, 41).slice(0, 12) : "unknown");
 
 const str = (args: Record<string, unknown>, k: string, max = MAX_TEXT, optional = false): string | undefined => {
   const v = args[k];
@@ -178,8 +205,8 @@ export function parseAction(tool: string, args: Record<string, unknown>): Action
 
 const ACTION_OF: Record<ActionArgs["action"], AgentAction> = { create: "create", prompt: "prompt", stop: "stop", close: "close", deliver: "deliver", pr_merge: "pr_merge" };
 
-/** A pull request's checks pass only when there is at least one and none is pending or failed (an empty list is not green). */
-export const checksGreen = (checks: PullRequestStatus["checks"]): boolean => checks.length > 0 && checks.every((c) => c.status === "success" || c.status === "neutral");
+/** A pull request's checks pass only when at least one passed and none is pending, failed or skipped (as `prMergeBlockers` reads them). */
+export const checksGreen = (checks: PullRequestStatus["checks"]): boolean => checks.some((c) => c.status === "success") && checks.every((c) => c.status === "success" || c.status === "neutral");
 
 export class AgentControl {
   constructor(private host: AgentControlHost) {}
@@ -252,35 +279,57 @@ export class AgentControl {
       case "deliver": {
         mountOf(a.mount);
         if (a.step !== "merge") return { target: t, alone: unattended, card: `Session ${who} asks to ${a.step === "pr" ? "open a pull request for" : a.step} the work of ${of} in ${a.mount}.` };
-        const gate = this.host.checksPolicy.gate(t, a.mount);
-        const gateText = !gate ? "the workspace does not require its checks" : gate.ok ? "the workspace's checks are green" : `the workspace's checks are not green (${describeGate(gate)})`;
-        return { target: t, alone: unattended && !!gate?.ok, card: `Session ${who} asks to merge the branch of ${of} in ${a.mount} into the source repository: ${gateText}.` };
+        const f = await this.localMerge(t, mountOf(a.mount));
+        const why = f.blockers.length ? `it waits for the human because ${f.blockers.join("; ")}` : "nothing keeps it from going alone";
+        return { target: t, alone: unattended && !f.blockers.length, card: `Session ${who} asks to merge the branch of ${of} in ${a.mount} (head ${short(f.head)}) into the source repository: ${why}.`, pin: { headSha: f.head, green: !f.blockers.length } };
       }
       case "pr_merge": {
-        const m = mountOf(a.mount);
-        const { forge, status } = await this.pr(t, m.name, m.repoRoot);
-        const gate = this.host.checksPolicy.gate(t, a.mount);
-        const gateOk = !gate || gate.ok;
-        const green = checksGreen(status.checks);
-        const facts = [
-          `checks: ${status.checks.length ? status.checks.map((c) => `${line(c.name, 40)} ${c.status}`).join(", ") : "none reported"}`,
-          `the forge says it ${status.mergeable === true ? "can merge" : status.mergeable === false ? "cannot merge" : "has not decided whether it can merge"}`,
-          `workspace checks: ${!gate ? "not required" : gate.ok ? "green" : `not green (${describeGate(gate)})`}`,
-        ];
+        const f = await this.prMerge(t, mountOf(a.mount));
+        const { status } = f;
         if (status.state !== "open") throw new ActionRefused(`Pull request #${status.number} is ${status.state}.`);
-        return { target: t, alone: unattended && green && status.mergeable === true && gateOk, card: `Session ${who} asks to merge pull request #${status.number} (${forge}, ${a.method}) of ${of}: ${facts.join("; ")}.` };
+        const facts = [
+          `head ${short(status.headSha ?? "")}`,
+          `checks: ${status.checks.length ? status.checks.map((c) => `${line(c.name, 40)} ${c.status}`).join(", ") : "none reported"}`,
+          `the forge says it ${status.mergeable === true ? "can merge" : status.mergeable === false ? "cannot merge" : "has not decided whether it can merge"}${status.mergeState ? ` (${line(status.mergeState, 20)})` : ""}`,
+          `workspace checks: ${!f.gate ? "not required" : f.gate.ok ? "green" : `not green (${describeGate(f.gate)})`}`,
+          f.blockers.length ? `it waits for the human because ${f.blockers.join("; ")}` : "nothing keeps it from going alone",
+        ];
+        return { target: t, alone: unattended && !f.blockers.length, card: `Session ${who} asks to merge pull request #${status.number} (${f.forge}, ${a.method}) of ${of}: ${facts.join("; ")}.`, pin: { headSha: status.headSha ?? "", green: !f.blockers.length } };
       }
     }
   }
 
   /** The pull request recorded for this session's repository, and where it stands. */
-  private async pr(t: Session, mountName: string, dir: string): Promise<{ forge: string; number: number; access: PullRequestAccess; status: PullRequestStatus }> {
-    const url = this.host.store.sessions.getDelivery(t.id, mountName).prUrl;
+  /**
+   * The pull request recorded for this session's repository, and where it stands. It must be that one: the forge's own URL for it is
+   * the recorded one and its head is the session's branch (a number alone could name another repository's pull request).
+   */
+  private async pr(t: Session, m: Mount): Promise<{ forge: string; number: number; access: PullRequestAccess; status: PullRequestStatus }> {
+    const url = this.host.store.sessions.getDelivery(t.id, m.name).prUrl;
     if (!url) throw new ActionRefused("No pull request is recorded for that repository: open one with session_deliver (step pr).");
     const found = this.host.pullRequest(url);
     if (!found) throw new ActionRefused("No enabled forge extension knows that pull request.");
-    const status = await found.access.status(dir, found.number).catch((e) => { throw new ActionRefused(`The forge could not be read: ${msg(e)}`); });
+    const status = await found.access.status(m.repoRoot, found.number).catch((e) => { throw new ActionRefused(`The forge could not be read: ${msg(e)}`); });
+    const same = (x: string) => x.trim().replace(/\/+$/, "");
+    if (same(status.url) !== same(url) || status.head !== m.branch) throw new ActionRefused(`That is not the pull request of this session: the forge answers for ${line(status.url, 100)} on ${line(status.head, 60)}, not ${line(url, 100)} on ${m.branch}.`);
     return { forge: found.extension, number: found.number, access: found.access, status };
+  }
+
+  /** A pull request merge as it stands now: the pull request and why an agent could not merge it alone. */
+  private async prMerge(t: Session, m: Mount) {
+    const pr = await this.pr(t, m);
+    const gate = this.host.checksPolicy.gate(t, m.name);
+    const { status } = pr;
+    const blockers = prMergeBlockers({ state: status.state, checks: status.checks, mergeable: status.mergeable, mergeState: status.mergeState, files: status.files, filesComplete: status.filesComplete, gateOk: !gate || gate.ok });
+    if (!status.headSha) blockers.push("the forge did not give the head commit");
+    return { ...pr, gate, blockers };
+  }
+
+  /** A local merge as it stands now: the head it would take and why an agent could not merge it alone. */
+  private async localMerge(t: Session, m: Mount): Promise<{ head: string; blockers: string[] }> {
+    const facts = await this.host.branchFacts(t, m).catch((e) => { throw new ActionRefused(`The branch could not be read: ${msg(e)}`); });
+    const scripts = scriptsNamedIn(t.workspaceId ? this.host.checkCommands(t.workspaceId) : []);
+    return { head: facts.head, blockers: localMergeBlockers({ gate: this.host.checksPolicy.gate(t, m.name), files: facts.files, scripts }) };
   }
 
   private async prStatus(caller: Session, id: string, mountName: string): Promise<string> {
@@ -289,7 +338,7 @@ export class AgentControl {
     if (!t || t.workspaceId !== caller.workspaceId || t.reviewOf) throw new ActionRefused("Unknown session in your workspace. Use the ids session_list returns.");
     const m = t.mounts.find((x) => x.name === mountName);
     if (!m) throw new ActionRefused(`No repository "${line(mountName, 60)}" in that session.`);
-    const { forge, status } = await this.pr(t, m.name, m.repoRoot);
+    const { forge, status } = await this.pr(t, m);
     const gate = this.host.checksPolicy.gate(t, m.name);
     return [
       `Pull request #${status.number} (${forge}): ${status.state}${status.draft ? ", draft" : ""}, ${line(status.head, 80)} into ${line(status.base, 80)}, ${status.approvals} approval(s).`,
@@ -305,7 +354,7 @@ export class AgentControl {
     const id = randomUUID().slice(0, 8);
     const h: HandoffInfo = {
       id, kind: "action", from: caller.id, ...(facts.target ? { to: facts.target.id } : {}), ...(caller.workspaceId ? { workspaceId: caller.workspaceId } : {}), ...(caller.taskId ? { taskId: caller.taskId } : {}),
-      text: JSON.stringify(a, null, 2), summary: facts.card, status: "pending", createdAt: Date.now(),
+      text: JSON.stringify(facts.pin ? { ...a, ...facts.pin } : a, null, 2), summary: facts.card, status: "pending", createdAt: Date.now(),
     };
     this.host.store.coordination.insertHandoff(h, a.action === "create" ? a.key : undefined);
     caller.note("agent_action", { id, action: ACTION_OF[a.action], ...(facts.target ? { target: facts.target.id } : {}), by: `agent:${caller.id}`, onBehalfOf: owner.id, held: id });
@@ -324,13 +373,23 @@ export class AgentControl {
     const approver = this.host.user(approverId);
     if (!caller || caller.state === "closed") return finish("failed", "the session that asked is closed");
     if (!approver || approver.revoked) return finish("failed", "unknown approver");
+    let a: ActionArgs | undefined;
     try {
-      const stored = JSON.parse(h.text) as ActionArgs;
-      const a = parseAction(toolOf(stored), toolArgs(stored));
+      const stored = JSON.parse(h.text) as ActionArgs & Partial<Pin>;
+      a = parseAction(toolOf(stored), toolArgs(stored));
+      this.mayApprove(h, approver);
       await this.assess(caller, a, approver);
-      return finish("executed", await this.execute(caller, a, approver, h.id, approver.id));
     } catch (e) {
+      // refused before it ran: recorded on the caller too, so the waiting row of its transcript ends
+      caller.note("agent_action", { id: h.id, action: a ? ACTION_OF[a.action] : "create", ...(a && "target" in a ? { target: a.target } : {}), by: `agent:${caller.id}`, onBehalfOf: caller.createdBy ?? approver.id, approvedBy: approver.id, failed: true, message: msg(e).slice(0, 300) });
       return finish("failed", msg(e));
+    }
+    try {
+      const stored = JSON.parse(h.text) as Partial<Pin>;
+      const pin = isMerge(a) ? { headSha: typeof stored.headSha === "string" ? stored.headSha : "", green: stored.green === true } : undefined;
+      return finish("executed", await this.execute(caller, a, approver, h.id, approver.id, pin));
+    } catch (e) {
+      return finish("failed", msg(e)); // execute() recorded it
     }
   }
 
@@ -342,12 +401,12 @@ export class AgentControl {
   }
 
   /** Runs the step as `me` (the owner when alone, the approver otherwise) and audits it on the caller, failures included. */
-  private async execute(caller: Session, a: ActionArgs, me: UserInfo, id: string, approvedBy?: string): Promise<string> {
+  private async execute(caller: Session, a: ActionArgs, me: UserInfo, id: string, approvedBy?: string, pin?: Pin): Promise<string> {
     const owner = caller.createdBy ?? me.id;
     const audit = (extra: { failed?: boolean; message?: string }) =>
       caller.note("agent_action", { id, action: ACTION_OF[a.action], ...("target" in a ? { target: a.target } : {}), by: `agent:${caller.id}`, onBehalfOf: owner, ...(approvedBy ? { approvedBy } : {}), ...extra });
     try {
-      const text = await this.step(caller, a, me);
+      const text = await this.step(caller, a, me, pin);
       audit({ message: text.slice(0, 300) });
       return text;
     } catch (e) {
@@ -356,7 +415,47 @@ export class AgentControl {
     }
   }
 
-  private async step(caller: Session, a: ActionArgs, me: UserInfo): Promise<string> {
+  /**
+   * Right before a merge, the facts read again. Alone (no pin): every condition must still hold. Approved: the head and the verdict
+   * must be those the person saw; anything else is a new decision to ask for.
+   */
+  private recheck(pin: Pin | undefined, now: { head: string; blockers: string[] }): void {
+    if (!pin) {
+      if (now.blockers.length) throw new ActionRefused(`It cannot merge without the human now: ${now.blockers.join("; ")}`);
+      return;
+    }
+    if (!pin.headSha || pin.headSha !== now.head || pin.green !== !now.blockers.length) throw new ActionRefused(FACTS_CHANGED);
+  }
+
+  /**
+   * Who may approve a held request: the person the asking session works for or an admin (the handler checks that), who must also be
+   * allowed to do it themselves: a merge is an admin's, the rest needs the right to act on the target session.
+   */
+  mayApprove(h: HandoffInfo, me: UserInfo): void {
+    let a: ActionArgs;
+    try {
+      const stored = JSON.parse(h.text) as ActionArgs;
+      a = parseAction(toolOf(stored), toolArgs(stored));
+    } catch {
+      return; // run() fails it with the reason
+    }
+    if (isMerge(a) && !can.merge(me)) throw new ActionRefused("only an admin can approve a merge");
+    if (a.action === "create") return;
+    const t = this.host.session(a.target);
+    if (t) this.mayActOn(me, t, a);
+  }
+
+  /** `me` may do this to `t` themselves: what the pages would let them do. */
+  private mayActOn(me: UserInfo, t: Session, a: ActionArgs): void {
+    if (isMerge(a)) {
+      if (!can.merge(me)) throw new ActionRefused("only an admin can merge");
+      return;
+    }
+    const ok = a.action === "deliver" ? can.deliver(me, t.createdBy) : can.removeSession(me, t.createdBy);
+    if (!ok) throw new ActionRefused(`${me.name} may not act on that session: it is someone else's`);
+  }
+
+  private async step(caller: Session, a: ActionArgs, me: UserInfo, pin?: Pin): Promise<string> {
     const viaAgent = `agent:${caller.id}`;
     const via: AgentVia = { onBehalfOf: caller.createdBy ?? me.id, hop: turnHop(caller.events) + 1 };
     if (a.action === "create") {
@@ -367,7 +466,9 @@ export class AgentControl {
         const mode = capChildMode(a.mode, caller.unattended() ? caller.permissionMode : undefined);
         const options = { ...(a.model ? { model: a.model } : {}), ...(mode ? { mode } : {}) };
         const req = { t: "create", workspaceId: caller.workspaceId, prompt: a.prompt, ...(a.repos ? { repoIds: a.repos } : {}), ...(a.agent ? { agent: a.agent } : {}), ...(Object.keys(options).length ? { options } : {}) } as StartRequest;
-        const [child] = await this.host.start(req, me, { parentId: caller.id, spawnKey: a.key, promptBy: viaAgent, via });
+        // the sub-session works for the person the caller works for, whoever approved it (recorded as approvedBy)
+        const owner = this.owner(caller);
+        const [child] = await this.host.start(req, owner, { parentId: caller.id, spawnKey: a.key, promptBy: viaAgent, via });
         if (!child) throw new Error("no session was started");
         if (a.title) child.setTitle(line(a.title, 80), "agent");
         caller.note("session_spawned", { id: child.id, key: a.key, by: viaAgent, onBehalfOf: via.onBehalfOf });
@@ -380,10 +481,13 @@ export class AgentControl {
     }
     const t = this.host.session(a.target);
     if (!t) throw new Error("that session is gone");
+    this.mayActOn(me, t, a);
+    if (isMerge(a) && busy(t)) throw new ActionRefused(`${t.id} is working: merge once its turn is over`);
     switch (a.action) {
       case "prompt": {
-        const queued = t.state === "working" || t.state === "waiting-approval";
-        t.submit(a.text, viaAgent, [], via).catch((e) => console.warn(`[${caller.id}] prompt to ${t.id} not sent: ${msg(e)}`));
+        const queued = busy(t);
+        // waits until the prompt is on its way or queued (not for the turn): a refusal goes through the failed path
+        await new Promise<void>((resolve, reject) => void t.submit(a.text, viaAgent, [], via, resolve).then(resolve, reject));
         return queued ? `Queued for ${t.id}: it is working, it gets it next.` : `Sent to ${t.id}.`;
       }
       case "stop":
@@ -413,6 +517,9 @@ export class AgentControl {
           await deliverOwn({ me, sess: t, action: "pr", mount: a.mount, extra: { title: a.title!.slice(0, 200), viaAgent }, gate: { checks: this.host.checksPolicy } }, async (atomic, verify) => (url = await this.host.delivery.pullRequest(t.id, a.mount, a.title!, a.body ?? "", false, atomic, verify)));
           return `Opened ${url}. Follow its checks with pr_status.`;
         }
+        const m = t.mounts.find((x) => x.name === a.mount);
+        if (!m) throw new Error("unknown repository");
+        this.recheck(pin, await this.localMerge(t, m));
         await mergeBranch({ me, sess: t, mount: a.mount, message: a.message!, checks: this.host.checksPolicy, viaAgent }, (atomic, verify) => this.host.delivery.merge(t.id, a.mount, a.message!, false, author, atomic, verify));
         return `Merged ${a.mount} of ${t.id} into the source repository.`;
       }
@@ -420,16 +527,20 @@ export class AgentControl {
         if (!isAdminRole(me.role)) throw new Error("only an admin can merge a pull request");
         const m = t.mounts.find((x) => x.name === a.mount);
         if (!m) throw new Error("unknown repository");
-        const { forge, number, access, status } = await this.pr(t, m.name, m.repoRoot);
+        const f = await this.prMerge(t, m);
+        const { forge, number, access, status } = f;
         if (status.state !== "open") throw new Error(`pull request #${number} is ${status.state}`);
-        // the same gate and audit as the forge panel; no override
+        this.recheck(pin, { head: status.headSha ?? "", blockers: f.blockers });
+        // the same gate and audit as the forge panel; no override; pinned to the head that was checked
         this.host.checksPolicy.admitForgeLanding(t, m.name);
-        await recorded(t, "merge", m.name, me.id, { forge, message: `#${number} (${a.method})`, viaAgent }, () => access.merge(m.repoRoot, number, a.method));
+        await recorded(t, "merge", m.name, me.id, { forge, message: `#${number} (${a.method})`, viaAgent }, () => access.merge(m.repoRoot, number, a.method, status.headSha || undefined));
         return `Merged pull request #${number}.`;
       }
     }
   }
 }
+
+const isMerge = (a: ActionArgs) => a.action === "pr_merge" || (a.action === "deliver" && a.step === "merge");
 
 const TOOL_OF: Record<ActionArgs["action"], string> = { create: "session_create", prompt: "session_prompt", stop: "session_stop", close: "session_close", deliver: "session_deliver", pr_merge: "pr_merge" };
 /** The stored request as the arguments of the tool call it came from. */

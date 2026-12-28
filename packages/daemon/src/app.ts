@@ -25,7 +25,7 @@ import { Session, type SessionServices } from "./session.js";
 import { kickOff, planStart, startSessions, type PlanDeps, type StartPlan } from "./start-sessions.js";
 import { SpawnSlots, checkRemovable, sessionNodes } from "./agent-actions.js";
 import { AgentControl } from "./agent-control.js";
-import { unsavedWork } from "./delivery.js";
+import { branchFacts, unsavedWork } from "./delivery.js";
 import type { AgentVia } from "./session.js";
 import { lastActivity } from "./session-rules.js";
 import { Store, repoNameFromPath } from "./store.js";
@@ -535,6 +535,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     start: async (req, me, o) => startPlanned(await planStart(req, me, planDeps()), me, { ...o, fail: (e) => console.warn(`maalem: first prompt of a sub-session: ${e instanceof Error ? e.message : e}`) }),
     closeSession: (s, remove) => closeSession(s, remove),
     unsavedWork: (s) => Promise.all(s.mounts.map(async (m) => ({ mount: m.name, ...(await unsavedWork(m)) }))),
+    branchFacts: (_s, m) => branchFacts(m),
+    checkCommands: (workspaceId) => store.governance.listChecks().filter((c) => c.workspaceId === workspaceId).map((c) => c.command),
     delivery,
     checksPolicy,
     slots: new SpawnSlots(),

@@ -230,6 +230,7 @@ export const transcriptEn: typeof transcriptFr = {
     done: "Did: {what}",
     approved: "Approved by {name}: {what}",
     failed: "Could not {what}: {message}",
+    refused: "Refused: {what}",
     fromSession: "Session \"{title}\"",
     open: "Open",
     action: {
@@ -239,6 +240,7 @@ export const transcriptEn: typeof transcriptFr = {
       close: "close \"{title}\"",
       deliver: "deliver the work of \"{title}\"",
       pr_merge: "merge the pull request of \"{title}\"",
+      unknown: "act on \"{title}\"",
     },
   },
 };

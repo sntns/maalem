@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionEvent } from "@maalem/protocol";
-import { AGENT_LIMITS, ActionRefused, SpawnSlots, actionTarget, ancestors, capChildMode, checkClose, checkRemovable, depthOf, rootOf, sessionNodes, spawnedByKey, spawnedThisTurn, type CreateRequest, type SessionNode } from "./agent-actions.js";
+import { AGENT_LIMITS, ActionRefused, SpawnSlots, actionTarget, ancestors, capChildMode, checkClose, checkRemovable, ciConfigFiles, localMergeBlockers, prMergeBlockers, scriptsNamedIn, depthOf, rootOf, sessionNodes, spawnedByKey, spawnedThisTurn, type CreateRequest, type SessionNode } from "./agent-actions.js";
 
 const NOW = 10 * 3_600_000;
 const node = (id: string, parentId?: string, o: Partial<SessionNode> = {}): SessionNode => ({ id, workspaceId: "w", parentId, open: true, createdAt: NOW - 1000, ...o });
@@ -176,5 +176,41 @@ describe("checkRemovable", () => {
     expect(() => checkRemovable("c", nodes)).toThrow("1 sub-session");
     expect(() => checkRemovable("p", nodes)).toThrow("1 sub-session");
     expect(() => checkRemovable("g", nodes)).not.toThrow();
+  });
+});
+
+describe("what keeps an agent from merging alone", () => {
+  test("CI configuration is recognised wherever forges keep it", () => {
+    expect(ciConfigFiles([".github/workflows/ci.yml", ".github/CODEOWNERS", ".gitlab-ci.yml", ".gitlab/ci/x.yml", ".circleci/config.yml", "Jenkinsfile", "azure-pipelines.yml", ".buildkite/pipeline.yml", "bitbucket-pipelines.yml", ".travis.yml", ".drone.yml", ".woodpecker.yml", "src/app.ts", "docs/github.md"]))
+      .toEqual([".github/workflows/ci.yml", ".github/CODEOWNERS", ".gitlab-ci.yml", ".gitlab/ci/x.yml", ".circleci/config.yml", "Jenkinsfile", "azure-pipelines.yml", ".buildkite/pipeline.yml", "bitbucket-pipelines.yml", ".travis.yml", ".drone.yml", ".woodpecker.yml"]);
+  });
+  test("the files a workspace check runs from, as far as its command names them", () => {
+    expect(scriptsNamedIn(["./scripts/check.sh --fast", "bun test", "python tools/lint.py && make ci", "node ./bin/x.mjs", "curl https://x/y.sh"]).sort()).toEqual(["Makefile", "bin/x.mjs", "package.json", "scripts/check.sh", "tools/lint.py"]);
+  });
+  const pr = { state: "open", checks: [{ name: "ci", status: "success" as const }], mergeable: true as boolean | null, mergeState: "clean" as string | undefined, files: ["src/a.ts"], filesComplete: true, gateOk: true };
+  test("a pull request goes alone only open, with a passed check and nothing pending, failed or skipped, mergeable and clean, its files known and no CI touched, the workspace gate green", () => {
+    expect(prMergeBlockers(pr)).toEqual([]);
+    expect(prMergeBlockers({ ...pr, mergeState: undefined })).toEqual([]); // the forge does not say: mergeable is enough
+    const one = (o: object) => prMergeBlockers({ ...pr, ...o });
+    expect(one({ checks: [] })[0]).toContain("no check passed");
+    expect(one({ checks: [{ name: "ci", status: "neutral" }] })[0]).toContain("no check passed");
+    expect(one({ checks: [{ name: "ci", status: "success" }, { name: "e2e", status: "skipped" }] })[0]).toContain("e2e skipped");
+    expect(one({ checks: [{ name: "ci", status: "success" }, { name: "e2e", status: "pending" }] })[0]).toContain("e2e pending");
+    expect(one({ mergeable: null })[0]).toContain("has not said it can merge");
+    expect(one({ mergeable: false })[0]).toContain("cannot merge");
+    expect(one({ mergeState: "blocked" })[0]).toContain("blocked");
+    expect(one({ filesComplete: false })[0]).toContain("not all its files");
+    expect(one({ files: ["src/a.ts", ".github/workflows/ci.yml"] })[0]).toContain(".github/workflows/ci.yml");
+    expect(one({ gateOk: false })[0]).toContain("workspace");
+    expect(one({ state: "closed" })[0]).toContain("closed");
+  });
+  test("a local merge goes alone only when the workspace requires its checks, they are green, and the branch leaves CI and the check scripts alone", () => {
+    const green = { ok: true, missing: [], failing: [], stale: [], running: [] } as never;
+    const red = { ok: false, missing: ["tests"], failing: [], stale: [], running: [] } as never;
+    expect(localMergeBlockers({ gate: green, files: ["src/a.ts"], scripts: ["scripts/check.sh"] })).toEqual([]);
+    expect(localMergeBlockers({ gate: undefined, files: [], scripts: [] })[0]).toContain("does not require");
+    expect(localMergeBlockers({ gate: red, files: [], scripts: [] })[0]).toContain("not green");
+    expect(localMergeBlockers({ gate: green, files: ["scripts/check.sh"], scripts: ["scripts/check.sh"] })[0]).toContain("scripts/check.sh");
+    expect(localMergeBlockers({ gate: green, files: [".gitlab-ci.yml"], scripts: [] })[0]).toContain(".gitlab-ci.yml");
   });
 });

@@ -443,9 +443,23 @@ export class Coordinator implements McpHandler {
       const final = text ?? h.text;
       if (h.kind === "action") {
         // checked again as the approver and run once; the agent is told what came of it
-        void this.host.control!.run(h, by!).then((result) => {
-          if (sender) this.tell(sender, result, "human");
-        });
+        void this.host.control!.run(h, by!)
+          .catch((e: unknown) => {
+            // run() records its own failures; this is one it could not: recorded here, so the request never stays approved and silent
+            const why = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+            console.warn(`maalem: agent request ${h.id} could not run: ${why}`);
+            try {
+              this.host.store.coordination.setOutcome(h.id, "failed", why);
+              this.host.changed({ handoffs: true });
+            } catch (err) {
+              console.warn(`maalem: agent request ${h.id}: its failure could not be recorded: ${err instanceof Error ? err.message : err}`);
+            }
+            return `The human approved your request ${h.id}, but it could not run: ${why}`;
+          })
+          .then((result) => {
+            if (sender) this.tell(sender, result, "human");
+          })
+          .catch((e: unknown) => console.warn(`maalem: agent request ${h.id}: the agent could not be told: ${e instanceof Error ? e.message : e}`));
       } else if (h.kind === "message") {
         const to = h.to && this.host.session(h.to);
         if (to) this.deliverMessage(to, { id: h.id, from: h.from, text: final, hop: 0, approved: true, ...(by ? { by } : {}) });

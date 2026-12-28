@@ -45,6 +45,14 @@ export const taskHandlers: Handlers<"task_create" | "task_update" | "task_delete
     const deciders = h?.kind === "action" ? [app.sessions.get(h.from)?.createdBy ?? "\0nobody"] : h ? [app.sessions.get(h.from)?.createdBy, h.to ? app.sessions.get(h.to)?.createdBy : undefined] : [];
     if (h && !can.decideHandoff(me, deciders))
       throw forbidden(h.kind === "action" ? "only an admin, or the person the asking session works for, can decide this request" : "only an admin, or the person who started one of the two sessions, can decide this proposal");
+    // approving runs it as the approver: only someone who could do it themselves (a merge is an admin's; acting on a session, its owner's)
+    if (h?.kind === "action" && m.decision === "approve") {
+      try {
+        app.agentControl.mayApprove(h, me);
+      } catch (e) {
+        throw forbidden(e instanceof Error ? e.message : String(e));
+      }
+    }
     app.coordinator.decide(m.id, m.decision, m.text, m.reason, me.id, (d) =>
       app.sessions.get(d.from)?.note("handoff_decided", { handoffId: d.id, kind: d.kind, to: d.to, decision: m.decision, summary: d.summary, by: me.id, ...(m.reason ? { reason: m.reason } : {}) }),
     );

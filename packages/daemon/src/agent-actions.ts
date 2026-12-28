@@ -1,4 +1,4 @@
-import { eventAs, unattendedRank, type SessionEvent } from "@maalem/protocol";
+import { describeGate, eventAs, unattendedRank, type GateOutcome, type SessionEvent } from "@maalem/protocol";
 
 /**
  * What an agent may do to other sessions through Maalem's tools, as pure rules: which sessions it may act on, how many it may start,
@@ -221,4 +221,82 @@ export function checkClose(remove: boolean, work: readonly WorkFacts[] | undefin
     const said = at.map((w) => `${w.mount}: ${[w.unpushed ? `${w.unpushed} unpushed commit(s)` : "", w.uncommitted ? `${w.uncommitted} uncommitted file(s)` : ""].filter(Boolean).join(", ")}`);
     throw new ActionRefused(`Removing it would lose work (${said.join("; ")}): archive it instead (remove: false).`);
   }
+}
+
+/**
+ * Where forges keep CI configuration. A branch that changes any of it can make its own checks pass, so its merge never goes without a
+ * person (`.github/` as a whole: workflows, actions, CODEOWNERS and branch rules files all live there).
+ */
+const CI_CONFIG: RegExp[] = [
+  /^\.github\//, /^\.gitlab-ci\.ya?ml$/, /^\.gitlab\//, /^\.circleci\//, /^\.buildkite\//, /^\.drone\.ya?ml$/, /^\.woodpecker(\/|\.ya?ml$)/,
+  /^\.travis\.ya?ml$/, /^Jenkinsfile$/, /^azure-pipelines\.ya?ml$/, /^bitbucket-pipelines\.ya?ml$/, /^\.forgejo\//, /^\.gitea\//,
+];
+export const ciConfigFiles = (paths: readonly string[]): string[] => paths.filter((p) => CI_CONFIG.some((re) => re.test(p)));
+
+/**
+ * The files of the repository a workspace check's command runs from, as far as the command names them: relative paths and scripts it
+ * calls, `package.json` for a package manager, `Makefile` / `justfile` for make / just. A best effort: a command that runs a file it does
+ * not name is not seen, which is why the local merge also needs the checks themselves green.
+ */
+export function scriptsNamedIn(commands: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const cmd of commands) {
+    for (const raw of cmd.split(/[\s;&|()<>]+/)) {
+      const tok = raw.replace(/^['"]|['"]$/g, "");
+      if (!tok || tok.startsWith("-") || tok.includes("://") || tok.startsWith("/") || tok.includes("..")) continue;
+      if (["npm", "npx", "yarn", "pnpm", "bun", "bunx"].includes(tok)) out.add("package.json");
+      else if (tok === "make") out.add("Makefile");
+      else if (tok === "just") out.add("justfile");
+      else if (tok.includes("/") || /\.(sh|bash|js|mjs|cjs|ts|py|rb|pl)$/.test(tok)) out.add(tok.replace(/^\.\//, ""));
+    }
+  }
+  return [...out];
+}
+
+/** What a pull request merge decision reads. `gateOk`: the workspace's checks gate lets it through. */
+export interface PrMergeFacts {
+  state: string;
+  checks: readonly { name: string; status: string }[];
+  mergeable: boolean | null;
+  /** The forge's verdict when it gives one (`clean` = every rule of the target branch met). */
+  mergeState?: string | undefined;
+  files: readonly string[];
+  filesComplete: boolean;
+  gateOk: boolean;
+}
+
+/**
+ * Why an agent may not merge this pull request without a person (empty: it may, if its session is unattended). It must be open; at least
+ * one check passed and none is pending, failed or skipped (an empty list is not green, a skipped check did not run); the forge says it can
+ * merge and, when it tells, that the branch's rules are met (`clean`); every changed file is known and none is CI configuration (the
+ * agent could have made its own CI pass); and the workspace's checks gate is green.
+ */
+export function prMergeBlockers(f: PrMergeFacts): string[] {
+  const out: string[] = [];
+  if (f.state !== "open") out.push(`the pull request is ${f.state}`);
+  if (!f.checks.some((c) => c.status === "success")) out.push("no check passed");
+  const bad = f.checks.filter((c) => c.status !== "success" && c.status !== "neutral");
+  if (bad.length) out.push(`checks not passed: ${bad.map((c) => `${c.name} ${c.status}`).join(", ")}`);
+  if (f.mergeable !== true) out.push(`the forge ${f.mergeable === false ? "says it cannot merge" : "has not said it can merge"}`);
+  if (f.mergeState !== undefined && f.mergeState !== "clean") out.push(`the forge's merge state is ${f.mergeState}, not clean`);
+  if (!f.filesComplete) out.push("not all its files are known");
+  const ci = ciConfigFiles(f.files);
+  if (ci.length) out.push(`it changes CI configuration (${ci.slice(0, 5).join(", ")})`);
+  if (!f.gateOk) out.push("the workspace's checks are not green");
+  return out;
+}
+
+/**
+ * Why an agent may not merge a branch into the source repository without a person (empty: it may, if unattended). The workspace must
+ * require its checks and they must be green, and the branch must change neither CI configuration nor a file the checks run from.
+ */
+export function localMergeBlockers(f: { gate: GateOutcome | undefined; files: readonly string[]; scripts: readonly string[] }): string[] {
+  const out: string[] = [];
+  if (!f.gate) out.push("the workspace does not require its checks");
+  else if (!f.gate.ok) out.push(`the workspace's checks are not green (${describeGate(f.gate)})`);
+  const ci = ciConfigFiles(f.files);
+  if (ci.length) out.push(`it changes CI configuration (${ci.slice(0, 5).join(", ")})`);
+  const scripts = f.files.filter((p) => f.scripts.includes(p));
+  if (scripts.length) out.push(`it changes what the checks run (${scripts.slice(0, 5).join(", ")})`);
+  return out;
 }

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { countLines, defaultOptions, gitlabAdapter, toComments, toMergeable, toState, toSummary, toUnifiedDiff } from "./adapter.js";
+import { countLines, defaultOptions, gitlabAdapter, gitlabPrNumber, pipelineCheck, toComments, toMergeable, toState, toSummary, toUnifiedDiff } from "./adapter.js";
 
 describe("gitlab mapping", () => {
   it("maps states and summaries", () => {
@@ -56,6 +56,7 @@ describe("gitlab adapter against a fake server", () => {
     expect((await a.list("/d", "open"))[0]).toMatchObject({ number: 5, state: "open" });
     const d = await a.detail("/d", 5);
     expect(d).toMatchObject({ approvals: 2, mergeable: true, labels: ["bug"], reviewers: ["bob"], checks: [{ name: "pipeline", status: "failure" }], files: [{ path: "a.ts", adds: 1, dels: 1 }] });
+    expect(d).toMatchObject({ headSha: "h", mergeState: "clean", filesComplete: true });
     expect(d.comments).toHaveLength(1);
     expect(seen.every((s) => s.token === "sekret" && !s.url.includes("sekret"))).toBe(true);
     expect(await a.diff("/d", 5)).toContain("rename to a.ts");
@@ -74,6 +75,9 @@ describe("gitlab adapter against a fake server", () => {
     expect(writes[1]![2]).toEqual({ body: "why", position: { position_type: "text", base_sha: "b", start_sha: "s", head_sha: "h", old_path: "old.ts", new_path: "a.ts", new_line: 7 } });
     expect(writes.slice(2).map((w) => [w[0], w[1]])).toEqual([["POST", "merge_requests/5/notes"], ["POST", "merge_requests/5/approve"], ["PUT", "merge_requests/5/merge"], ["PUT", "merge_requests/5"]]);
     expect(writes[4]![2]).toEqual({ squash: true, should_remove_source_branch: false });
+    seen.length = 0;
+    await a.merge("/d", 5, "merge", "h");
+    expect(seen.at(-1)!.body).toEqual({ squash: false, should_remove_source_branch: false, sha: "h" });
     expect(writes[5]![2]).toEqual({ state_event: "close" });
   });
 
@@ -85,5 +89,19 @@ describe("gitlab adapter against a fake server", () => {
     await expect(other.list("/d", "open")).rejects.toThrow("declared GitLab host");
     await expect(make().comment("/d", 9, "x")).rejects.toThrow("403 Forbidden");
     await expect(make().review("/d", 5, { verdict: "request_changes", body: "x" })).rejects.toThrow();
+  });
+});
+
+describe("gitlab: what a merge decision needs", () => {
+  it("marks a skipped or manual pipeline, which is not a pass", () => {
+    expect(pipelineCheck({ status: "skipped" })).toMatchObject({ status: "neutral", skipped: true });
+    expect(pipelineCheck({ status: "success", web_url: "u" })).toEqual({ name: "pipeline", status: "success", url: "u" });
+  });
+  it("knows its merge request URLs on gitlab.com and the declared hosts only", () => {
+    const n = gitlabPrNumber(() => ["git.example.org"]);
+    expect(n("https://gitlab.com/g/p/-/merge_requests/5")).toBe(5);
+    expect(n("https://git.example.org/g/sub/p/-/merge_requests/9/diffs")).toBe(9);
+    expect(n("https://evil.example/g/p/-/merge_requests/5")).toBeUndefined();
+    expect(n("https://gitlab.com/g/p/pull/5")).toBeUndefined();
   });
 });

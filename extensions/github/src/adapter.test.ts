@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { countApprovals, githubAdapter, toCheck, toComments, toSummary, type Call } from "./adapter.js";
+import { countApprovals, githubAdapter, githubPrNumber, toCheck, toComments, toSummary, type Call } from "./adapter.js";
 
 const pr = (over: object = {}) => ({ number: 7, title: "Fix it", user: { login: "ada" }, state: "open", draft: false, merged_at: null, head: { ref: "fix", sha: "abc123" }, base: { ref: "main" }, updated_at: "2026-01-02T10:00:00Z", html_url: "https://github.com/o/r/pull/7", body: "text", labels: [{ name: "bug" }], requested_reviewers: [{ login: "bob" }], mergeable: true, ...over });
 
@@ -94,5 +94,33 @@ describe("github adapter", () => {
     const { call, calls } = fake({ "GET repos/{owner}/{repo}/pulls/7": "diff --git a/x b/x\n" });
     expect(await githubAdapter(call).diff("/d", 7)).toContain("diff --git");
     expect(calls[0]!.accept).toBe("application/vnd.github.diff");
+  });
+});
+
+describe("what a merge decision needs", () => {
+  it("marks skipped and stale check runs, which are not passes", () => {
+    expect(toCheck({ name: "a", status: "completed", conclusion: "skipped" })).toMatchObject({ status: "neutral", skipped: true });
+    expect(toCheck({ name: "a", status: "completed", conclusion: "stale" })).toMatchObject({ status: "neutral", skipped: true });
+    expect(toCheck({ name: "a", status: "completed", conclusion: "neutral" })).not.toHaveProperty("skipped");
+  });
+  it("gives the head commit, the merge state and whether the file list is whole; merges pinned to the head it saw", async () => {
+    const files = Array.from({ length: 2 }, (_, i) => ({ filename: `f${i}`, additions: 1, deletions: 0 }));
+    const { call, calls } = fake({
+      "GET repos/{owner}/{repo}/pulls/7/files": files, "GET repos/{owner}/{repo}/pulls/7/comments": [], "GET repos/{owner}/{repo}/pulls/7/reviews": [], "GET repos/{owner}/{repo}/issues/7/comments": [],
+      "GET repos/{owner}/{repo}/commits/abc123/check-runs": { check_runs: [] },
+      "GET repos/{owner}/{repo}/pulls/7": pr({ mergeable_state: "blocked", changed_files: 3 }),
+      "PUT ": {},
+    });
+    const a = githubAdapter(call);
+    expect(await a.detail("/d", 7)).toMatchObject({ headSha: "abc123", mergeState: "blocked", filesComplete: false });
+    await a.merge("/d", 7, "merge", "abc123");
+    expect(calls.at(-1)).toMatchObject({ method: "PUT", body: { merge_method: "merge", sha: "abc123" } });
+  });
+  it("knows its pull request URLs on github.com only", () => {
+    expect(githubPrNumber("https://github.com/o/r/pull/12")).toBe(12);
+    expect(githubPrNumber("https://github.com/o/r/pull/12/files")).toBe(12);
+    expect(githubPrNumber("https://evil.example/o/r/pull/12")).toBeUndefined();
+    expect(githubPrNumber("https://github.com.evil.example/o/r/pull/12")).toBeUndefined();
+    expect(githubPrNumber("not a url")).toBeUndefined();
   });
 });

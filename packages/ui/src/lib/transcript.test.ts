@@ -189,19 +189,23 @@ describe("messages between sessions: older or partial logs", () => {
 
 describe("what agents do to other sessions", () => {
   const e = (seq: number, kind: string, data: unknown) => ({ seq, ts: seq, kind, data });
-  test("the parent shows the sub-sessions it started and each request: waiting, done, approved, failed; a creation is shown once", () => {
+  test("the parent shows the sub-sessions it started and each request; a request that waited ends where it was asked, approved, refused or failed", () => {
     const items = buildTranscript([
       e(1, "agent_action", { id: "h1", action: "create", by: "agent:p", onBehalfOf: "u1", held: "h1" }),
       e(2, "session_spawned", { id: "c1", key: "k", by: "agent:p", onBehalfOf: "u1" }),
-      e(3, "agent_action", { id: "h1", action: "create", target: undefined, by: "agent:p", onBehalfOf: "u1", approvedBy: "u1", message: "Started session c1." }),
+      e(3, "agent_action", { id: "h1", action: "create", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", message: "Started session c1." }),
       e(4, "agent_action", { id: "x2", action: "stop", target: "c1", by: "agent:p", onBehalfOf: "u1", message: "Stopped" }),
       e(5, "agent_action", { id: "x3", action: "close", target: "c1", by: "agent:p", onBehalfOf: "u1", failed: true, message: "Removing it would lose work" }),
+      e(6, "agent_action", { id: "h4", action: "pr_merge", target: "c1", by: "agent:p", onBehalfOf: "u1", held: "h4" }),
+      e(7, "agent_action", { id: "h5", action: "prompt", target: "c1", by: "agent:p", onBehalfOf: "u1", held: "h5" }),
+      e(8, "agent_action", { id: "h4", action: "pr_merge", target: "c1", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", failed: true, message: "facts changed" }),
+      e(9, "handoff_decided", { handoffId: "h5", kind: "action", decision: "reject", by: "u1" }),
+      e(10, "agent_action", { id: "x6", action: "create", by: "agent:p", onBehalfOf: "u1", message: "Started session c2." }),
     ] as SessionEvent[]);
-    expect(items.map((i) => i.kind)).toEqual(["agentAction", "agentAction", "agentAction", "agentAction"]);
-    expect(items[0]).toMatchObject({ kind: "agentAction", role: "held", action: "create", id: "h1" });
-    expect(items[1]).toMatchObject({ kind: "agentAction", role: "spawned", session: "c1" });
-    expect(items[2]).toMatchObject({ kind: "agentAction", role: "done", action: "stop", session: "c1" });
-    expect(items[3]).toMatchObject({ kind: "agentAction", role: "failed", action: "close", session: "c1", message: "Removing it would lose work" });
+    expect(items.map((i) => i.kind === "agentAction" && [i.role, i.id ?? i.session])).toEqual([["done", "h1"], ["spawned", "c1"], ["done", "x2"], ["failed", "x3"], ["failed", "h4"], ["refused", "h5"]]);
+    expect(items[0]).toMatchObject({ key: "1", action: "create", approvedBy: "u2" }); // in place: the held row's key, the approver kept
+    expect(items[4]).toMatchObject({ key: "6", action: "pr_merge", approvedBy: "u2", message: "facts changed" });
+    expect(items[5]).toMatchObject({ key: "7", action: "prompt", session: "c1" });
   });
   test("an approved request says who let it run", () => {
     const [item] = buildTranscript([e(1, "agent_action", { id: "h", action: "deliver", target: "c1", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", message: "Pushed" })] as SessionEvent[]);

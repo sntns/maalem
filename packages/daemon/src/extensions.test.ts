@@ -131,4 +131,15 @@ describe("pull requests", () => {
     expect(h.pullRequest("https://gitlab.com/o/r/-/merge_requests/9")).toMatchObject({ extension: "gl", number: 9 });
     expect(h.pullRequest("https://example.com/nothing")).toBeUndefined();
   });
+  it("refuses a malformed contribution, and a matcher that throws only loses its own turn", async () => {
+    const h = await host();
+    const ok = { mergeMethods: ["merge" as const], numberOf: (u: string) => (u.includes("/pull/") ? 4 : undefined), status: async () => { throw new Error("unused"); }, merge: async () => {} };
+    await h.load([
+      ext("bad", { activate: () => ({ pullRequests: { numberOf: "nope" } as never }) }),
+      ext("boom", { activate: () => ({ pullRequests: { ...ok, numberOf: () => { throw new Error("regex blew up"); } } }) }),
+      ext("good", { activate: () => ({ pullRequests: ok }) }),
+    ], cfg());
+    expect(h.summaries().find((x) => x.id === "bad")).toMatchObject({ error: expect.stringContaining("pullRequests") });
+    expect(h.pullRequest("https://github.com/o/r/pull/4")).toMatchObject({ extension: "good", number: 4 });
+  });
 });

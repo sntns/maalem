@@ -247,52 +247,172 @@ describe("an unattended session acts alone, within bounds", () => {
       await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: null });
     }
   });
+
+  test("a branch that changes CI or what the checks run waits for the person, and an approved merge whose branch moved does not run", async () => {
+    const caller = await top(admin, "bypassPermissions");
+    await admin.ask({ t: "check_add", workspaceId: w, name: "script", command: "sh scripts/check.sh" });
+    await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: true });
+    const commitIn = (c: Session, file: string, text: string) => {
+      const dir = c.mounts[0]!.dir;
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-qm", `change ${file}`);
+    };
+    const green = async (c: Session) => {
+      const before = kinds(c, "check_finished").length;
+      await admin.ask({ t: "check_run", session: c.id });
+      await waitFor(() => kinds(c, "check_finished").length >= before + 2, "the checks");
+      expect(app.checksPolicy.gate(c, c.mounts[0]!.name)?.ok).toBe(true);
+    };
+    try {
+      const ci = await child(caller, "ci1");
+      commitIn(ci, "scripts/check.sh", "exit 0\n");
+      await green(ci);
+      // the script the checks run is the branch's own: green proves nothing
+      expect(await call(caller, "session_deliver", { id: ci.id, mount: ci.mounts[0]!.name, step: "merge", message: "m" })).toContain("Waiting for the human");
+      expect(pendingOf(caller).at(-1)!.summary).toContain("changes what the checks run (scripts/check.sh)");
+      await admin.ask({ t: "handoff_decide", id: pendingOf(caller).at(-1)!.id, decision: "reject" });
+      commitIn(ci, ".github/workflows/ci.yml", "on: push\n");
+      await green(ci);
+      expect(await call(caller, "session_deliver", { id: ci.id, mount: ci.mounts[0]!.name, step: "merge", message: "m" })).toContain("Waiting for the human");
+      const h = pendingOf(caller).at(-1)!;
+      expect(h.summary).toContain("CI configuration (.github/workflows/ci.yml)");
+      expect(h.summary).toContain(`head ${git(ci.mounts[0]!.dir, "rev-parse", "HEAD").slice(0, 12)}`);
+      // the agent commits again after the person was asked: what they would approve is no longer what runs
+      commitIn(ci, "more.txt", "more\n");
+      await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+      await waitFor(() => handoff(h.id).outcome !== undefined);
+      expect(handoff(h.id)).toMatchObject({ outcome: "failed", result: expect.stringContaining("facts changed") });
+      expect(git(repo, "log", "--format=%s", "-1")).not.toBe("m");
+    } finally {
+      await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: null });
+      const def = app.store.governance.listChecks().find((d) => d.name === "script");
+      if (def) await admin.ask({ t: "check_delete", id: def.id });
+    }
+  });
+
+  test("a prompt the target refuses is a failure the agent is told about and the audit records", async () => {
+    const caller = await top(admin, "bypassPermissions");
+    const c = await child(caller, "p-refused");
+    const real = c.submit.bind(c);
+    c.submit = async () => { throw new Error("too many queued prompts (20)"); };
+    try {
+      await expect(call(caller, "session_prompt", { id: c.id, text: "more" })).rejects.toThrow("too many queued prompts");
+      expect(kinds(caller, "agent_action").at(-1)).toMatchObject({ action: "prompt", target: c.id, failed: true, message: expect.stringContaining("too many queued prompts") });
+    } finally {
+      c.submit = real;
+    }
+  });
 });
 
 describe("pull requests", () => {
-  const fakeForge = (status: Partial<PullRequestStatus>) => {
-    const merged: number[] = [];
-    const access: PullRequestAccess = {
-      mergeMethods: ["merge", "squash"],
-      numberOf: (u) => Number(/\/pull\/(\d+)/.exec(u)?.[1]) || undefined,
-      status: async (_dir, number) => ({ number, url: `https://forge/o/r/pull/${number}`, state: "open", draft: false, head: "b", base: "main", checks: [], mergeable: null, approvals: 0, ...status }),
-      merge: async (_dir, number) => void merged.push(number),
-    };
-    app.extHost.pullRequest = (url) => ({ extension: "fake", number: access.numberOf(url)!, access });
-    return merged;
+  type Fake = Partial<PullRequestStatus> & { dir?: string };
+  /** A forge that answers per repository and number: a pull request of another checkout is not this one. */
+  const forge = { prs: new Map<string, PullRequestStatus>(), merged: [] as { number: number; sha?: string }[] };
+  const URL_OF = (n: number) => `https://forge.example/o/r/pull/${n}`;
+  const access: PullRequestAccess = {
+    mergeMethods: ["merge", "squash"],
+    numberOf: (u) => Number(/^https:\/\/forge\.example\/o\/r\/pull\/(\d+)$/.exec(u)?.[1]) || undefined,
+    status: async (dir, number) => {
+      const pr = forge.prs.get(`${dir}#${number}`);
+      if (!pr) throw new Error("no such pull request in this repository");
+      return pr;
+    },
+    merge: async (_dir, number, _m, sha) => void forge.merged.push({ number, ...(sha ? { sha } : {}) }),
   };
-  async function withPr(): Promise<{ caller: Session; c: Session; mount: string }> {
+  const setPr = (c: Session, n: number, o: Fake = {}) => {
+    const m = c.mounts[0]!;
+    forge.prs.set(`${o.dir ?? m.repoRoot}#${n}`, { number: n, url: URL_OF(n), state: "open", draft: false, head: m.branch, base: "main", checks: [{ name: "ci", status: "success" }], mergeable: true, approvals: 0, headSha: "sha1", mergeState: "clean", files: ["src/a.ts"], filesComplete: true, ...o });
+  };
+  let next = 100;
+  async function withPr(o: Fake = {}): Promise<{ caller: Session; c: Session; mount: string; n: number }> {
+    // earlier cases' sub-sessions are archived: the workspace's cap on open agent-started sessions is not what is tested here
+    for (const x of [...app.sessions.values()]) if (x.parentId && x.state !== "closed") await app.closeSession(x, false);
+    app.extHost.pullRequest = (url) => (access.numberOf(url) ? { extension: "fake", number: access.numberOf(url)!, access } : undefined);
     const caller = await top(admin, "bypassPermissions");
-    const c = await child(caller, `pr-${Math.random()}`);
+    const c = await child(caller, `pr-${next}`);
+    const n = next++;
     const mount = c.mounts[0]!.name;
-    app.store.sessions.setDelivery(c.id, mount, { state: "pr", prUrl: "https://forge/o/r/pull/12" });
-    return { caller, c, mount };
+    app.store.sessions.setDelivery(c.id, mount, { state: "pr", prUrl: URL_OF(n) });
+    setPr(c, n, o);
+    forge.merged.length = 0;
+    return { caller, c, mount, n };
   }
 
-  test("an empty or pending list of checks is not green", () => {
+  test("an empty, neutral-only or pending list of checks is not green", () => {
     expect(checksGreen([])).toBe(false);
+    expect(checksGreen([{ name: "docs", status: "neutral" }])).toBe(false);
     expect(checksGreen([{ name: "ci", status: "success" }, { name: "lint", status: "pending" }])).toBe(false);
+    expect(checksGreen([{ name: "ci", status: "success" }, { name: "e2e", status: "skipped" }])).toBe(false);
     expect(checksGreen([{ name: "ci", status: "success" }, { name: "docs", status: "neutral" }])).toBe(true);
   });
 
-  test("pr_status reads the forge without asking; pr_merge waits for the person unless every check passed and the forge can merge", async () => {
-    const { caller, c, mount } = await withPr();
-    const merged = fakeForge({ checks: [], mergeable: true });
-    expect(await call(caller, "pr_status", { id: c.id, mount })).toContain("none reported (not green)");
-    expect(await call(caller, "pr_merge", { id: c.id, mount })).toContain("Waiting for the human");
-    expect(pendingOf(caller).at(-1)!.summary).toContain("checks: none reported");
-    fakeForge({ checks: [{ name: "ci", status: "success" }], mergeable: null });
-    expect(await call(caller, "pr_merge", { id: c.id, mount })).toContain("Waiting for the human"); // the forge has not said
-    const ok = fakeForge({ checks: [{ name: "ci", status: "success" }], mergeable: true });
-    expect(await call(caller, "pr_merge", { id: c.id, mount, method: "squash" })).toContain("Merged pull request #12");
-    expect(ok).toEqual([12]);
-    expect(merged).toEqual([]);
-    expect(kinds(c, "delivery").at(-1)).toMatchObject({ action: "merge", forge: "fake", viaAgent: `agent:${caller.id}`, message: "#12 (squash)" });
+  test("pr_merge goes alone, pinned to the head it checked, only when every condition holds", async () => {
+    const { caller, c, mount, n } = await withPr();
+    expect(await call(caller, "pr_status", { id: c.id, mount })).toContain("(all passed)");
+    expect(await call(caller, "pr_merge", { id: c.id, mount, method: "squash" })).toContain(`Merged pull request #${n}`);
+    expect(forge.merged).toEqual([{ number: n, sha: "sha1" }]);
+    expect(kinds(c, "delivery").at(-1)).toMatchObject({ action: "merge", forge: "fake", viaAgent: `agent:${caller.id}`, message: `#${n} (squash)` });
+  });
+
+  test("a pull request that touches CI, has a skipped or no passed check, is not clean, or lists its files only in part waits for the person", async () => {
+    const cases: Fake[] = [
+      { files: ["src/a.ts", ".github/workflows/ci.yml"] },
+      { checks: [{ name: "ci", status: "success" }, { name: "e2e", status: "skipped" }] },
+      { checks: [] },
+      { mergeable: null },
+      { mergeState: "blocked" },
+      { filesComplete: false },
+    ];
+    for (const o of cases) {
+      const { caller, c, mount } = await withPr(o);
+      expect(await call(caller, "pr_merge", { id: c.id, mount })).toContain("Waiting for the human");
+      const card = pendingOf(caller).at(-1)!.summary;
+      expect(card).toContain("head sha1");
+      expect(forge.merged).toEqual([]);
+      await admin.ask({ t: "handoff_decide", id: pendingOf(caller).at(-1)!.id, decision: "reject" });
+    }
+  });
+
+  test("an approved merge whose head moved, or whose checks changed verdict, is not run: the facts changed", async () => {
+    const { caller, c, mount, n } = await withPr({ checks: [{ name: "ci", status: "pending" }] });
+    await call(caller, "pr_merge", { id: c.id, mount });
+    const h = pendingOf(caller).at(-1)!;
+    setPr(c, n, { checks: [{ name: "ci", status: "pending" }], headSha: "sha2" }); // the agent pushed again meanwhile
+    await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+    await waitFor(() => handoff(h.id).outcome !== undefined);
+    expect(handoff(h.id)).toMatchObject({ outcome: "failed", result: expect.stringContaining("facts changed") });
+    expect(forge.merged).toEqual([]);
+    // the same head, the same verdict: what the person saw is what runs
+    const again = await withPr({ checks: [{ name: "ci", status: "pending" }] });
+    await call(again.caller, "pr_merge", { id: again.c.id, mount: again.mount });
+    const h2 = pendingOf(again.caller).at(-1)!;
+    await admin.ask({ t: "handoff_decide", id: h2.id, decision: "approve" });
+    await waitFor(() => handoff(h2.id).outcome !== undefined);
+    expect(handoff(h2.id).outcome).toBe("executed");
+    expect(forge.merged).toEqual([{ number: again.n, sha: "sha1" }]);
+  });
+
+  test("the pull request must be the one recorded, for this session's branch; a working session is not merged", async () => {
+    const wrongHead = await withPr({ head: "someone-else" });
+    await expect(call(wrongHead.caller, "pr_merge", { id: wrongHead.c.id, mount: wrongHead.mount })).rejects.toThrow("not the pull request of this session");
+    const wrongUrl = await withPr({ url: "https://forge.example/o/r/pull/999" });
+    await expect(call(wrongUrl.caller, "pr_status", { id: wrongUrl.c.id, mount: wrongUrl.mount })).rejects.toThrow("not the pull request of this session");
+    const other = await withPr({ dir: "/elsewhere" }); // the forge knows it in another checkout only
+    await expect(call(other.caller, "pr_merge", { id: other.c.id, mount: other.mount })).rejects.toThrow("could not be read");
+    const busy = await withPr();
+    (busy.c as { state: string }).state = "working";
+    try {
+      await expect(call(busy.caller, "pr_merge", { id: busy.c.id, mount: busy.mount })).rejects.toThrow("is working");
+    } finally {
+      (busy.c as { state: string }).state = "idle";
+    }
+    expect(forge.merged).toEqual([]);
   });
 
   test("the workspace's red checks hold the merge, and approving it does not override them", async () => {
     const { caller, c, mount } = await withPr();
-    const merged = fakeForge({ checks: [{ name: "ci", status: "success" }], mergeable: true });
     await admin.ask({ t: "check_add", workspaceId: w, name: "red", command: "false" });
     await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: true });
     try {
@@ -300,11 +420,11 @@ describe("pull requests", () => {
       await waitFor(() => kinds(c, "check_finished").length >= 2, "the checks");
       expect(await call(caller, "pr_merge", { id: c.id, mount })).toContain("Waiting for the human");
       const h = pendingOf(caller).at(-1)!;
-      expect(h.summary).toContain("workspace checks: not green");
+      expect(h.summary).toContain("workspace's checks are not green");
       await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
       await waitFor(() => handoff(h.id).outcome !== undefined);
       expect(handoff(h.id)).toMatchObject({ outcome: "failed", result: expect.stringContaining("checks are not green") });
-      expect(merged).toEqual([]);
+      expect(forge.merged).toEqual([]);
     } finally {
       await admin.ask({ t: "setting_set", key: "checks.requireForMerge", scope: "workspace", workspaceId: w, value: null });
     }

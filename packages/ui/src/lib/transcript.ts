@@ -11,7 +11,7 @@ export type TranscriptItem =
    * What an agent did to another session through Maalem's tools (`agent_action`, `session_spawned`), or, on a sub-session, who started
    * it (`spawned`). `session`: the other session; `role`: waiting for a person, done, failed, a sub-session started, started by.
    */
-  | { kind: "agentAction"; key: string; role: "held" | "done" | "failed" | "spawned" | "spawnedBy"; id?: string; action?: AgentAction; session?: string; approvedBy?: string; onBehalfOf?: string; message?: string }
+  | { kind: "agentAction"; key: string; role: "held" | "done" | "failed" | "refused" | "spawned" | "spawnedBy"; id?: string; action?: AgentAction; session?: string; approvedBy?: string; onBehalfOf?: string; message?: string }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -134,6 +134,8 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
   /** Who sent each message received, to name it on the prompt that carried it. */
+  /** Where each request that waited for a person is in `out`: its outcome replaces that row. */
+  const heldAt = new Map<string, number>();
   const senders = new Map<string, string>();
   /** The person's last message that came through the agent, to add its other blocks to it. */
   let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
@@ -167,10 +169,30 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       case "agent_action": {
         const action = typeof d.action === "string" ? (d.action as AgentAction) : undefined;
         const session = typeof d.target === "string" ? d.target : undefined;
-        const role = d.held ? "held" : d.failed ? "failed" : "done";
-        // a creation that worked is the `session_spawned` row: once is enough
+        const role: "held" | "failed" | "done" = d.held ? "held" : d.failed ? "failed" : "done";
+        const id = typeof d.id === "string" ? d.id : undefined;
+        const item = { kind: "agentAction" as const, key, role, ...(id ? { id } : {}), ...(action ? { action } : {}), ...(session ? { session } : {}), ...(typeof d.approvedBy === "string" ? { approvedBy: d.approvedBy } : {}), ...(role === "failed" && typeof d.message === "string" ? { message: d.message } : {}) };
+        const at = id && role !== "held" ? heldAt.get(id) : undefined;
+        if (at !== undefined) {
+          // the outcome of a request that waited: shown where it was asked (its key and what it was kept), approved, failed
+          const was = out[at] as Extract<TranscriptItem, { kind: "agentAction" }>;
+          out[at] = { ...item, key: was.key, ...(was.action && !action ? { action: was.action } : {}), ...(was.session && !session ? { session: was.session } : {}) };
+          heldAt.delete(id!);
+          break;
+        }
+        // a creation the agent made alone is the `session_spawned` row: once is enough
         if (role === "done" && action === "create") break;
-        out.push({ kind: "agentAction", key, role, ...(typeof d.id === "string" ? { id: d.id } : {}), ...(action ? { action } : {}), ...(session ? { session } : {}), ...(typeof d.approvedBy === "string" ? { approvedBy: d.approvedBy } : {}), ...(role === "failed" && typeof d.message === "string" ? { message: d.message } : {}) });
+        if (role === "held" && id) heldAt.set(id, out.length);
+        out.push(item);
+        break;
+      }
+      case "handoff_decided": {
+        // a person refused a request that waited: its row says so
+        const at = d.kind === "action" && d.decision === "reject" && typeof d.handoffId === "string" ? heldAt.get(d.handoffId) : undefined;
+        if (at !== undefined) {
+          out[at] = { ...(out[at] as Extract<TranscriptItem, { kind: "agentAction" }>), role: "refused" };
+          heldAt.delete(d.handoffId as string);
+        }
         break;
       }
       case "session_spawned":

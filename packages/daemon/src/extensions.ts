@@ -112,6 +112,9 @@ export class ExtensionHost {
       for (const s of contrib.settings ?? []) {
         if (!s.key.startsWith(`${ext.id}.`)) throw new Error(`setting "${s.key}" must start with "${ext.id}."`);
       }
+      const prs = contrib.pullRequests;
+      if (prs && (typeof prs.numberOf !== "function" || typeof prs.status !== "function" || typeof prs.merge !== "function" || !Array.isArray(prs.mergeMethods)))
+        throw new Error("pullRequests must offer numberOf, status, merge and mergeMethods");
       for (const a of contrib.agents ?? []) {
         if (!agentId.safeParse(a.id).success) throw new Error(`invalid agent id "${a.id}"`);
         if (this.provider(a.id)) throw new Error(`agent "${a.id}" is already provided by another extension`);
@@ -154,8 +157,13 @@ export class ExtensionHost {
   pullRequest(url: string): { extension: string; number: number; access: PullRequestAccess } | undefined {
     for (const l of this.loaded.values()) {
       const access = l.contrib.pullRequests;
-      const number = access?.numberOf(url);
-      if (access && number) return { extension: l.info.id, number, access };
+      let number: number | undefined;
+      try {
+        number = access?.numberOf(url);
+      } catch (e) {
+        this.log(`pull request matcher of ${l.info.id} failed: ${e instanceof Error ? e.message : String(e)}`); // the next forge is still asked
+      }
+      if (access && typeof number === "number" && Number.isInteger(number) && number > 0) return { extension: l.info.id, number, access };
     }
     return undefined;
   }

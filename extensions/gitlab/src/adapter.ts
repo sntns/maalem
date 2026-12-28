@@ -1,4 +1,4 @@
-import { parseRemote, run, type Capabilities, type ForgeAdapter, type PrComment, type PrDetail, type PrFile, type PrState, type PrSummary } from "@maalem/ext-forge";
+import { parseRemote, run, type Capabilities, type ForgeAdapter, type PrCheck, type PrComment, type PrDetail, type PrFile, type PrState, type PrSummary } from "@maalem/ext-forge";
 
 /**
  * GitLab merge requests through the REST API. Credentials: a personal access token (scope `api`) in the daemon's
@@ -45,6 +45,26 @@ export function toSummary(m: any): PrSummary {
 }
 
 /** GitLab's per-file `diff` has hunks only; give each file the header git would. */
+/** The pipeline of a merge request as one check; a skipped or manual one did not run. */
+export function pipelineCheck(p: { status?: string; web_url?: string }): PrCheck {
+  const status: PrCheck["status"] = p.status === "success" ? "success" : ["failed", "canceled"].includes(p.status ?? "") ? "failure" : ["skipped", "manual"].includes(p.status ?? "") ? "neutral" : "pending";
+  return { name: "pipeline", status, ...(p.web_url ? { url: p.web_url } : {}), ...(status === "neutral" ? { skipped: true } : {}) };
+}
+
+/** The number of a merge request URL on gitlab.com or a declared host, else undefined. */
+export function gitlabPrNumber(hosts: () => string[]): (url: string) => number | undefined {
+  return (url) => {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "https:" || (u.hostname !== "gitlab.com" && !hosts().includes(u.hostname.toLowerCase()))) return undefined;
+      const n = Number(/\/-\/merge_requests\/(\d+)(?:\/|$)/.exec(u.pathname)?.[1]);
+      return Number.isInteger(n) && n > 0 ? n : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 export function toUnifiedDiff(changes: any[]): string {
   return changes
     .map((c) => {
@@ -150,11 +170,14 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
         body: m.description ?? "",
         labels: m.labels ?? [],
         reviewers: (m.reviewers ?? []).map((u: any) => u.username),
-        checks: pipeline ? [{ name: "pipeline", status: pipeline.status === "success" ? "success" : ["failed", "canceled"].includes(pipeline.status) ? "failure" : ["skipped", "manual"].includes(pipeline.status) ? "neutral" : "pending", ...(pipeline.web_url ? { url: pipeline.web_url } : {}) }] : [],
+        checks: pipeline ? [pipelineCheck(pipeline)] : [],
         files,
         comments: toComments(notes),
         mergeable: m.state === "merged" ? false : toMergeable(m.detailed_merge_status),
         approvals: (approvals.approved_by ?? []).length,
+        ...(typeof (m.sha ?? m.diff_refs?.head_sha) === "string" ? { headSha: m.sha ?? m.diff_refs.head_sha } : {}),
+        ...(typeof m.detailed_merge_status === "string" ? { mergeState: m.detailed_merge_status === "mergeable" ? "clean" : m.detailed_merge_status } : {}),
+        filesComplete: changes.overflow !== true,
       };
     },
     async diff(dir, n) {
@@ -180,8 +203,8 @@ export function gitlabAdapter(opts: GitlabOptions): ForgeAdapter {
         await api(dir, "POST", `${mr(n)}/approve`, {});
       } else await api(dir, "POST", `${mr(n)}/notes`, { body: r.body });
     },
-    async merge(dir, n, method) {
-      await api(dir, "PUT", `${mr(n)}/merge`, { squash: method === "squash", should_remove_source_branch: false });
+    async merge(dir, n, method, sha) {
+      await api(dir, "PUT", `${mr(n)}/merge`, { squash: method === "squash", should_remove_source_branch: false, ...(sha ? { sha } : {}) });
     },
     async close(dir, n) {
       await api(dir, "PUT", mr(n), { state_event: "close" });

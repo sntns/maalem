@@ -874,14 +874,16 @@ export class Session {
 
   /**
    * What the human types: sent now if the agent is free and nothing is waiting, otherwise queued (and sent, in order,
-   * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
+   * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued. `onAccepted`: called once it is on
+   * its way (turn about to start) or queued, so a caller can tell an early refusal from what the turn does.
    */
-  async submit(text: string, by?: string, attachments: AttachmentRef[] = [], via?: AgentVia): Promise<void> {
+  async submit(text: string, by?: string, attachments: AttachmentRef[] = [], via?: AgentVia, onAccepted?: () => void): Promise<void> {
     const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
-    if (plan === "send") return this.prompt(text, undefined, by, undefined, attachments, via);
+    if (plan === "send") return this.prompt(text, onAccepted, by, undefined, attachments, via);
     if (plan === "closed") throw new Error("session is closed");
     if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
     this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}), ...viaFields(via) });
+    onAccepted?.();
     if (plan === "queue-and-resume") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
     else this.drainQueue(); // the agent may be idle with older prompts waiting
   }

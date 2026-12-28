@@ -18,7 +18,6 @@ vi.mock("@/stores/maalem", () => ({ useMaalem: () => store }));
 vi.mock("@/stores/editor", () => ({ useEditor: () => ({ view: { maximized: false } }) }));
 vi.mock("@/extensions/host", () => ({ activityItems: { value: [{ key: "ext:github:github", label: "Pull requests", icon: "git-pull-request" }] } }));
 vi.mock("./AttentionList.vue", () => ({ default: { render: () => null } }));
-vi.mock("./HostedService.vue", () => ({ default: { render: () => null } }));
 beforeEach(() => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, base()); });
 
 const text = (html: string) => html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "\n").split("\n").map((x) => x.trim()).filter(Boolean);

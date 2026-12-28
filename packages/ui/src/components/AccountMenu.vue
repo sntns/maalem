@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, CircleHelp, Cloud, Gauge, History, LogOut, Pencil, Settings, Users } from "@lucide/vue";
+import { ArrowLeft, CircleHelp, Gauge, History, LogOut, Pencil, Settings, Users } from "@lucide/vue";
 import { computed, ref, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import AccountForm from "@/components/AccountForm.vue";
 import { Button } from "@/components/ui/button";
-import HostedService from "@/components/HostedService.vue";
 import { modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-/** The account's popover at the foot of the left column: who one is (name and email can be changed), the app's own pages, the hosted service (admins), back to the daemons, sign out. */
+/** The account's popover at the foot of the left column: who one is (name and email can be changed), the app's own pages, back to the daemons, sign out. */
 const store = useMaalem();
 const { t } = useI18n();
 const emit = defineEmits<{ close: [] }>();
@@ -24,7 +23,6 @@ const pages = computed(() => {
   ];
   return all.filter((p): p is Page => !!p);
 });
-const hosted = ref(false);
 const editing = ref(false);
 function run(action: () => void) {
   emit("close");
@@ -44,10 +42,6 @@ const item = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-lef
       <component :is="p.icon" class="size-4 shrink-0 text-muted-foreground" /><span class="min-w-0 flex-1 truncate">{{ p.label }}</span><kbd v-if="p.shortcut" class="font-sans text-xs font-normal text-muted-foreground">{{ p.shortcut }}</kbd>
     </button>
     <div class="my-1.5 border-t" />
-    <template v-if="store.isAdmin && !store.relay">
-      <button type="button" :class="item" :aria-expanded="hosted" @click="hosted = !hosted"><Cloud class="size-4 shrink-0 text-muted-foreground" /><span class="min-w-0 flex-1 truncate">{{ t("hosted.title") }}</span><ChevronRight :class="cn('size-4 shrink-0 text-muted-foreground transition-transform', hosted && 'rotate-90')" /></button>
-      <HostedService v-if="hosted" class="m-1.5" />
-    </template>
     <button v-if="store.relay" type="button" :class="item" @click="run(() => store.leaveDaemon())"><ArrowLeft class="size-4 shrink-0 text-muted-foreground" />{{ t("relay.back") }}</button>
     <button type="button" :class="item" @click="store.logout()"><LogOut class="size-4 shrink-0 text-muted-foreground" />{{ t("activityBar.logout") }}</button>
   </div>

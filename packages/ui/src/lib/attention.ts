@@ -30,6 +30,9 @@ export interface AttentionInput {
   lastVisit: number;
 }
 
+/** The session a proposal waits under: the one that made it, or the one it is for when it comes from another machine (`<session>@<daemon>`). */
+export const waitsUnder = (h: Pick<HandoffInfo, "from" | "to">): string => (h.from.includes("@") ? (h.to ?? "") : h.from);
+
 /**
  * What waits on the human, one item per session (the most urgent reason wins), most urgent first.
  * Nothing here is stored: it is a view of session state, so it clears by itself as the human acts.
@@ -38,7 +41,7 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const s of i.sessions) {
     if (s.state === "closed") continue;
-    const pendingHandoffs = i.handoffs.filter((h) => h.status === "pending" && h.from === s.id);
+    const pendingHandoffs = i.handoffs.filter((h) => h.status === "pending" && waitsUnder(h) === s.id);
     const turnEnd = i.lastTurnEnd[s.id] ?? 0;
     const unseen = turnEnd > (i.seenAt[s.id] ?? i.lastVisit);
     if (s.pendingApprovals > 0 || s.state === "waiting-approval") items.push({ sessionId: s.id, kind: "approval", title: s.title, count: Math.max(1, s.pendingApprovals), ...(s.ask ? { ask: s.ask } : {}), since: turnEnd || s.createdAt });
@@ -51,7 +54,7 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
 
 /** The proposals and messages held for the person that `items` does not tell: their session is closed, or has a more urgent reason to be there. */
 export const heldBesides = (handoffs: HandoffInfo[], items: AttentionItem[]): HandoffInfo[] =>
-  handoffs.filter((h) => h.status === "pending" && !items.some((i) => i.kind === "handoff" && i.sessionId === h.from));
+  handoffs.filter((h) => h.status === "pending" && !items.some((i) => i.kind === "handoff" && i.sessionId === waitsUnder(h)));
 
 /** One thing waiting where the page does not look: on another machine, or in another workspace. */
 export interface ElsewhereItem extends AttentionItem {

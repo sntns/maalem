@@ -41,14 +41,14 @@ const SIGN = { add: "+", del: "-", ctx: " " } as const;
       <component :is="h.kind === 'contract' ? FileText : h.kind === 'action' ? Bot : MessageSquare" class="size-4 shrink-0" :class="pending ? 'text-amber-400' : 'text-muted-foreground'" />
       <span class="font-medium">{{ h.kind === "contract" ? t("handoff.contractProposal") : h.kind === "action" ? t("handoff.agentRequest") : t("handoff.message") }}</span>
       <span class="min-w-0 truncate text-xs text-muted-foreground">
-        {{ store.sessionLabel(h.from) }}
+        {{ h.from.includes("@") ? h.summary : store.sessionLabel(h.from) }}
         <template v-if="h.kind === 'message'"><ArrowRight class="mx-1 inline size-3" />{{ store.sessionLabel(h.to) }}</template>
       </span>
       <Badge v-if="!pending" variant="outline" class="ml-auto text-[0.625rem]">{{ h.status === "approved" ? t("handoff.approved") : t("handoff.refused") }}</Badge>
     </div>
 
     <div class="flex flex-col gap-2 p-3">
-      <p v-if="h.summary" class="text-sm">{{ h.summary }}</p>
+      <p v-if="h.summary && h.kind !== 'message'" class="text-sm">{{ h.summary }}</p>
       <p v-if="stale && pending" class="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-300">
         {{ t("handoff.stale", { base: h.baseVersion, current: current?.version ?? 0 }) }}
       </p>

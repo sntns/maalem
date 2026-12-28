@@ -1,4 +1,4 @@
-import type { HandoffInfo, ThreadMessage } from "@maalem/protocol";
+import { farSender, type HandoffInfo, type ThreadMessage } from "@maalem/protocol";
 
 /** A message as the thread draws it; `pending`: a person can still approve or refuse it. */
 export interface ThreadEntry extends ThreadMessage {
@@ -16,7 +16,7 @@ export function threadView(thread: ThreadMessage[], handoffs: HandoffInfo[], ses
   const known = new Set(thread.map((m) => m.id));
   const older: ThreadEntry[] = handoffs
     .filter((h) => h.kind === "message" && !known.has(h.id))
-    .map((h) => ({ id: h.id, from: h.from, to: h.to ?? "", text: h.text, ts: h.createdAt, hop: 0, held: "mode", ...(h.status === "pending" ? { status: "held", pending: true } : { status: h.status, pending: false, older: true, ...(h.decidedBy ? { decidedBy: h.decidedBy } : {}) }) }));
+    .map((h) => ({ id: h.id, from: h.from, ...(h.from.includes("@") ? { fromTitle: farSender(h.summary).title, fromWorkspace: farSender(h.summary).machine } : {}), to: h.to ?? "", text: h.text, ts: h.createdAt, hop: 0, held: "mode", ...(h.status === "pending" ? { status: "held", pending: true } : { status: h.status, pending: false, older: true, ...(h.decidedBy ? { decidedBy: h.decidedBy } : {}) }) }));
   return [...thread.map((m) => ({ ...m, pending: waiting.has(m.id) })), ...older]
     .filter((m) => !session || m.from === session || m.to === session)
     .sort((a, b) => a.ts - b.ts);

@@ -40,6 +40,13 @@ describe("attentionItems", () => {
     expect(attentionItems({ ...base, sessions: s, lastTurnEnd: { a: 99 } })).toEqual([]);
     expect(attentionItems({ ...base, sessions: s, lastTurnEnd: { a: 101 } })).toHaveLength(1);
   });
+  test("a message from another machine waits under the session it is for, once", () => {
+    const sessions = [sess({ id: "a" }), sess({ id: "busy", state: "waiting-approval", pendingApprovals: 1 })];
+    const handoffs = [ho({ id: "1", from: "x@laptop", to: "a" }), ho({ id: "2", from: "x@laptop", to: "busy" })];
+    const items = attentionItems({ ...base, sessions, handoffs });
+    expect(items.map((i) => [i.sessionId, i.kind])).toEqual([["busy", "approval"], ["a", "handoff"]]);
+    expect(heldBesides(handoffs, items).map((h) => h.id)).toEqual(["2"]);
+  });
   test("decided handoffs and closed sessions do not count", () => {
     expect(attentionItems({ ...base, sessions: [sess({ id: "a" }), sess({ id: "c", state: "closed", pendingApprovals: 1 })], handoffs: [ho({ from: "a", status: "approved" })] })).toEqual([]);
   });

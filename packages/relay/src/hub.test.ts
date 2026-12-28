@@ -72,6 +72,33 @@ describe("Hub presence", () => {
   });
 });
 
+describe("Hub between daemons", () => {
+  test("daemons of one account hear of each other and reach each other; the service names the sender", async () => {
+    const { hub, store, dconn } = await world();
+    const d3 = doc("d3", "ana");
+    await store.createDaemon(d3);
+    const other = new Fake<RelayToDaemon>();
+    await hub.daemonOnline(d3, other);
+    expect(dconn.last<{ t: "siblings"; list: unknown[] }>("siblings")!.list).toEqual([{ id: "d3", name: "d3", online: true }]);
+    await hub.daemonMessage("d1", { t: "link", to: "d3", link: "l1", data: { kind: "offer" } });
+    expect(other.sent.at(-1)).toEqual({ t: "link", from: { id: "d1", name: "d1" }, link: "l1", data: { kind: "offer" } });
+    await hub.daemonGone("d3", other);
+    await hub.daemonMessage("d1", { t: "link", to: "d3", link: "l2", data: {} });
+    expect(dconn.sent.at(-1)).toEqual({ t: "link_gone", link: "l2" });
+  });
+  test("someone else's daemon is never listed nor reached, nor is the sender itself", async () => {
+    const { hub, store, dconn } = await world();
+    const theirs = new Fake<RelayToDaemon>();
+    await hub.daemonOnline((await store.daemon("d2"))!, theirs);
+    expect(JSON.stringify(dconn.sent)).not.toContain("d2");
+    for (const to of ["d2", "d1"]) {
+      await hub.daemonMessage("d1", { t: "link", to, link: to, data: {} });
+      expect(dconn.sent.at(-1)).toEqual({ t: "link_gone", link: to });
+    }
+    expect(theirs.kinds()).not.toContain("link");
+  });
+});
+
 describe("Hub introductions", () => {
   test("connect → the daemon sees the peer and who they are, the page its peer id", async () => {
     const { hub, dconn, aconn, app } = await world();

@@ -271,6 +271,7 @@ export const workspaceEn: typeof workspaceFr = {
   },
   sessionMessages: {
     pending: "{count} message to another session, to review before sending | {count} messages to another session, to review before sending",
+    incoming: "{count} message from another machine awaits your approval | {count} messages from another machine await your approval",
   },
   sessionLinks: {
     label: "Session links",

@@ -1,4 +1,6 @@
 import { DELIVERY_MODES, isAdminRole, notFound, type DeliveryMode } from "@maalem/protocol";
+import type { SiblingDaemon } from "@maalem/protocol";
+import type { LinkRequest, LinkSender } from "./daemon-links.js";
 import { TriggerService } from "./triggers.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -230,6 +232,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       const v = workspaceSetting<string>(w, "coordination.delivery");
       return (DELIVERY_MODES as readonly string[]).includes(v ?? "") ? (v as DeliveryMode) : "approve";
     },
+    remote: { siblings: (): SiblingDaemon[] => relay.siblings(), request: (daemon: string, req: LinkRequest): Promise<Record<string, unknown>> => relay.request(daemon, req) },
+    remoteEnabled: () => workspaceSetting<boolean>(undefined, "coordination.remote") !== false,
     taskTitle: (id) => store.tasks.listTasks().find((t) => t.id === id)?.title ?? id,
     control: {
       call: (me, tool, args) => agentControl.call(me, tool, args),
@@ -554,6 +558,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       return u && !u.revoked ? u : undefined;
     },
     attach: (sock, user) => peerAttach.fn?.(sock, user),
+    serveLink: (from: LinkSender, req: LinkRequest): Promise<Record<string, unknown>> => coordinator.serveLink(from, req),
     // the link's state is for admins only: it names the service and shows a pairing code
     onStatus: (status) => {
       for (const c of clients) if (isAdminRole(who.get(c)?.role)) send(c, { t: "relay_status", status });

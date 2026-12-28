@@ -4,7 +4,7 @@ import { useI18n } from "vue-i18n";
 import Counts from "./Counts.vue";
 import PageSection from "./PageSection.vue";
 import { Button } from "@/components/ui/button";
-import { TONE_CLASS, heldBesides, quickAnswers, railSessions, sessionSaid, sessionTone, type AttentionItem } from "@/lib/attention";
+import { TONE_CLASS, heldBesides, quickAnswers, railSessions, sessionSaid, sessionTone, waitsUnder, type AttentionItem } from "@/lib/attention";
 import { byLog } from "@/lib/bylog";
 import { useClock } from "@/lib/clock";
 import { openMenu } from "@/lib/contextmenu";
@@ -29,7 +29,7 @@ const waiting = computed(() => store.attention.filter((i) => i.kind !== "done"))
 /** Held too, though its session is closed or waits for something more urgent. */
 const besides = computed(() => heldBesides(store.pendingHandoffs, store.attention));
 const answers = (i: AttentionItem) => (i.kind === "approval" ? quickAnswers(i.ask) : {});
-const proposal = (i: AttentionItem) => (i.kind === "handoff" ? (store.pendingHandoffs.find((h) => h.from === i.sessionId)?.summary ?? "") : "");
+const proposal = (i: AttentionItem) => (i.kind === "handoff" ? (store.pendingHandoffs.find((h) => waitsUnder(h) === i.sessionId)?.summary ?? "") : "");
 
 // ---- the agents
 // what a call says it does changes many times a minute: read from the log on a beat, not at every event
@@ -91,7 +91,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
       </div>
       <div v-for="h in besides" :key="h.id" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
         <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', TONE_CLASS.waiting.dot)" aria-hidden="true" />
-        <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="h.summary"><b class="font-semibold">{{ store.sessions.find((s) => s.id === h.from)?.title ?? h.from }}</b> {{ t("overview.waits.handoff", { count: 1 }, 1) }} <span class="ml-1 text-muted-foreground">{{ h.summary }}</span></p>
+        <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="h.summary"><b class="font-semibold">{{ store.sessions.find((s) => s.id === waitsUnder(h))?.title ?? h.from }}</b> {{ t("overview.waits.handoff", { count: 1 }, 1) }} <span class="ml-1 text-muted-foreground">{{ h.summary }}</span></p>
         <span class="flex shrink-0 gap-2 max-md:ml-auto"><Button size="sm" variant="outline" @click="store.openHandoff(h)">{{ t("overview.see") }}</Button></span>
       </div>
     </PageSection>

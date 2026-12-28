@@ -22,6 +22,13 @@ export interface RelayDaemonInfo {
   workspaces: WorkspaceBrief[];
 }
 
+/** Another daemon of the account, as a daemon sees it. */
+export interface SiblingDaemon {
+  id: string;
+  name: string;
+  online: boolean;
+}
+
 export interface RelayUserInfo {
   id: string;
   login: string;
@@ -59,6 +66,8 @@ export const daemonToRelay = z.discriminatedUnion("t", [
   z.object({ t: z.literal("frame"), peer: peerId, data: frame }),
   /** The daemon ended this page's connection (signed out, account revoked): the page is told why. */
   z.object({ t: z.literal("peer_close"), peer: peerId, reason: z.string().max(200) }),
+  /** To another daemon of the same account: an opaque signalling payload of a direct daemon-to-daemon connection (see `daemon-links.ts`). */
+  z.object({ t: z.literal("link"), to: z.string().min(1).max(100), link: z.string().min(1).max(100), data: signalData }),
   z.object({ t: z.literal("pong") }),
 ]);
 export type DaemonToRelay = z.infer<typeof daemonToRelay>;
@@ -70,6 +79,12 @@ export type RelayToDaemon =
   | { t: "signal"; peer: string; data: unknown }
   | { t: "frame"; peer: string; data: string }
   | { t: "peer_gone"; peer: string }
+  /** The other daemons of the same account, sent again whenever one comes, goes or is renamed. */
+  | { t: "siblings"; list: SiblingDaemon[] }
+  /** `from` is set by the service, never by the sender. */
+  | { t: "link"; from: { id: string; name: string }; link: string; data: unknown }
+  /** The daemon a `link` was meant for is not reachable. */
+  | { t: "link_gone"; link: string }
   | { t: "ping" };
 
 /** Page → service, over `GET /app/ws` (the signed-in cookie). */

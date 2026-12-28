@@ -154,22 +154,22 @@ describe("migration v21", () => {
   });
 });
 
-describe("migration v23", () => {
+describe("migration v24", () => {
   test("existing sessions keep no parent, a new one keeps its own; proposals are kept and may be agent requests", () => {
     const dir = tmp();
     const old = new Database(path.join(dir, "maalem.db"), { create: true });
     old.exec("PRAGMA foreign_keys = ON;");
-    for (let v = 0; v < 22; v++) {
+    for (let v = 0; v < 23; v++) {
       const m = MIGRATIONS[v]!;
       if (typeof m === "string") old.exec(m);
       else m(old);
     }
-    old.exec("PRAGMA user_version = 22");
+    old.exec("PRAGMA user_version = 23");
     old.exec("INSERT INTO sessions (id, repo_root, worktree_dir, branch, base, title, state, created_at, updated_at) VALUES ('old', '/x', '/w', 'b', 'a', 'Old', 'idle', 1, 1)");
-    old.exec("INSERT INTO handoffs (id, kind, from_session, text, summary, status, created_at, decided_by, workspace_id) VALUES ('h0', 'message', 'old', 'hi', '', 'approved', 1, 'u1', 'w1')");
+    old.exec("INSERT INTO handoffs (id, kind, from_session, from_remote, text, summary, status, created_at, decided_by, workspace_id) VALUES ('h0', 'message', 'old', NULL, 'hi', '', 'approved', 1, 'u1', 'w1'), ('far', 'message', 'old', 'a@laptop', 'hey', 'A · laptop', 'pending', 1, NULL, 'w1')");
     old.close();
     const store = new Store(dir);
-    expect(existsSync(path.join(dir, "maalem.db.before-v22"))).toBe(true);
+    expect(existsSync(path.join(dir, "maalem.db.before-v23"))).toBe(true);
     const row = { repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: "S", state: "idle" as const, acp_session_id: null, mode: null, created_at: 2, updated_at: 2, cwd: null, task_id: null };
     store.sessions.insertSession({ id: "child", ...row, parent_id: "old" });
     const rows = store.sessions.listSessions();
@@ -177,6 +177,7 @@ describe("migration v23", () => {
     expect(rows.find((r) => r.id === "child")!.parent_id).toBe("old");
     // the proposals kept everything, and one may now be an agent's request to act on a session
     expect(store.coordination.getHandoff("h0")).toMatchObject({ kind: "message", from: "old", text: "hi", status: "approved", decidedBy: "u1", workspaceId: "w1" });
+    expect(store.coordination.getHandoff("far")).toMatchObject({ from: "a@laptop", status: "pending" }); // a sender on another machine is not lost
     store.coordination.insertHandoff({ id: "h1", kind: "action", from: "child", text: "{}", summary: "archive", status: "pending", createdAt: 3 });
     expect(store.coordination.getHandoff("h1")!.kind).toBe("action");
     store.close();
@@ -186,7 +187,7 @@ describe("migration v23", () => {
   });
 });
 
-describe("migration v24", () => {
+describe("migration v25", () => {
   test("an agent request keeps what came of it once approved; one approved but never run is marked failed, never run again", () => {
     const store = new Store(tmp());
     const row = { repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: "S", state: "idle" as const, acp_session_id: null, mode: null, created_at: 1, updated_at: 1, cwd: null, task_id: null };
@@ -219,21 +220,19 @@ describe("migration v24", () => {
   });
 });
 
-describe("data numbered on the branch of the sub-sessions (its v22 and v23 were not main's)", () => {
-  // that branch ran the same two changes, one version earlier, and never had the recipes' triggers
-  const branchOnly = [MIGRATIONS[22]!, MIGRATIONS[23]!];
-  test.each([22, 23])("version %i gets what it lacks, once, and keeps its rows", (version) => {
+describe("data numbered on the branch of the sub-sessions (its v22 to v24 were not main's)", () => {
+  // 22: the sub-sessions; 23: with the actions' outcomes; 24: with the recipes' triggers; never the senders on other machines
+  test.each([22, 23, 24])("version %i gets what it lacks, once, and keeps its rows", (version) => {
     const dir = tmp();
     const old = new Database(path.join(dir, "maalem.db"), { create: true });
     old.exec("PRAGMA foreign_keys = ON;");
-    for (let v = 0; v < 21; v++) {
-      const m = MIGRATIONS[v]!;
+    for (const [v, m] of MIGRATIONS.entries()) {
+      if (version === 22 && v === 24) break;
       if (typeof m === "string") old.exec(m);
       else m(old);
     }
-    for (const m of branchOnly.slice(0, version - 21)) (m as (db: Database) => void)(old);
-    // the last one also adds the triggers: taken back, as that branch had none
-    if (version === 23) old.exec("DROP TABLE recipe_runs; ALTER TABLE recipes DROP COLUMN trigger_json; ALTER TABLE recipes DROP COLUMN trigger_by; ALTER TABLE recipes DROP COLUMN fired_at");
+    old.exec("ALTER TABLE handoffs DROP COLUMN from_remote");
+    if (version < 24) old.exec("DROP TABLE recipe_runs; ALTER TABLE recipes DROP COLUMN trigger_json; ALTER TABLE recipes DROP COLUMN trigger_by; ALTER TABLE recipes DROP COLUMN fired_at");
     old.exec(`PRAGMA user_version = ${version}`);
     old.exec("INSERT INTO workspaces (id, name, created_at) VALUES ('w1', 'W', 1)");
     old.exec("INSERT INTO recipes (id, workspace_id, name, created_at) VALUES ('r1', 'w1', 'R', 1)");
@@ -248,6 +247,8 @@ describe("data numbered on the branch of the sub-sessions (its v22 and v23 were 
     store.coordination.decideHandoff("h", "approved", undefined, undefined, "admin");
     store.coordination.setOutcome("h", "executed", "done");
     expect(store.coordination.getHandoff("h")).toMatchObject({ outcome: "executed" });
+    store.coordination.insertHandoff({ id: "far", kind: "message", from: "x@laptop", to: "c", text: "hi", summary: "X · laptop", status: "pending", createdAt: 1 });
+    expect(store.coordination.getHandoff("far")!.from).toBe("x@laptop");
     store.close();
     new Store(dir).close(); // and opens again with nothing left to do
   });

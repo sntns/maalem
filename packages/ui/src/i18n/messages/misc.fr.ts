@@ -182,6 +182,7 @@ export const miscFr = {
         details: "Un agent peut lister les autres sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message »). « Me demander » : chaque message attend votre accord. « Sessions liées » : remis tout de suite entre deux sessions que vous avez reliées (bouton « Liens »), les autres attendent. « Automatique » : remis tout de suite. Entre deux workspaces, le réglage le plus strict des deux s'applique. Dans tous les cas, au-delà de 10 échanges d'affilée entre agents sans vous, ou de 3 messages envoyés par une session dans un même tour, les suivants attendent votre accord.",
         options: { approve: "Me demander", linked: "Sessions liées", auto: "Automatique" },
       },
+      remote: { label: "Messages entre machines", description: "Avec les sessions de vos autres machines.", details: "Les sessions de cette machine et celles de vos autres daemons appairés au même compte du service peuvent se lister et s'écrire. Un message venu d'une autre machine attend toujours votre accord, quel que soit le réglage « Messages entre sessions ». Désactivé : cette machine n'en envoie ni n'en reçoit." },
     },
     checks: {
       runOnTurnEnd: {

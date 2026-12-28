@@ -46,6 +46,12 @@ const peerOrigin = (d: unknown): PeerOrigin | undefined => {
   };
 };
 
+/** A message from another machine names its sender "title · machine": the two, for the thread to show apart. */
+export function farSender(label: string): { title: string; machine: string } {
+  const at = label.lastIndexOf(" · ");
+  return at < 0 ? { title: label, machine: "" } : { title: label.slice(0, at), machine: label.slice(at + 3) };
+}
+
 const HELD: readonly HeldReason[] = ["mode", "loop", "fanout"];
 /** A held message whose reason is unknown waits as for the setting. */
 const heldReason = (v: unknown): HeldReason | undefined => (v === undefined || v === null || v === "" ? undefined : HELD.includes(v as HeldReason) ? (v as HeldReason) : "mode");

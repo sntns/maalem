@@ -18,6 +18,7 @@ CREATE TABLE recipe_runs (
   key TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (recipe_id, key)
 );
 `;
+const FROM_REMOTE = "ALTER TABLE handoffs ADD COLUMN from_remote TEXT;";
 const SUB_SESSIONS = `
 ALTER TABLE sessions ADD COLUMN parent_id TEXT;
 CREATE INDEX sessions_by_parent ON sessions (parent_id);
@@ -35,10 +36,11 @@ CREATE TABLE handoffs_v22 (
   created_at   INTEGER NOT NULL,
   decided_at   INTEGER,
   decided_by   TEXT,
-  workspace_id TEXT
+  workspace_id TEXT,
+  from_remote  TEXT
 );
-INSERT INTO handoffs_v22 (id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id)
-  SELECT id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id FROM handoffs;
+INSERT INTO handoffs_v22 (id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id, from_remote)
+  SELECT id, task_id, kind, from_session, to_session, text, summary, base_version, status, reason, created_at, decided_at, decided_by, workspace_id, from_remote FROM handoffs;
 DROP TABLE handoffs;
 ALTER TABLE handoffs_v22 RENAME TO handoffs;
 CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
@@ -424,16 +426,20 @@ export const MIGRATIONS: Migration[] = [
   },
   // v22: a recipe can start by itself: its trigger (JSON), who set it, when it last looked, and the issues it already took
   RECIPE_TRIGGERS,
-  // v23: a session another session's agent started keeps its parent (sub-sessions; the limits on depth and children read it), and a
+  // v23: a message from a session of another machine: its sender is not a session of this database, so it is kept apart and the
+  // row hangs on the receiving session (from_session, which goes with it)
+  FROM_REMOTE,
+  // v24: a session another session's agent started keeps its parent (sub-sessions; the limits on depth and children read it), and a
   // proposal may be an agent's request to act on a session (kind 'action'): SQLite cannot widen a CHECK, so the table is rebuilt
   (db) => {
     if (!has(db, "sessions", "parent_id")) db.exec(SUB_SESSIONS);
   },
-  // v24: an approved agent request records what came of it (it runs once, never again after a restart), and the key its agent gave
+  // v25: an approved agent request records what came of it (it runs once, never again after a restart), and the key its agent gave
   // names one pending request per session at a time (a retried call finds it instead of asking twice)
   (db) => {
     if (!has(db, "handoffs", "outcome")) db.exec(ACTION_OUTCOMES);
     if (!has(db, "recipes", "trigger_json")) db.exec(RECIPE_TRIGGERS);
+    if (!has(db, "handoffs", "from_remote")) db.exec(FROM_REMOTE);
   },
 ];
 

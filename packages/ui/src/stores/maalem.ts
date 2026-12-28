@@ -31,6 +31,7 @@ import { latestSpan, turnSpan } from "@/lib/sessionnow";
 import { turnsOf, unreadTurns } from "@/lib/turns";
 import { sessionMeta } from "@/lib/sessionmeta";
 import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
+import { waitsUnder } from "@/lib/attention";
 import { addressWindow, announceWindow, leaveWindow, lookForWindows, openWindow, otherWindows, windowKey } from "@/lib/windows";
 import * as extensionHost from "@/extensions/host";
 
@@ -391,6 +392,7 @@ export const useMaalem = defineStore("maalem", () => {
   const userName = (id?: string) => {
     if (!id) return "";
     if (id.startsWith("agent:")) return t("store.reviewerAgent");
+    if (id.startsWith("remote:")) return id.slice(7);
     const key = id.startsWith("user:") ? id.slice(5) : id;
     return users.value.find((u) => u.id === key)?.name ?? t("store.formerMember");
   };
@@ -433,16 +435,16 @@ export const useMaalem = defineStore("maalem", () => {
     mobileDetail.value = true;
   }
   /** Go where a proposal is decided: a message in the shared thread, a contract on its task's page. */
-  function openHandoff(h: { id?: string; kind?: string; from: string; taskId?: string }) {
+  function openHandoff(h: { id?: string; kind?: string; from: string; to?: string; taskId?: string }) {
     // imported when used: the thread's module reads this store
     if (h.kind === "message") void import("@/lib/thread").then((m) => m.openThread(h.id ?? "")).catch((e) => console.error("could not open the thread", e));
     else if (h.taskId) showTask(h.taskId);
-    else select(h.from);
+    else select(waitsUnder(h));
   }
   /** Open what waits in a session: its proposal when that is what waits, else the session. */
   function openAttention(sessionId: string) {
     const item = everywhere.value.find((i) => i.sessionId === sessionId);
-    const h = item?.kind === "handoff" ? pendingHandoffs.value.find((x) => x.from === sessionId) : undefined;
+    const h = item?.kind === "handoff" ? pendingHandoffs.value.find((x) => waitsUnder(x) === sessionId) : undefined;
     if (h) openHandoff(h);
     else select(sessionId);
   }

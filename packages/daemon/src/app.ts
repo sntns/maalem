@@ -303,6 +303,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     },
     remote: { siblings: (): SiblingDaemon[] => relay.siblings(), request: (daemon: string, req: LinkRequest): Promise<Record<string, unknown>> => relay.request(daemon, req) },
     remoteEnabled: () => workspaceSetting<boolean>(undefined, "coordination.remote") !== false,
+    linksChanged: () => pushLinks(),
     taskTitle: (id) => store.tasks.listTasks().find((t) => t.id === id)?.title ?? id,
     control: {
       call: (me, tool, args) => agentControl.call(me, tool, args),

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Reassembler, chunkMessage, type IceConfig, type SiblingDaemon } from "@maalem/protocol";
+import { LINK_KINDS, Reassembler, chunkMessage, type IceConfig, type SiblingDaemon } from "@maalem/protocol";
 import { RTCPeerConnection, type RTCDataChannel } from "werift";
 import { z } from "zod";
 
@@ -20,6 +20,8 @@ export const linkRequest = z.discriminatedUnion("op", [
   z.object({ op: z.literal("sessions") }),
   /** Propose a message to one of them: it waits for a person there. */
   z.object({ op: z.literal("message"), from: z.object({ session: id, title: z.string().max(200) }), to: id, text: z.string().min(1).max(20_000) }),
+  /** A person linked (or unlinked) a session of theirs, `session`, with one of this machine, `to`: the link is kept on both. */
+  z.object({ op: z.literal("link"), session: id, to: id, kind: z.enum(LINK_KINDS), remove: z.boolean() }),
   /** What the person decided about a message this daemon sent. */
   z.object({ op: z.literal("decided"), id, session: id, to: id, approve: z.boolean(), reason: z.string().max(2000).optional() }),
 ]);

@@ -158,7 +158,7 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 ### Between machines
 Daemons paired with one account on the hosted service can list each other's sessions and write to them over a direct WebRTC connection (one per request; the service only forwards the two session descriptions, and only between daemons of the same owner). A message from another machine always waits for a person on the receiving one, whatever the delivery setting, and only three operations are served to another daemon (list sessions, propose a message, report a decision). Who is on the other end rests on the service, which authenticates each daemon's token: a compromised service could pose as one of your daemons, which it could already do to your pages. Checked with `bun run e2e:daemons` (two daemons and a relay on one machine, scripted agent); not yet between two real machines, nor with a real agent.
 
-A link can point to a session of another machine (admins): `peers` tells the agent about it. It lives on the daemon where it was made, grants nothing, and no context is read through it.
+A link can point to a session of another machine (admins): `peers` tells the agent about it. It is kept on both daemons (removing it while the other is off leaves that end there), grants nothing, and no context is read through it.
 
 ## Agents driving sessions (security model)
 

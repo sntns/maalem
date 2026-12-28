@@ -116,6 +116,13 @@ try {
   laptop.page.send({ t: "prompt", session: laptop.session, text: "peers" });
   await laptop.page.until("peers", () => said(laptop!).includes("linked: you depend on it"), 30_000);
   check(true, "peers tells the agent about the link");
+
+  await server.page.until("other end", () => server!.page.links.length === 1, 20_000);
+  const back = server.page.links[0]!;
+  check(back.from.kind === "remote" && back.from.id === laptop.session && back.to.id === server.session && back.kind === "depends-on", "the other machine has the link too");
+  server.page.send({ t: "link_delete", id: back.id });
+  await laptop.page.until("removed on both", () => laptop!.page.links.length === 0 && server!.page.links.length === 0, 30_000);
+  check(true, "removing it on one machine removes it on both");
 } catch (e) {
   check(false, "the run", e instanceof Error ? e.message : String(e));
 } finally {

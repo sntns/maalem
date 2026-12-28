@@ -104,6 +104,7 @@ export const reviewFr = {
   turnStrip: { label: "Tous les tours", touches: "Ce tour a touché {file}", files: "{count} fichier | {count} fichiers" },
   reviewBar: { byTurn: "Tour par tour", pending: "Pas encore sur main", all: "Depuis le début", turn: "Tour {n}", of: "sur {total}", outside: "Hors d'un message", outsideWhat: "Changements faits hors d'un message envoyé d'ici (vos modifications, ou l'agent piloté ailleurs).", opening: "L'agent, au début du tour", prev: "Tour précédent", next: "Tour suivant (le marque relu)", readNext: "Relu, tour suivant →", read: "Relu", allRead: "Tout est relu", readAll: "Tout marquer relu ({count})", reviewWhenIdle: "Quand l'agent a fini son tour", readAgain: "Marquer à relire", checks: "Checks", commits: "{count} commit | {count} commits", onMain: "sur main", otherTab: "onglet", more: "Plus", failing: "{count} check en échec | {count} checks en échec", noPending: "Tout ce que la session a fait est sur la branche principale.", noTurn: "Aucun tour enregistré pour l'instant : les changements sont notés à partir du prochain message." },
   diffView: {
+    previewNow: "Le fichier tel qu'il est maintenant, pas à la fin de ce tour.",
     status: { added: "nouveau", deleted: "supprimé", renamed: "renommé" },
     loading: "Chargement du diff…",
     noChanges: "Rien à relire : l'agent n'a encore modifié aucun fichier.",

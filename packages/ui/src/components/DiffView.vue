@@ -10,6 +10,8 @@ import ReviewTree from "./ReviewTree.vue";
 import TurnStrip from "./TurnStrip.vue";
 import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
+import Markdown from "./Markdown.vue";
+import { besideFile, type FileLink } from "@/lib/filelink";
 import WhenNear from "./WhenNear.vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -178,6 +180,19 @@ function need(path: string) {
   needed.add(key(path));
   store.loadSessionFile(store.selectedId, path);
 }
+// a Markdown file can also be read as it renders: the file as the worktree holds it, whatever the diff on screen is of
+const previewing = reactive(new Set<string>());
+const canPreview = (f: DiffFile) => f.status !== "deleted" && /\.(md|markdown)$/i.test(f.path);
+function togglePreview(path: string) {
+  if (previewing.delete(key(path))) return;
+  previewing.add(key(path));
+  near.add(path);
+  need(path);
+}
+function openLinked(from: string, link: FileLink) {
+  const path = besideFile(from, link.path);
+  if (path && store.selectedId) editor.openSessionFile(store.selectedId, path, link.line);
+}
 /** The diff each file was last read for: it is read again when its own changes, not at every step of the agent. */
 const readFor = new Map<string, string>();
 const contentOf = (path: string) => {
@@ -274,15 +289,24 @@ watch(
           </ReviewComment>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" :default-open="!isMobile || files.length === 1" class="border-t">
-        <CollapsibleTrigger class="group/file sticky top-9 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
-          <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
-          <span class="min-w-0 truncate">{{ f.path }}</span>
-          <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>
-          <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
-        </CollapsibleTrigger>
+      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" v-slot="{ open }" :default-open="!isMobile || files.length === 1" class="border-t">
+        <div class="sticky top-9 z-10 flex h-8 items-center bg-background/95 backdrop-blur">
+          <CollapsibleTrigger class="group/file flex h-full min-w-0 flex-1 items-center gap-2 px-4 text-left font-mono text-xs hover:bg-accent">
+            <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
+            <span class="min-w-0 truncate">{{ f.path }}</span>
+            <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>
+            <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
+          </CollapsibleTrigger>
+          <button v-if="open && canPreview(f)" type="button" class="mr-2 h-full shrink-0 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" :aria-pressed="previewing.has(key(f.path))" @click="togglePreview(f.path)">{{ previewing.has(key(f.path)) ? t("diffLines.onlyChanges") : t("artifacts.preview") }}</button>
+        </div>
         <CollapsibleContent>
-          <WhenNear :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
+          <div v-if="previewing.has(key(f.path))" class="px-4 py-3">
+            <p v-if="scope === 'turn'" class="mb-2 text-xs text-muted-foreground">{{ t("diffView.previewNow") }}</p>
+            <p v-if="contentOf(f.path) === undefined" class="text-sm text-muted-foreground">{{ t("fileViewer.loading") }}</p>
+            <p v-else-if="!contentOf(f.path)" class="text-sm text-muted-foreground">{{ t("folders.noText") }}</p>
+            <Markdown v-else :text="contentOf(f.path)!" @file="openLinked(f.path, $event)" />
+          </div>
+          <WhenNear v-else :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
           <DiffLines :file="f" :content="contentOf(f.path)" :tokens="tokens[keyOf.get(f) ?? '']" :pickable="isMobile && !draft" @need="need(f.path)" @pick="pick(f.path, $event)">
             <template #gutter="{ line }">
               <button v-if="anchorOf(f.path, line)" type="button" class="absolute left-0.5 top-0.5 hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover:flex" :title="t('diffView.commentLine')" @click="startDraft(anchorOf(f.path, line)!)"><MessageSquarePlus class="size-3" /></button>

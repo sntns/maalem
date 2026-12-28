@@ -292,12 +292,27 @@ async function openWindows() {
   if (!pages.length) await openWindow("");
 }
 
+/**
+ * A new window is for another workspace than the one on screen: the page in front asks which one, and nothing opens before that. With
+ * no window left, or a page from before this existed, one simply opens.
+ */
+function askNewWindow() {
+  if (failing) return bringForward(failing);
+  const w = pages.at(-1);
+  if (!w) return openAsked("");
+  bringForward(w);
+  w.webContents.executeJavaScript(`!window.dispatchEvent(new Event("maalem-new-window", { cancelable: true }))`).then(
+    (taken: boolean) => taken || openAsked(""),
+    (e: unknown) => console.error("maalem: the page could not ask for a new window:", e),
+  );
+}
+
 function menu() {
   const t = texts(app.getLocale());
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
-      { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: () => openAsked("?pick=1") }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
+      { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: askNewWindow }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
       { role: "editMenu" },
       { label: t.view, submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },

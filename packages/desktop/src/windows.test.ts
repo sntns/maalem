@@ -13,7 +13,7 @@ describe("which window", () => {
     for (const url of ["https://github.com/?w=a", `${HERE}/api/file?w=a`, "http://127.0.0.1:4318/?w=a", "", "about:blank", "data:text/html,x"]) expect(searchOf(url, HERE)).toBeUndefined();
   });
   test("a workspace already open is found, whatever else its address says; another daemon's is another window", () => {
-    const open = [{ window: 1, url: `${HERE}/?w=a` }, { window: 2, url: `${HERE}/?pick=1&w=b` }, { window: 3, url: "" }];
+    const open = [{ window: 1, url: `${HERE}/?w=a` }, { window: 2, url: `${HERE}/?x=1&w=b` }, { window: 3, url: "" }];
     expect(windowShowing(open, `${HERE}/?w=b`, HERE)).toBe(2);
     expect(windowShowing(open, `${HERE}/?w=c`, HERE)).toBeUndefined();
     expect(windowShowing(open, `${HERE}/?w=a&d=mac`, HERE)).toBeUndefined();

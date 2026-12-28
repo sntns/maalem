@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { AppWindow, ChevronDown, Laptop, X } from "@lucide/vue";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref } from "vue";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { toast } from "vue-sonner";
-import { openMenuAt, openMenuUnder } from "@/lib/contextmenu";
+import { openMenuUnder } from "@/lib/contextmenu";
 import { isMobile } from "@/lib/mobile";
 import { useRoute } from "@/lib/useroute";
 import { lookForWindows, otherWindows, showWindow, windowKey } from "@/lib/windows";
@@ -86,14 +86,6 @@ function menu(e: MouseEvent) {
   void lookForWindows();
   openMenuUnder(e, lines());
 }
-/** A window opened to pick its workspace (the app's "New window") starts with the menu open. */
-const button = ref<HTMLButtonElement>();
-watch(() => !!button.value && store.workspaces.length > 1, (ready) => {
-  if (!ready || !store.pickWorkspace) return;
-  store.pickWorkspace = false;
-  void lookForWindows();
-  openMenuAt(button.value!, lines());
-}, { immediate: true, flush: "post" });
 </script>
 
 <template>
@@ -106,7 +98,7 @@ watch(() => !!button.value && store.workspaces.length > 1, (ready) => {
         <button v-if="targets.length > 1" type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent" :aria-label="t('common.close')" @click="creatingWorkspace = false"><X class="size-4" /></button>
       </div>
     </form>
-    <button v-else ref="button" type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
+    <button v-else type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
       <span class="truncate">{{ store.workspace?.name ?? t("workspaceSelect.label") }}</span>
       <span v-if="here" class="truncate text-xs font-normal text-muted-foreground">{{ here }}</span>
       <component :is="route.icon.value" v-if="reached" class="size-3.5 shrink-0" :class="route.tone.value" :aria-label="route.label.value" />

@@ -112,6 +112,7 @@ export const shellFr = {
     showWindow: "Aller à sa fenêtre",
     hasWindow: "fenêtre ouverte",
     windowRefused: "Le navigateur a refusé d'ouvrir une fenêtre.",
+    noOther: "Aucun autre workspace à ouvrir : créez-en un depuis le menu du workspace.",
     new: "Nouveau workspace",
     namePlaceholder: "Nom du workspace, Entrée pour créer",
     daemon: "Démon qui reçoit le workspace",

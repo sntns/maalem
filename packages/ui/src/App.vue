@@ -33,6 +33,7 @@ import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
+import { askNewWindow, NEW_WINDOW_EVENT } from "@/lib/newwindow";
 import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
@@ -165,6 +166,10 @@ const onKey = (e: KeyboardEvent) => {
     toggleNav();
   }
 };
+const onNewWindow = (e: Event) => {
+  e.preventDefault();
+  void askNewWindow(store, store.openWorkspaceWindow);
+};
 watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
 // Settings that change how the page looks: zoom (rem scale, like VS Code's zoom level) and the code font.
 watch(
@@ -180,12 +185,14 @@ watch(
 onMounted(() => {
   store.init();
   addEventListener("keydown", onKey);
+  addEventListener(NEW_WINDOW_EVENT, onNewWindow);
   addEventListener("resize", regainPaneWidth);
   document.addEventListener("keydown", onEscape, true);
   addEventListener("pointerup", dragOver);
 });
 onBeforeUnmount(() => {
   removeEventListener("keydown", onKey);
+  removeEventListener(NEW_WINDOW_EVENT, onNewWindow);
   removeEventListener("resize", regainPaneWidth);
   document.removeEventListener("keydown", onEscape, true);
   removeEventListener("pointerup", dragOver);

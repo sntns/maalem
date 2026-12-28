@@ -114,6 +114,7 @@ export const shellEn: typeof shellFr = {
     showWindow: "Go to its window",
     hasWindow: "window open",
     windowRefused: "The browser refused to open a window.",
+    noOther: "No other workspace to open: create one from the workspace menu.",
     new: "New workspace",
     daemon: "Daemon that gets the workspace",
     namePlaceholder: "Workspace name, Enter to create",

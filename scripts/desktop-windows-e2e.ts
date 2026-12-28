@@ -16,7 +16,7 @@ const data = path.join(root, "data"), profile = path.join(root, "profile");
 mkdirSync(data);
 const electron = createRequire(path.resolve("packages/desktop/package.json"))("electron") as string;
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("MAALEM") && k !== "ELECTRON_RUN_AS_NODE"));
-const launch = () => spawn(electron, [path.resolve("packages/desktop"), `--user-data-dir=${profile}`], { env: { ...env, PORT: String(PORT), MAALEM_DATA: data, MAALEM_BUN: process.execPath, MAALEM_OWNER: "Tester", MAALEM_DEBUG_PORT: String(DEBUG) }, stdio: ["ignore", "ignore", "inherit"] });
+const launch = () => spawn(electron, [`--inspect=${DEBUG + 100}`, path.resolve("packages/desktop"), `--user-data-dir=${profile}`], { env: { ...env, PORT: String(PORT), MAALEM_DATA: data, MAALEM_BUN: process.execPath, MAALEM_OWNER: "Tester", MAALEM_DEBUG_PORT: String(DEBUG) }, stdio: ["ignore", "ignore", "inherit"] });
 
 let failed = 0;
 const check = (ok: boolean, what: string, extra = "") => (console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : ` ${extra}`}`), ok || failed++);
@@ -47,6 +47,11 @@ async function run<T>(page: Page, expression: string, front = false): Promise<T>
   ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, userGesture: true, awaitPromise: true, returnByValue: true } }));
   return answer.finally(() => ws.close());
 }
+/** Clicks the app's own File → "Open another workspace in a window", in its main process (no page can). */
+const newWindow = async () => {
+  const [main] = (await (await fetch(`http://127.0.0.1:${DEBUG + 100}/json/list`)).json()) as Page[];
+  await run(main!, `process.mainModule.require("electron").Menu.getApplicationMenu().items.flatMap((i) => i.submenu?.items ?? []).find((i) => i.accelerator === "CmdOrCtrl+Shift+N").click(); 1`);
+};
 const key = async (page: Page, k: string, code: number, text?: string) => {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
@@ -85,17 +90,25 @@ try {
   await create("one");
   const menuOpen = () => pages().then(([w]) => run<boolean>(w!, `!!document.querySelector("[role=menu]")`));
   await until("the only workspace", showing([`?w=${p.workspaces[0]!.id}`]));
-  // a window opened to pick its workspace, while there is only one
-  await run((await pages())[0]!, `window.before = true; location.href = "/?pick=1"; 1`);
-  const picked = `!window.before && !!document.querySelector(".window-nav-title button[aria-haspopup=menu]")?.innerText.includes("one")`;
-  await until("the reloaded page to be on the only workspace", async () => run<boolean>((await pages())[0]!, picked).catch(() => false)); // it changes page meanwhile
+  await newWindow();
+  await wait(1500);
+  check(await showing([`?w=${p.workspaces[0]!.id}`])() && !(await menuOpen()), "with a single workspace, the File menu opens no second window on it", JSON.stringify(await shown()));
   await create("two");
   await create("three");
-  await wait(1000);
-  check(!(await menuOpen()), "a window that had nothing to pick from does not open its menu when a second workspace is made");
   const id = (name: string) => `?w=${p.workspaces.find((w) => w.name === name)!.id}`;
   await until("the first workspace", showing([id("one")]));
   check(true, "the address of the window says its workspace");
+
+  await newWindow();
+  await until("the list of the other workspaces", menuOpen);
+  const offered = await pages().then(([w]) => run<string[]>(w!, `[...document.querySelectorAll("[role=menu] [data-line]")].map((x) => x.innerText.trim()).slice(1)`));
+  check(offered.join() === "two,three" && (await showing([id("one")])()), "the File menu asks which other workspace, not the one on screen, and opens nothing yet", JSON.stringify({ offered, shown: await shown() }));
+  const [asking] = await pages();
+  await run(asking!, `[...document.querySelectorAll("[role=menu] [data-line]")].find((x) => x.innerText.startsWith("three")).querySelector("button").click(); 1`, true);
+  await until("the window of the workspace chosen", showing([id("one"), id("three")]));
+  check(true, "the workspace chosen opens in its own window");
+  await run((await pages()).find((x) => x.url.endsWith(id("three")))!, "window.close(); 1").catch(() => undefined);
+  await until("that window to close", showing([id("one")]));
 
   const [one] = await pages();
   const first = await openFromMenu(one!, "two");

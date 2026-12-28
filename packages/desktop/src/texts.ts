@@ -26,7 +26,7 @@ const TEXTS = {
     checkForUpdates: "Rechercher les mises à jour…",
     releaseNotes: "Notes de version",
     file: "Fichier",
-    newWindow: "Nouvelle fenêtre",
+    newWindow: "Ouvrir un autre workspace dans une fenêtre…",
     view: "Affichage",
   },
   en: {
@@ -55,7 +55,7 @@ const TEXTS = {
     checkForUpdates: "Check for updates…",
     releaseNotes: "Release notes",
     file: "File",
-    newWindow: "New window",
+    newWindow: "Open Another Workspace in a Window…",
     view: "View",
   },
 };

@@ -6,7 +6,7 @@ import Markdown from "./Markdown.vue";
 import ToolImages from "./ToolImages.vue";
 import { Button } from "@/components/ui/button";
 import { framed, publishedPages } from "@/lib/artifactframe";
-import { imageCalls, viewableFiles } from "@/lib/artifacts";
+import { imageCalls, viewableFiles, writtenBy } from "@/lib/artifacts";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
@@ -24,7 +24,7 @@ watch(
   },
   { immediate: true },
 );
-const files = computed(() => viewableFiles(store.selectedId ? (store.changedFiles[store.selectedId] ?? {}) : {}));
+const files = computed(() => viewableFiles(writtenBy(store, store.selectedId ?? "")));
 // it lists what the whole conversation produced: opening it asks for the part a first load left out
 watch(() => [store.selectedId, store.connected, store.partial[store.selectedId ?? ""]], () => store.loadEarlier(), { immediate: true });
 const calls = computed(() => imageCalls(store.transcript).reverse());

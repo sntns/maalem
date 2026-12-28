@@ -1,5 +1,5 @@
 import { eventAs, type ReviewCommit, type ReviewScope, type SessionEvent } from "@maalem/protocol";
-import { diffAgainstBase, git, type Worktree } from "./git.js";
+import { diffAgainstBase, diffSince, git, withNewFiles, type Worktree } from "./git.js";
 import { treeDiff } from "./snapshots.js";
 
 export type ReviewMount = Worktree & { name: string };
@@ -19,13 +19,19 @@ async function defaultRefs(dir: string): Promise<string[]> {
 
 const isAncestor = (dir: string, a: string, b: string) => git(dir, ["merge-base", "--is-ancestor", a, b]).then(() => true, () => false);
 
+/** Where the default branch is now, as this clone knows it: another answer means that what a session still has to land changed. */
+export async function defaultTips(dir: string): Promise<string> {
+  const refs = await defaultRefs(dir);
+  return refs.length ? ok(dir, ["rev-parse", ...refs]) : "";
+}
+
 /**
- * The part of a session's work the default branch does not have. It is counted from where the branch last met that branch (never
- * before the session's own start), and a file that reads the same there now (merged by squash, or a copy) is left out.
+ * The part of a session's work the default branch does not have: from which commit it is counted, and in which files (all of them
+ * when no default branch is known). It is counted from where the branch last met that branch (never before the session's own
+ * start), and a file that reads the same there now (merged by squash, or a copy) is left out. Asked inside `withNewFiles`.
  */
-async function pendingDiff(m: ReviewMount, refs: string[]): Promise<string> {
-  const full = await diffAgainstBase(m); // also marks new files, so that the commands below see them
-  if (!refs.length || !full) return full;
+async function pendingFiles(m: Worktree, refs: string[]): Promise<{ from: string; only?: string[] }> {
+  if (!refs.length) return { from: m.base };
   let from = m.base;
   for (const ref of refs) {
     const met = await ok(m.dir, ["merge-base", ref, "HEAD"]);
@@ -33,14 +39,19 @@ async function pendingDiff(m: ReviewMount, refs: string[]): Promise<string> {
   }
   const list = async (ref: string) => new Set(names(await git(m.dir, ["--no-optional-locks", "diff", "--no-renames", "--name-only", "-z", ref, "--"])));
   const sets = await Promise.all([from, ...refs].map(list));
-  const kept = [...sets[0]!].filter((f) => sets.every((s) => s.has(f)));
-  if (!kept.length) return "";
-  const only = kept.map((f) => `:(top,literal)${f}`);
-  const chunks: string[] = [];
-  for (let i = 0; i < only.length; i += 500) {
-    chunks.push(await git(m.dir, ["--no-optional-locks", "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", from, "--", ...only.slice(i, i + 500)]));
-  }
-  return chunks.join("");
+  return { from, only: [...sets[0]!].filter((f) => sets.every((s) => s.has(f))) };
+}
+
+export const pendingOf = (m: Worktree) => withNewFiles(m, async () => pendingFiles(m, await defaultRefs(m.dir)));
+
+export function pendingDiff(m: Worktree): Promise<string> {
+  return withNewFiles(m, async () => {
+    const { from, only } = await pendingFiles(m, await defaultRefs(m.dir));
+    if (!only) return diffSince(m.dir, from);
+    const chunks: string[] = [];
+    for (let i = 0; i < only.length; i += 500) chunks.push(await diffSince(m.dir, from, only.slice(i, i + 500)));
+    return chunks.join("");
+  });
 }
 
 async function commitsOf(m: ReviewMount, refs: string[]): Promise<ReviewCommit[]> {
@@ -61,7 +72,7 @@ export async function reviewDiff(mounts: ReviewMount[], events: SessionEvent[], 
     mounts.map(async (m) => {
       const refs = await defaultRefs(m.dir);
       const part = changes?.parts.find((p) => p.mount === m.name);
-      const diff = changes ? (part ? await treeDiff(m.dir, part.from, part.to) : "") : scope === "pending" ? await pendingDiff(m, refs) : await diffAgainstBase(m);
+      const diff = changes ? (part ? await treeDiff(m.dir, part.from, part.to) : "") : scope === "pending" ? await pendingDiff(m) : await diffAgainstBase(m);
       return { part: { mount: m.name, diff }, commits: await commitsOf(m, refs) };
     }),
   );

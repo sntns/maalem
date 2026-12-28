@@ -1,6 +1,7 @@
 import path from "node:path";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { diffAgainstBase, statusShort, type Worktree } from "./git.js";
+import { pendingDiff, pendingOf } from "./review-diff.js";
 import { MAX_HITS, searchCheckout, type SearchOpts } from "./search.js";
 
 /** A repository checked out for a session. */
@@ -46,10 +47,12 @@ export class WorktreeFiles {
     return (f) => (multi ? `${m.name}/${f}` : f);
   }
 
-  /** Tracked + untracked (not ignored) files of every worktree. */
+  /** Tracked + untracked (not ignored) files of every worktree; `changed`: what the default branch does not have, as `diff` says it. */
   async list(): Promise<CheckoutFiles> {
-    const lists = await Promise.all(this.mounts.map((m) => listCheckout(m.dir, m.base, this.qualify(m))));
-    // working tree vs the commit the session started from: committed and uncommitted edits alike
+    const lists = await Promise.all(this.mounts.map(async (m) => {
+      const { from, only } = await pendingOf(m).catch(() => ({ from: m.base, only: undefined }));
+      return listCheckout(m.dir, from, this.qualify(m), only && new Set(only));
+    }));
     return { files: lists.flatMap((l) => l.files).sort(), changed: Object.assign({}, ...lists.map((l) => l.changed)) };
   }
 
@@ -66,11 +69,14 @@ export class WorktreeFiles {
     return readConfined(mount.dir, this.mounts.length === 1 ? rel : rel.split("/").slice(1).join("/"));
   }
 
-  /** One diff per repository, each against the commit its branch started from. */
-  async diff(): Promise<{ mount: string; diff: string; status: string }[]> {
+  /**
+   * One diff per repository: what the default branch does not have yet, committed or not (what is counted beside "Code", in the
+   * Overview and in the Files), or with "all" everything since the commit the session started from.
+   */
+  async diff(scope: "pending" | "all" = "pending"): Promise<{ mount: string; diff: string; status: string }[]> {
     return Promise.all(
       this.mounts.map(async (m) => {
-        const [diff, status] = await Promise.all([diffAgainstBase(m), statusShort(m)]);
+        const [diff, status] = await Promise.all([scope === "all" ? diffAgainstBase(m) : pendingDiff(m), statusShort(m)]);
         return { mount: m.name, diff, status };
       }),
     );

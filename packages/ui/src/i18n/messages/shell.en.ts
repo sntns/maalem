@@ -351,7 +351,7 @@ export const shellEn: typeof shellFr = {
     toRead: "To review",
     asked: "“{text}”",
     openedBy: "opened by “{title}”",
-    noChange: "changes nothing",
+    noChange: "nothing to merge",
     turns: "{count} turn | {count} turns",
     allRead: "all read",
   },

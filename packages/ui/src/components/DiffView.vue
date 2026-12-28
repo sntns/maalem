@@ -33,38 +33,42 @@ import { useMaalem } from "@/stores/maalem";
 
 const { t } = useI18n();
 const store = useMaalem();
-// "all" is the diff the daemon keeps pushing; a narrower scope is asked for, again whenever that one moves
-const whole = computed(() => (store.selectedId ? store.diffs[store.selectedId] : undefined));
+// the daemon keeps pushing what the default branch does not have (the counters read it): what is shown is asked for, again whenever that moves
+const pushed = computed(() => (store.selectedId ? store.diffs[store.selectedId] : undefined));
 const turns = computed(() => (store.selectedId ? (store.events[store.selectedId] ?? []).filter((e) => e.kind === "turn_changes") : []));
 const scope = computed(() => store.reviewScope.scope);
 const seq = computed(() => (scope.value === "turn" ? store.reviewScope.seq ?? turns.value.at(-1)?.seq : undefined));
-type Narrow = Awaited<ReturnType<typeof store.reviewDiff>> & { key: string };
-const narrow = ref<Narrow | null>(null);
+type Answer = Awaited<ReturnType<typeof store.reviewDiff>>;
+const narrow = ref<(Answer & { key: string }) | null>(null);
 const narrowKey = computed(() => `${store.selectedId}:${scope.value}:${seq.value ?? ""}`);
 // what was delivered changes what "not on the default branch yet" holds, with the worktree's diff unchanged
 const landed = computed(() => (store.selectedId ? (store.sessionDelivery[store.selectedId] ?? []).map((i) => i.state).join() : ""));
 // what is asked and when (lib/diffloader.ts): a turn once, nothing while closed, a late answer never shown for another key
-const loader = createDiffLoader<Awaited<ReturnType<typeof store.reviewDiff>>>({
-  fetch: (key) => {
-    const [id, sc, sq] = key.split(":");
-    return store.reviewDiff(id!, sc as typeof scope.value, sq ? Number(sq) : undefined);
-  },
+const fetch = (key: string) => {
+  const [id, sc, sq] = key.split(":");
+  return store.reviewDiff(id!, sc as typeof scope.value, sq ? Number(sq) : undefined);
+};
+const loader = createDiffLoader<Answer>({
+  fetch,
   immutable: (key) => key.split(":")[1] === "turn",
   show: (key, a) => void (narrow.value = a ? { ...a, key } : null),
 });
 const wantedKey = computed(() => (!store.selectedId || (scope.value === "turn" && !seq.value) ? null : narrowKey.value));
 watch(wantedKey, (k) => loader.want(k), { immediate: true });
-watch([whole, landed], () => loader.moved());
-onDeactivated(() => loader.deactivate());
+// everything since the start, only for comments that what is shown does not place (see `orphans`)
+const whole = ref<(Answer & { key: string }) | null>(null);
+const wholeLoader = createDiffLoader<Answer>({ fetch, immutable: () => false, show: (key, a) => void (whole.value = a ? { ...a, key } : null) });
+watch([pushed, landed], () => [loader, wholeLoader].forEach((l) => l.moved()));
+onDeactivated(() => [loader, wholeLoader].forEach((l) => l.deactivate()));
 // what it opened on stays while it is read (also for a pane restored open, or another session shown in it)
 onActivated(() => {
   store.pinReviewScope();
-  loader.activate();
+  [loader, wholeLoader].forEach((l) => l.activate());
 });
 watch(() => store.selectedId, () => store.pinReviewScope());
 const answer = computed(() => (narrow.value?.key === narrowKey.value ? narrow.value : null));
 const commits = computed(() => answer.value?.commits ?? []);
-const state = computed(() => (scope.value === "all" ? whole.value : scope.value === "turn" && !seq.value ? [] : answer.value?.parts));
+const state = computed(() => (scope.value === "turn" && !seq.value ? [] : answer.value?.parts));
 // One diff per repository; with several repos, file paths are qualified `<repo>/<path>` (same as the daemon's file API).
 const changed = computed(() => {
   const parts = state.value ?? [];
@@ -124,7 +128,14 @@ const anchored = computed(() => anchorComments(files.value, visible.value, seq.v
 // a comment on a line that another scope shows is not an orphan: only the whole session's diff can say a line is gone
 // (a deleted line of a turn is only placed on its turn: listed here elsewhere, with a way to it)
 const placedHere = computed(() => new Set([...anchored.value.at.values()].flat().map((x) => x.comment.id)));
-const orphans = computed(() => anchorComments((whole.value ?? []).flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: (whole.value?.length ?? 0) > 1 ? `${p.mount}/${f.path}` : f.path }))), visible.value).orphans.filter((c) => !placedHere.value.has(c.id)));
+const loose = computed(() => visible.value.filter((c) => !placedHere.value.has(c.id)));
+const wholeKey = computed(() => (store.selectedId && loose.value.length ? `${store.selectedId}:all:` : null));
+watch(wholeKey, (k) => wholeLoader.want(k), { immediate: true });
+const orphans = computed(() => {
+  if (!whole.value || whole.value.error || whole.value.key !== wholeKey.value) return []; // not known yet
+  const parts = whole.value.parts;
+  return anchorComments(parts.flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: parts.length > 1 ? `${p.mount}/${f.path}` : f.path }))), loose.value).orphans;
+});
 const turnNo = (s?: number) => (s === undefined ? undefined : store.turns.find((x) => x.seq === s)?.n);
 const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(path, i)) ?? [];
 // reviewer agents: another session reads this diff and proposes comments for a person to triage
@@ -246,7 +257,7 @@ watch(
       <template v-else><p class="line-clamp-2 text-muted-foreground" :title="`${t('reviewBar.opening')} : ${shownTurn.opening}`"><span class="sr-only">{{ t("reviewBar.opening") }} </span>« {{ shownTurn.opening }} »</p></template>
     </div>
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
-    <p v-else-if="answer?.error && scope !== 'all'" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
+    <p v-else-if="answer?.error" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
     <div v-else-if="!files.length && !store.sessionComments.length" class="grid place-items-center p-10 text-center text-sm text-muted-foreground">
       {{ scope === "turn" && !turns.length ? t("reviewBar.noTurn") : scope === "pending" && commits.length ? t("reviewBar.noPending") : t("diffView.noChanges") }}
     </div>

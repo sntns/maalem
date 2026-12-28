@@ -96,8 +96,8 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     if (!isAdminRole(me.role)) throw forbidden("only an admin can sign an agent in on this machine");
     s.startLogin(m.method, me.id);
   },
-  async diff(_m, { s, reply }) {
-    reply({ t: "diff", session: s.id, parts: await s.diff() });
+  async diff(_m, { app, s, reply }) {
+    reply({ t: "diff", session: s.id, parts: await app.changesOf(s) });
   },
   async review_diff(m, { s, reply }) {
     const answer = { t: "review_diff" as const, session: s.id, ref: m.ref };

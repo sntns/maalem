@@ -349,7 +349,7 @@ export const shellFr = {
     toRead: "À relire",
     asked: "« {text} »",
     openedBy: "ouverte par « {title} »",
-    noChange: "ne modifie rien",
+    noChange: "rien à fusionner",
     turns: "{count} tour | {count} tours",
     allRead: "tout lu",
   },

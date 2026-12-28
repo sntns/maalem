@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 import { previewTabs } from "@/extensions/host";
-import { imageCalls, viewableFiles } from "@/lib/artifacts";
+import { imageCalls, viewableFiles, writtenBy } from "@/lib/artifacts";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { askedPanels, CHOSEN_KEY, keepChosen, readChosen, usefulPreviewKeys, viewToShow } from "@/lib/previewpanels";
 import { rowOfViews } from "@/lib/previewtabs";
@@ -57,7 +57,7 @@ const onScreen = () => {
 const usefulKeys = computed(() => {
   const store = useMaalem();
   const id = store.selectedId ?? "";
-  const hasArtifacts = () => viewableFiles(store.changedFiles[id] ?? {}).length > 0 || imageCalls(store.transcript).length > 0 || (store.events[id] ?? []).some((e) => e.kind === "artifact");
+  const hasArtifacts = () => viewableFiles(writtenBy(store, id)).length > 0 || imageCalls(store.transcript).length > 0 || (store.events[id] ?? []).some((e) => e.kind === "artifact");
   return usefulPreviewKeys(keysOf(myEntries.value), store.previewStates[id], hasArtifacts);
 });
 

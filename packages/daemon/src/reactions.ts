@@ -8,7 +8,7 @@ import { endsTurn, eventAs, type SessionEvent } from "@maalem/protocol";
 export type Reaction =
   /** The list of sessions changed (the summary shows it, e.g. the queue length). */
   | { do: "refresh_sessions" }
-  /** The worktree changed: push a fresh diff to the pages after `delay` ms (debounced). */
+  /** The worktree changed, or what it still has to land: push a fresh diff to the pages after `delay` ms (debounced). */
   | { do: "refresh_diff"; delay: number }
   /** Usage may have changed: say it when a budget is near or used up, stop the turn if it must. */
   | { do: "check_budgets" }
@@ -25,7 +25,7 @@ export function reactionsTo(ev: SessionEvent): Reaction[] {
   if (ev.kind === "permission" || ev.kind === "permission_resolved") out.push({ do: "refresh_sessions" }); // the pending question is part of the summary
   if (ev.kind === "ci_followed") out.push({ do: "refresh_sessions" }); // whether a person has to look at the pull request is too
   const over = endsTurn(ev);
-  if (ev.kind === "fs_write" || over) out.push({ do: "refresh_diff", delay: DIFF_DELAY });
+  if (ev.kind === "fs_write" || ev.kind === "delivery" || over) out.push({ do: "refresh_diff", delay: DIFF_DELAY });
   const update = eventAs(ev, "update")?.data;
   if (over || update?.sessionUpdate === "usage_update") out.push({ do: "check_budgets" });
   if (over) out.push({ do: "run_checks" });

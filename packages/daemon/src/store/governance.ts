@@ -77,7 +77,7 @@ export class GovernanceRepo extends Repo {
   }
 
   listLinks(): SessionLink[] {
-    const end = (kind: string, agent: string | null, ref: string): LinkEnd => (kind === "maalem" ? { kind: "maalem", id: ref } : { kind: "external", agent: agent ?? "", id: ref });
+    const end = (kind: string, agent: string | null, ref: string): LinkEnd => (kind === "maalem" ? { kind: "maalem", id: ref } : kind === "remote" ? { kind: "remote", daemon: agent ?? "", id: ref } : { kind: "external", agent: agent ?? "", id: ref });
     const rows = this.db.query("SELECT * FROM session_links ORDER BY created_at, id").all() as Record<string, string | number | null>[];
     return rows.map((r) => ({
       id: r.id as string, workspaceId: r.workspace_id as string, kind: r.kind as LinkKind, createdAt: r.created_at as number,
@@ -87,7 +87,7 @@ export class GovernanceRepo extends Repo {
   }
 
   addLink(l: SessionLink): void {
-    const a = (e: LinkEnd) => (e.kind === "external" ? e.agent : null);
+    const a = (e: LinkEnd) => (e.kind === "external" ? e.agent : e.kind === "remote" ? e.daemon : null); // the agent column holds the daemon of a remote end
     this.db.query("INSERT INTO session_links (id, workspace_id, from_kind, from_agent, from_ref, to_kind, to_agent, to_ref, kind, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(l.id, l.workspaceId, l.from.kind, a(l.from), l.from.id, l.to.kind, a(l.to), l.to.id, l.kind, l.note ?? null, l.createdBy ?? null, l.createdAt);
   }

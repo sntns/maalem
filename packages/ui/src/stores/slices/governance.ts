@@ -1,4 +1,4 @@
-import { checksGate, foldChecks, type ApprovalRule, type CheckDef, type ClientMessage, type LinkEnd, type LinkKind, type Recipe, type SessionEvent, type SessionLink, type SessionSummary, type WorkspaceInfo } from "@maalem/protocol";
+import { checksGate, foldChecks, type ApprovalRule, type CheckDef, type ClientMessage, type LinkEnd, type LinkKind, type Recipe, type RemoteSessionInfo, type SessionEvent, type SessionLink, type SessionSummary, type WorkspaceInfo } from "@maalem/protocol";
 import { computed, ref, type ComputedRef, type Ref } from "vue";
 
 /** What an admin sets per workspace to govern agents (approval rules, checks, recipes) and the links people draw between sessions. */
@@ -31,10 +31,13 @@ export function createGovernance(d: {
   const runChecks = (checkId?: string) => selectedId.value && send({ t: "check_run", session: selectedId.value, ...(checkId ? { checkId } : {}) });
   const addCheck = (name: string, command: string) => workspace.value && send({ t: "check_add", workspaceId: workspace.value.id, name, command });
   const deleteCheck = (id: string) => send({ t: "check_delete", id });
+  /** Sessions of the other machines, as last asked. */
+  const remoteSessions = ref<RemoteSessionInfo[]>([]);
+  const loadRemoteSessions = () => void send({ t: "remote_sessions" });
   const wsLinks = computed(() => links.value.filter((l) => l.workspaceId === workspace.value?.id));
   const linksOf = (sessionId: string) => wsLinks.value.filter((l) => (l.from.kind === "maalem" && l.from.id === sessionId) || (l.to.kind === "maalem" && l.to.id === sessionId));
   const addLink = (from: LinkEnd, to: LinkEnd, kind: LinkKind, note?: string) => workspace.value && send({ t: "link_add", workspaceId: workspace.value.id, from, to, kind, ...(note?.trim() ? { note: note.trim() } : {}) });
   const deleteLink = (id: string) => send({ t: "link_delete", id });
   const linkContext = (id: string, session: string) => send({ t: "link_context", id, session });
-  return { rules, checks, recipes, links, wsRules, addRule, deleteRule, wsRecipes, addRecipe, updateRecipe, deleteRecipe, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsLinks, linksOf, addLink, deleteLink, linkContext };
+  return { rules, checks, recipes, links, wsRules, addRule, deleteRule, wsRecipes, addRecipe, updateRecipe, deleteRecipe, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsLinks, linksOf, addLink, deleteLink, linkContext, remoteSessions, loadRemoteSessions };
 }

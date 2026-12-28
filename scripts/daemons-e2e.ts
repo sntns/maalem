@@ -105,6 +105,17 @@ try {
   check(said(server).includes("on another machine"), "the receiving agent is told where it comes from");
   await laptop.page.until("decision back", () => events(laptop!, "handoff_decided").some((d) => d.handoffId === held.id && d.decision === "approve"), 30_000);
   check(true, "the sender's thread learns that it was approved");
+
+  laptop.page.send({ t: "remote_sessions" });
+  await laptop.page.until("remote sessions", () => laptop!.page.remoteSessions.length > 0, 30_000);
+  const far = laptop.page.remoteSessions.find((s) => s.id === server!.session);
+  check(far?.daemon === serverId, "the sessions of the other machine can be listed", far?.machine ?? "");
+  laptop.page.send({ t: "link_add", workspaceId: laptop.page.workspaces[0]!.id, from: { kind: "maalem", id: laptop.session }, to: { kind: "remote", daemon: serverId, id: server.session }, kind: "depends-on" });
+  await laptop.page.until("link", () => laptop!.page.links.length === 1);
+  check(laptop.page.links[0]!.to.kind === "remote", "a session of another machine can be linked");
+  laptop.page.send({ t: "prompt", session: laptop.session, text: "peers" });
+  await laptop.page.until("peers", () => said(laptop!).includes("linked: you depend on it"), 30_000);
+  check(true, "peers tells the agent about the link");
 } catch (e) {
   check(false, "the run", e instanceof Error ? e.message : String(e));
 } finally {

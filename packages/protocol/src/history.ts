@@ -105,8 +105,19 @@ export interface FolderChanges {
   error?: string;
 }
 
-/** An end of a link: a Maalem session, or a session of an agent outside Maalem. */
-export type LinkEnd = { kind: "maalem"; id: string } | { kind: "external"; agent: string; id: string };
+/** An end of a link: a Maalem session, a session of an agent outside Maalem, or a session of another daemon of the account. */
+export type LinkEnd = { kind: "maalem"; id: string } | { kind: "external"; agent: string; id: string } | { kind: "remote"; daemon: string; id: string };
+
+/** A session open on another machine, as its daemon describes it. */
+export interface RemoteSessionInfo {
+  daemon: string;
+  machine: string;
+  id: string;
+  title: string;
+  repos: string[];
+  workspace?: string;
+  state: string;
+}
 
 /** "Related" is plain; the others say which way work flows. Links never change what a session does: they are for people (and for handing context over on request). */
 export const LINK_KINDS = ["related", "continues", "depends-on"] as const;

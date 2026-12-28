@@ -19,8 +19,13 @@ const others = computed(() => store.wsSessions.filter((s) => s.id !== sid.value 
 const agent = computed(() => store.historyAgent);
 const history = computed(() => store.externalSessions[agent.value]);
 const external = computed(() => (store.isAdmin ? linkableExternal(history.value?.sessions ?? []) : []));
-watch([linksOpen, () => store.isAdmin], ([open, admin]) => open && admin && store.loadHistory(agent.value), { immediate: true });
-/** "m:<id>" for a Maalem session, "x:<id>" for a kept one. */
+watch([linksOpen, () => store.isAdmin], ([open, admin]) => {
+  if (!open || !admin) return;
+  store.loadHistory(agent.value);
+  store.loadRemoteSessions();
+}, { immediate: true });
+const remote = computed(() => (store.isAdmin ? store.remoteSessions : []));
+/** "m:<id>" for a Maalem session, "x:<id>" for a kept one, "r:<daemon>:<id>" for one of another machine. */
 const to = ref("");
 const kind = ref<LinkKind>("related");
 const kindName = (k: LinkKind) => t(`historyLib.kind.${LINK_KEY[k]}`);
@@ -28,17 +33,22 @@ const kindName = (k: LinkKind) => t(`historyLib.kind.${LINK_KEY[k]}`);
 watch([sid, () => others.value[0]?.id], ([id], [was]) => {
   if (id !== was || !to.value) to.value = others.value[0] ? `m:${others.value[0].id}` : "";
 }, { immediate: true });
+const remoteName = (daemon: string, id: string) => {
+  const s = store.remoteSessions.find((r) => r.daemon === daemon && r.id === id);
+  return s ? t("sessionLinks.remoteName", { title: s.title || id, machine: s.machine }) : t("sessionLinks.remoteUnknown", { id: id.slice(0, 8) });
+};
 const claudeTitle = (id: string) => Object.values(store.externalSessions).flatMap((e) => e.sessions).find((s) => s.id === id)?.title ?? t("sessionLinks.claudeFallback", { id: id.slice(0, 8) });
 
 function view(l: (typeof mine.value)[number]) {
   const self = l.from.kind === "maalem" && l.from.id === sid.value;
   const other = self ? l.to : l.from;
-  return { other, label: self ? LINK_LABEL[l.kind] : LINK_LABEL_REVERSE[l.kind], name: other.kind === "maalem" ? store.sessionLabel(other.id) : claudeTitle(other.id) };
+  return { other, label: self ? LINK_LABEL[l.kind] : LINK_LABEL_REVERSE[l.kind], name: other.kind === "maalem" ? store.sessionLabel(other.id) : other.kind === "remote" ? remoteName(other.daemon, other.id) : claudeTitle(other.id) };
 }
 function add() {
-  const id = to.value.slice(2);
+  const [prefix, ...rest] = to.value.split(":");
+  const id = rest.pop();
   if (!id) return;
-  const target = to.value.startsWith("x:") ? ({ kind: "external", agent: agent.value, id } as const) : ({ kind: "maalem", id } as const);
+  const target = prefix === "r" ? ({ kind: "remote", daemon: rest.join(":"), id } as const) : prefix === "x" ? ({ kind: "external", agent: agent.value, id } as const) : ({ kind: "maalem", id } as const);
   store.addLink({ kind: "maalem", id: sid.value }, target, kind.value);
 }
 </script>
@@ -57,15 +67,15 @@ function add() {
       <li v-for="l in mine" :key="l.id" class="flex flex-wrap items-center gap-2">
         <span class="text-muted-foreground">{{ view(l).label }}</span>
         <button v-if="view(l).other.kind === 'maalem'" type="button" class="min-w-0 truncate font-medium hover:underline" @click="store.select(view(l).other.id)">{{ view(l).name }}</button>
-        <span v-else class="min-w-0 truncate font-medium" :title="t('sessionLinks.outside')">{{ view(l).name }}</span>
-        <Button size="sm" variant="outline" class="ml-auto h-6 px-2" :title="t('sessionLinks.giveContextTitle')" @click="store.linkContext(l.id, sid)"><ArrowRightLeft class="size-3" /> {{ t("sessionLinks.giveContext") }}</Button>
-        <button type="button" class="grid size-5 place-items-center rounded text-muted-foreground hover:bg-accent" :title="t('sessionLinks.removeLink')" :aria-label="t('sessionLinks.removeLink')" @click="store.deleteLink(l.id)"><X class="size-3" /></button>
+        <span v-else class="min-w-0 truncate font-medium" :title="view(l).other.kind === 'remote' ? t('sessionLinks.remote') : t('sessionLinks.outside')">{{ view(l).name }}</span>
+        <Button v-if="view(l).other.kind !== 'remote'" size="sm" variant="outline" class="ml-auto h-6 px-2" :title="t('sessionLinks.giveContextTitle')" @click="store.linkContext(l.id, sid)"><ArrowRightLeft class="size-3" /> {{ t("sessionLinks.giveContext") }}</Button>
+        <button type="button" class="grid size-5 place-items-center rounded text-muted-foreground hover:bg-accent" :class="{ 'ml-auto': view(l).other.kind === 'remote' }" :title="t('sessionLinks.removeLink')" :aria-label="t('sessionLinks.removeLink')" @click="store.deleteLink(l.id)"><X class="size-3" /></button>
       </li>
     </ul>
     <p class="mt-1 text-muted-foreground">{{ t("sessionLinks.peers") }}</p>
-    <form v-if="others.length || external.length" class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="add">
+    <form v-if="others.length || remote.length || external.length" class="mt-2 flex flex-wrap items-center gap-2" @submit.prevent="add">
       <SelectMenu :model-value="kind" class="h-7" :label="t('sessionLinks.kindLabel')" :options="LINK_KINDS.map((k) => ({ value: k, label: kindName(k) }))" @update:model-value="kind = $event as typeof kind" />
-      <SelectMenu v-model="to" class="h-7 flex-1" :label="t('sessionLinks.otherSession')" :placeholder="t('sessionLinks.choose')" :options="[...others.map((s) => ({ value: `m:${s.id}`, label: store.sessionLabel(s.id) })), ...external.map((s) => ({ value: `x:${s.id}`, label: `${lastSegment(s.cwd)} — ${s.title}`, hint: t('sessionLinks.groupExternal') }))]" />
+      <SelectMenu v-model="to" class="h-7 flex-1" :label="t('sessionLinks.otherSession')" :placeholder="t('sessionLinks.choose')" :options="[...others.map((s) => ({ value: `m:${s.id}`, label: store.sessionLabel(s.id) })), ...remote.map((s) => ({ value: `r:${s.daemon}:${s.id}`, label: `${s.machine} — ${s.title || s.id}`, hint: t('sessionLinks.groupRemote') })), ...external.map((s) => ({ value: `x:${s.id}`, label: `${lastSegment(s.cwd)} — ${s.title}`, hint: t('sessionLinks.groupExternal') }))]" />
       <Button type="submit" size="sm" variant="outline" class="h-7" :disabled="!to">{{ t("sessionLinks.link") }}</Button>
     </form>
     <p v-else class="mt-2 text-muted-foreground">{{ history?.loading ? t("sessionLinks.loading") : t("sessionLinks.noTarget") }}</p>

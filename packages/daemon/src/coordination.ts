@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { decideDelivery, farSender, foldChecks, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type PeerOrigin } from "@maalem/protocol";
+import { decideDelivery, farSender, foldChecks, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type LinkKind, type RemoteSessionInfo, type PeerOrigin } from "@maalem/protocol";
 import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
 import { depthOf, isDescendant, sessionNodes } from "./agent-actions.js";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, followedBy } from "./agent-control.js";
@@ -27,6 +27,10 @@ const remoteRef = (id: string) => {
   const at = id.lastIndexOf("@");
   return at > 0 ? { session: id.slice(0, at), daemon: id.slice(at + 1) } : undefined;
 };
+
+/** A link as the asking agent reads it; `mine`: the link starts at its own session. */
+const linkText = (kind: LinkKind, mine: boolean) =>
+  kind === "related" ? "linked: related" : mine ? `linked: you ${kind === "continues" ? "continue" : "depend on"} it` : `linked: it ${kind === "continues" ? "continues" : "depends on"} you`;
 
 /** Told to the sending agent when its message waits. */
 const HELD_TEXT: Record<HeldReason, string> = {
@@ -264,7 +268,7 @@ export class Coordinator implements McpHandler {
         const shown = peers.slice(0, MAX_PEERS);
         const lines = shown.map((s) => `- id: ${s.id} | ${this.label(s)} | state: ${s.stateSaid}${this.relation(me, s)}`);
         if (peers.length > shown.length) lines.push(`(${peers.length - shown.length} more not listed)`);
-        lines.push(...(await this.remotePeers()));
+        lines.push(...(await this.remotePeers(me)));
         return lines.length ? lines.join("\n") : "No other open session yet.";
       }
       case "send_message": {
@@ -366,21 +370,40 @@ export class Coordinator implements McpHandler {
     return this.host.remote && this.host.remoteEnabled?.() !== false ? this.host.remote.siblings().filter((d) => d.online) : [];
   }
 
-  private async remotePeers(): Promise<string[]> {
+  /** A link may name a machine that is offline for now, not one the account never had. */
+  knowsMachine(daemon: string): boolean {
+    return !!this.host.remote?.siblings().some((d) => d.id === daemon);
+  }
+
+  /** The open sessions of the other machines, and what kept a machine from answering. */
+  async remoteSessions(): Promise<{ sessions: RemoteSessionInfo[]; failed: string[] }> {
+    const failed: string[] = [];
     const found = await Promise.all(
       this.online().map(async (d) => {
         const machine = flat(d.name);
         try {
           const list = ((await this.host.remote!.request(d.id, { op: "sessions" })).sessions ?? []) as RemoteSession[];
-          return list.slice(0, MAX_PEERS).map(
-            (s) => `- id: ${flat(s.id)}@${d.id} | ${flat(s.title) || "(untitled)"} [${flat(s.repos.join("+"))}] | state: ${flat(s.state)} | on machine "${machine}"${s.workspace ? `, workspace ${flat(s.workspace)}` : ""}`,
-          );
+          return list.slice(0, MAX_PEERS).map((s) => ({
+            daemon: d.id, machine, id: flat(s.id), title: flat(s.title), repos: s.repos.map((r) => flat(r)), state: flat(s.state), ...(s.workspace ? { workspace: flat(s.workspace) } : {}),
+          }));
         } catch (e) {
-          return [`(machine "${machine}" could not be listed: ${flat(e instanceof Error ? e.message : String(e))})`];
+          failed.push(`(machine "${machine}" could not be listed: ${flat(e instanceof Error ? e.message : String(e))})`);
+          return [];
         }
       }),
     );
-    return found.flat();
+    return { sessions: found.flat(), failed };
+  }
+
+  private async remotePeers(me: Session): Promise<string[]> {
+    const { sessions, failed } = await this.remoteSessions();
+    const lines = sessions.map((s) => {
+      const link = this.host.store.governance.listLinks().find((l) => l.from.kind === "maalem" && l.from.id === me.id && l.to.kind === "remote" && l.to.daemon === s.daemon && l.to.id === s.id)
+        ?? this.host.store.governance.listLinks().find((l) => l.to.kind === "maalem" && l.to.id === me.id && l.from.kind === "remote" && l.from.daemon === s.daemon && l.from.id === s.id);
+      const linked = link ? `, ${linkText(link.kind, link.from.kind === "maalem")}` : "";
+      return `- id: ${s.id}@${s.daemon} | ${s.title || "(untitled)"} [${s.repos.join("+")}] | state: ${s.state} | on machine "${s.machine}"${s.workspace ? `, workspace ${s.workspace}` : ""}${linked}`;
+    });
+    return [...lines, ...failed];
   }
 
   /** The person of the OTHER machine decides: nothing from here reaches that agent without them. */
@@ -451,8 +474,7 @@ export class Coordinator implements McpHandler {
     if (me.taskId && s.taskId === me.taskId) parts.push("same task");
     const l = this.linkOf(me, s);
     if (l) {
-      const mine = l.from.kind === "maalem" && l.from.id === me.id;
-      parts.push(l.kind === "related" ? "linked: related" : mine ? `linked: you ${l.kind === "continues" ? "continue" : "depend on"} it` : `linked: it ${l.kind === "continues" ? "continues" : "depends on"} you`);
+      parts.push(linkText(l.kind, l.from.kind === "maalem" && l.from.id === me.id));
     }
     return parts.length ? ` | ${parts.join(", ")}` : "";
   }

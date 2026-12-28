@@ -3,7 +3,7 @@ import type { ErrorCode } from "./errors.js";
 import type { RelayLinkStatus } from "./relay.js";
 import type { CheckDef } from "./checks.js";
 import type { CiRepo, CiRun } from "./ci.js";
-import type { ExternalConversation, ExternalSession, FolderChanges, KeptSession, SessionLink } from "./history.js";
+import type { ExternalConversation, ExternalSession, FolderChanges, KeptSession, RemoteSessionInfo, SessionLink } from "./history.js";
 import type { Recipe } from "./recipes.js";
 import type { ApprovalRule } from "./rules.js";
 import type { SettingDef, SettingValues } from "./settings.js";
@@ -11,7 +11,7 @@ import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion,
 
 /** Every server message type, checked against `ServerMessage` by the compiler: a new message fails the build until it is listed here. */
 export const SERVER_MESSAGE_TYPES = {
-  sessions: 1, event: 1, events: 1, log_earlier: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, history_done: 1, kept: 1, folder_changes: 1, folder_diff: 1, checks: 1,
+  sessions: 1, event: 1, events: 1, log_earlier: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, remote_sessions: 1, history_done: 1, kept: 1, folder_changes: 1, folder_diff: 1, checks: 1,
   preview: 1, preview_state: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1, session_delivery: 1,
   contract: 1, diff: 1, review_diff: 1, agent_check_result: 1, account_hint: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, ci_list: 1, ci_run: 1, ci_log: 1, repo_file: 1, file: 1, tool_images: 1, attachment: 1, artifact_content: 1,
   comments: 1, pong: 1, waiting: 1, ui_file: 1, incompatible: 1, error: 1,
@@ -54,6 +54,7 @@ export type ServerMessage =
   | { t: "rules"; list: ApprovalRule[] }
   | { t: "recipes"; list: Recipe[] }
   | { t: "links"; list: SessionLink[] }
+  | { t: "remote_sessions"; list: RemoteSessionInfo[] }
   | { t: "history_open"; ref: string; view?: ExternalConversation; error?: string }
   /** The end of a `history_keep` or a `history_restore`: what failed, one by one (`error`: the request as a whole). `command`: goes on with the restored session in the agent's own program. */
   | { t: "history_done"; ref: string; failed: { id: string; error: string }[]; error?: string; command?: string }

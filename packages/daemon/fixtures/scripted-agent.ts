@@ -76,6 +76,11 @@ const app = acp
       await say(`sent: ${await callTool(params.sessionId, { to: msg[1], text: msg[2] }, "send_message")}`);
       return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
     }
+    // "peers": what Maalem's peers tool answers
+    if (asked.trim() === "peers") {
+      await say(await callTool(params.sessionId, {}, "peers"));
+      return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
+    }
     const probe = /^probe (write|read|sh) (.+)$/s.exec(asked.trim());
     if (probe) {
       const [, op, arg] = probe;

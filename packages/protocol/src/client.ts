@@ -11,6 +11,7 @@ const webId = z.string().regex(/^[\w-]{1,80}$/);
 const linkEnd = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("maalem"), id: sessionId }),
   z.object({ kind: z.literal("external"), agent: agentId, id: externalId }),
+  z.object({ kind: z.literal("remote"), daemon: z.string().min(1).max(100), id: sessionId }),
 ]);
 
 const recipeFields = {
@@ -242,6 +243,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("folder_diff"), ref: z.string().min(1).max(100), workspaceId: z.string().max(100), agent: agentId.optional(), external: externalId.optional(), folder: z.string().max(100), path: z.string().min(1).max(2000), /** Only what is not committed. */ uncommitted: z.boolean().optional() }),
   /** Links between sessions of a workspace: at least one end is a Maalem session of it. */
   z.object({ t: z.literal("link_add"), workspaceId: z.string().min(1).max(100), from: linkEnd, to: linkEnd, kind: z.enum(LINK_KINDS), note: z.string().trim().max(300).optional() }),
+  /** The sessions open on the other machines of the account, to link to (admins). */
+  z.object({ t: z.literal("remote_sessions") }),
   z.object({ t: z.literal("link_delete"), id: z.string().min(1).max(100) }),
   /** Give a Maalem session the gist of the session it is linked to (its title, first request and last exchanges), as a prompt. */
   z.object({ t: z.literal("link_context"), id: z.string().min(1).max(100), session: sessionId }),

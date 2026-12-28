@@ -14,7 +14,8 @@ import type { Handlers } from "./types.js";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MAX_LISTED = 3000;
 const MAX_LINKS = 200;
-const same = (a: LinkEnd, b: LinkEnd) => a.kind === b.kind && a.id === b.id && (a.kind === "maalem" || (b.kind === "external" && a.agent === b.agent));
+const where = (e: LinkEnd) => (e.kind === "external" ? e.agent : e.kind === "remote" ? e.daemon : "");
+const same = (a: LinkEnd, b: LinkEnd) => a.kind === b.kind && a.id === b.id && where(a) === where(b);
 const KIND_PHRASE = { related: "is related to", continues: "continues", "depends-on": "depends on" } as const;
 
 /** The folders of a workspace, as the external session that is looked at sees them. */
@@ -30,7 +31,7 @@ function adminOnly(me: UserInfo): void {
 }
 
 /** Sessions an agent kept outside Maalem, and links between sessions. */
-export const historyHandlers: Handlers<"history_list" | "history_open" | "history_keep" | "history_unkeep" | "history_restore" | "folder_changes" | "folder_diff" | "link_add" | "link_delete" | "link_context"> = {
+export const historyHandlers: Handlers<"history_list" | "history_open" | "history_keep" | "history_unkeep" | "history_restore" | "folder_changes" | "folder_diff" | "remote_sessions" | "link_add" | "link_delete" | "link_context"> = {
   async history_list(m, { app, me, reply }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can list the sessions kept on this machine (they cover every project)");
     const agent = m.agent ?? DEFAULT_AGENT;
@@ -114,6 +115,12 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
     }
   },
 
+  async remote_sessions(_m, { app, me, reply }) {
+    // titles of another machine's sessions: the same audience as linking one
+    if (!can.manageRepos(me)) throw forbidden("only an admin can list the sessions of other machines");
+    reply({ t: "remote_sessions", list: (await app.coordinator.remoteSessions()).sessions });
+  },
+
   link_add(m, { app, me }) {
     app.workspaceById(m.workspaceId);
     const ends = [m.from, m.to];
@@ -124,6 +131,10 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
         const s = app.sessions.get(e.id);
         if (!s) throw notFound(`unknown session ${e.id}`);
         if (s.workspaceId && s.workspaceId !== m.workspaceId) throw new Error("a session of another workspace cannot be linked here");
+      } else if (e.kind === "remote") {
+        // that machine is not asked: the id comes from its own list, and a link to a session that is gone does nothing
+        if (!can.manageRepos(me)) throw forbidden("only an admin can link a session of another machine");
+        if (!app.coordinator.knowsMachine(e.daemon)) throw notFound("unknown machine");
       } else {
         // naming a session of another project reveals it exists: same audience as the list
         if (!can.manageRepos(me)) throw forbidden("only an admin can link a session kept outside Maalem");
@@ -154,6 +165,7 @@ export const historyHandlers: Handlers<"history_list" | "history_open" | "histor
     const mineEnd = [l.from, l.to].find((e) => e.kind === "maalem" && e.id === s.id);
     if (!mineEnd) throw new Error("this session is not an end of that link");
     const other = same(l.from, mineEnd) ? l.to : l.from;
+    if (other.kind === "remote") throw new Error("the context of a session of another machine cannot be read from here: ask its agent with send_message");
     let gist: string;
     let what: string;
     if (other.kind === "maalem") {

@@ -164,6 +164,12 @@ export class ExtensionHost {
     return new Map(await Promise.all(all.map(async ({ key, relevant }) => [key, await Promise.resolve().then(() => relevant(dirs)).catch(() => true)] as const)));
   }
 
+  /** The labelled open issues of a repository, from whichever extension knows its forge. */
+  async issues(dir: string, label: string) {
+    const all = await Promise.all([...this.loaded.values()].map((l) => l.contrib.issues?.(dir, label) ?? []));
+    return all.flat();
+  }
+
   route(extId: string, name: string) {
     return this.loaded.get(extId)?.contrib.routes?.[name];
   }

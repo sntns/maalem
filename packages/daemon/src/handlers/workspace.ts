@@ -1,4 +1,5 @@
-import { conflict, forbidden, limit, notFound } from "@maalem/protocol";
+import { conflict, forbidden, invalid, limit, notFound, triggerProblem, type ClientMessage, type Recipe } from "@maalem/protocol";
+import type { App } from "../app.js";
 import { randomUUID } from "node:crypto";
 import { can } from "../auth.js";
 import { listCheckout, listDirs, readConfined } from "../browse.js";
@@ -8,7 +9,7 @@ import { searchCheckout } from "../search.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clone" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_delete"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clone" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_update" | "recipe_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
@@ -77,16 +78,19 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
   recipe_add(m, { app, me }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can write recipes");
     app.workspaceById(m.workspaceId);
-    const mine = app.store.governance.listRecipes().filter((r) => r.workspaceId === m.workspaceId);
-    if (mine.length >= 30) throw limit("too many recipes in this workspace (30)");
-    if (mine.some((r) => r.name.toLowerCase() === m.name.toLowerCase())) throw conflict("a recipe with this name already exists");
-    if (m.agent && !app.extHost.provider(m.agent)) throw new Error(`unknown agent "${m.agent}" (is its extension enabled?)`);
-    if (!m.prompt?.trim() && !m.taskTitle?.trim() && !m.agent && !m.model && !m.mode) throw new Error("an empty recipe does nothing: set an agent, a model, a mode, a prompt or a task");
-    app.store.governance.addRecipe({
-      id: randomUUID().slice(0, 8), workspaceId: m.workspaceId, name: m.name, createdBy: me.id, createdAt: Date.now(),
-      ...(m.description ? { description: m.description } : {}), ...(m.agent ? { agent: m.agent } : {}), ...(m.model ? { model: m.model } : {}),
-      ...(m.mode ? { mode: m.mode } : {}), ...(m.prompt?.trim() ? { prompt: m.prompt } : {}), ...(m.taskTitle ? { taskTitle: m.taskTitle } : {}),
-    });
+    if (app.store.governance.listRecipes().filter((r) => r.workspaceId === m.workspaceId).length >= 30) throw limit("too many recipes in this workspace (30)");
+    const id = randomUUID().slice(0, 8);
+    app.store.governance.addRecipe(checkedRecipe(app, m, { id, workspaceId: m.workspaceId, createdBy: me.id, createdAt: Date.now() }));
+    app.store.governance.setRecipeTrigger(id, m.trigger, me.id, Date.now());
+    app.pushRecipes();
+  },
+  recipe_update(m, { app, me }) {
+    if (!can.manageRepos(me)) throw forbidden("only an admin can write recipes");
+    const old = app.store.governance.listRecipes().find((r) => r.id === m.id);
+    if (!old) throw notFound("unknown recipe");
+    app.store.governance.updateRecipe(checkedRecipe(app, m, { id: old.id, workspaceId: old.workspaceId, createdAt: old.createdAt }));
+    // an unchanged trigger keeps its memory (when it last ran): editing the prompt must not fire it again
+    if (JSON.stringify(old.trigger) !== JSON.stringify(m.trigger)) app.store.governance.setRecipeTrigger(old.id, m.trigger, me.id, Date.now());
     app.pushRecipes();
   },
   recipe_delete(m, { app, me }) {
@@ -132,3 +136,21 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
     app.workspaces.removeRepo(m.id, m.repoId);
   },
 };
+
+type RecipeRequest = Extract<ClientMessage, { t: "recipe_add" | "recipe_update" }>;
+
+/** The recipe a request describes, once everything it says was found acceptable. */
+function checkedRecipe(app: App, m: RecipeRequest, base: Pick<Recipe, "id" | "workspaceId" | "createdAt" | "createdBy">): Recipe {
+  const others = app.store.governance.listRecipes().filter((r) => r.workspaceId === base.workspaceId && r.id !== base.id);
+  if (others.some((r) => r.name.toLowerCase() === m.name.toLowerCase())) throw conflict("a recipe with this name already exists");
+  if (m.agent && !app.extHost.provider(m.agent)) throw new Error(`unknown agent "${m.agent}" (is its extension enabled?)`);
+  if (!m.prompt?.trim() && !m.taskTitle?.trim() && !m.agent && !m.model && !m.mode) throw new Error("an empty recipe does nothing: set an agent, a model, a mode, a prompt or a task");
+  const recipe: Recipe = {
+    ...base, name: m.name,
+    ...(m.description ? { description: m.description } : {}), ...(m.agent ? { agent: m.agent } : {}), ...(m.model ? { model: m.model } : {}),
+    ...(m.mode ? { mode: m.mode } : {}), ...(m.prompt?.trim() ? { prompt: m.prompt } : {}), ...(m.taskTitle ? { taskTitle: m.taskTitle } : {}),
+  };
+  const problem = m.trigger && triggerProblem(recipe, m.trigger);
+  if (problem) throw invalid(problem);
+  return recipe;
+}

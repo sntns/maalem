@@ -6,7 +6,8 @@ import { reviewDiff } from "../review-diff.js";
 import { PROTOCOL_VERSION, isAdminRole, canUseMode, forbidden, notFound, type UserInfo } from "@maalem/protocol";
 import { can } from "../auth.js";
 import { Session } from "../session.js";
-import { kickOff, planStart, startSessions } from "../start-sessions.js";
+import { kickOff } from "../start-sessions.js";
+import { launch } from "../launch.js";
 import type { Handlers } from "./types.js";
 
 /** Only whoever queued a prompt, or an admin, may take it back or reorder it. */
@@ -33,36 +34,12 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     app.send(ws, { t: "handoffs", list: [] }); // any of the two: a watcher is told what waits, not the list given here
   },
   async create(m, { app, me, fail, reply }) {
-    const { store } = app;
     // the page waits for this answer: a failure gives one too, and the error itself goes out as usual
     const refused = (err: unknown): never => {
       if (m.ref) reply({ t: "created", ref: m.ref });
       throw err;
     };
-    const plan = await planStart(m, me, {
-      tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
-      workspaceById: app.workspaceById, registerRepo: app.registerRepo, defaultRepo: app.defaultRepo, provider: (id) => app.extHost.provider(id),
-    }).catch(refused);
-    const { started } = await startSessions(plan, {
-      workspaceFor: (ids) => app.workspaceFor(ids),
-      insertTask: (t) => {
-        store.tasks.insertTask({ ...t, description: "", status: "open", createdAt: Date.now() });
-        app.pushTasks();
-      },
-      deleteTask: (id) => {
-        store.tasks.deleteTask(id);
-        app.pushTasks();
-      },
-      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt ? { id: o.adopt, carry: o.carry } : undefined),
-      track: (s) => app.track(s),
-      forget: (s) => app.sessions.delete(s.id),
-    }).catch((err) => {
-      app.broadcast({ t: "sessions", list: app.listSessions() });
-      return refused(err);
-    });
-    app.broadcast({ t: "sessions", list: app.listSessions() });
-    for (const sess of started) app.broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
-    if (plan.adopt) app.pushKept(); // the kept copy says which session goes on with it
+    const { plan, started } = await launch(app, m, me).catch(refused);
     if (m.ref && started[0]) reply({ t: "created", ref: m.ref, session: started[0].id });
     kickOff(started, plan, me.id, fail);
   },

@@ -377,6 +377,16 @@ export const MIGRATIONS: Migration[] = [
       SELECT scope, owner, 'coordination.delivery', CASE value WHEN 'true' THEN '"linked"' ELSE '"approve"' END FROM settings WHERE key = 'coordination.linkedDirect'`);
     db.exec("DELETE FROM settings WHERE key = 'coordination.linkedDirect'");
   },
+  // a recipe can start by itself: its trigger (JSON), who set it, when it last looked, and the issues it already took
+  `
+  ALTER TABLE recipes ADD COLUMN trigger_json TEXT;
+  ALTER TABLE recipes ADD COLUMN trigger_by TEXT;
+  ALTER TABLE recipes ADD COLUMN fired_at INTEGER;
+  CREATE TABLE recipe_runs (
+    recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    key TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (recipe_id, key)
+  );
+  `,
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

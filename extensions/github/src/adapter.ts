@@ -87,6 +87,18 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
       const prs = await json(dir, P(`pulls?state=${state}&per_page=50&sort=updated&direction=desc`));
       return (prs as any[]).map(toSummary);
     },
+    async issues(dir, label) {
+      let list: any[];
+      try {
+        list = await json(dir, P(`issues?state=open&per_page=30&sort=created&direction=asc&labels=${encodeURIComponent(label)}`));
+      } catch (e) {
+        // a repository that is not on GitHub has no issues here; anything else (signed out, no network) must be heard
+        if (/no git remotes|known GitHub host|unable to expand placeholder|not a git repository/i.test(String(e))) return [];
+        throw e;
+      }
+      // the same endpoint lists pull requests
+      return list.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: String(i.title ?? ""), body: String(i.body ?? ""), url: String(i.html_url ?? "") }));
+    },
     async detail(dir, n): Promise<PrDetail> {
       const pr = await json(dir, P(`pulls/${n}`));
       const sha: string = pr.head.sha;

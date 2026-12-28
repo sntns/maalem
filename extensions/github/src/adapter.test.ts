@@ -96,3 +96,16 @@ describe("github adapter", () => {
     expect(calls[0]!.accept).toBe("application/vnd.github.diff");
   });
 });
+
+describe("github issues", () => {
+  it("lists the open issues of a label, without the pull requests", async () => {
+    const { call, calls } = fake({ "issues?": [{ number: 3, title: "t", body: null, html_url: "u" }, { number: 4, title: "a PR", pull_request: {} }] });
+    expect(await githubAdapter(call).issues!("/r", "for agent")).toEqual([{ number: 3, title: "t", body: "", url: "u" }]);
+    expect(calls[0]!.path).toContain("labels=for%20agent");
+  });
+  it("has none for a repository that is not on GitHub, and says when it cannot ask", async () => {
+    const failing = (message: string) => githubAdapter(async () => { throw new Error(message); });
+    expect(await failing("none of the git remotes configured for this repository point to a known GitHub host").issues!("/r", "x")).toEqual([]);
+    await expect(failing("HTTP 401: Bad credentials").issues!("/r", "x")).rejects.toThrow("401");
+  });
+});

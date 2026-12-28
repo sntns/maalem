@@ -1,3 +1,4 @@
+import type { Issue } from "@maalem/ext-api";
 /** What every forge (GitHub, GitLab…) is reduced to: the same pull request model and the same operations. */
 
 export type PrState = "open" | "closed" | "merged";
@@ -69,6 +70,8 @@ export interface ForgeAdapter {
   /** Can this machine talk to the forge (CLI installed and signed in, token set…)? */
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;
   list(dir: string, state: "open" | "closed" | "all"): Promise<PrSummary[]>;
+  /** Open issues with this label, when the forge can list them; empty for a repository that is not on it. */
+  issues?(dir: string, label: string): Promise<Issue[]>;
   detail(dir: string, number: number): Promise<PrDetail>;
   /** Unified diff (`diff --git …`) of the whole pull request. */
   diff(dir: string, number: number): Promise<string>;

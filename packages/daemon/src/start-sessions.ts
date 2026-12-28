@@ -25,6 +25,8 @@ export interface StartPlan {
   /** The outside session to go on with; `carry`: with the uncommitted work of the checkout it used. */
   adopt?: string | undefined;
   carry?: boolean | undefined;
+  /** Nobody is there to start it (a trigger): the mode is set, and the prompt is not sent if it cannot be. */
+  mode?: string | undefined;
 }
 
 export interface PlanDeps {
@@ -38,7 +40,7 @@ export interface PlanDeps {
 }
 
 /** All the rules about what may be started, in one place. Throws a readable error when the request is not allowed. */
-export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Promise<StartPlan> {
+export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps, titleInput?: string): Promise<StartPlan> {
   const task = m.taskId ? d.tasks().find((t) => t.id === m.taskId) : undefined;
   if (m.taskId && !task) throw notFound(`unknown task ${m.taskId}`);
   const all = d.repos();
@@ -71,7 +73,7 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps): Pro
   if (m.recipeId && (!recipe || recipe.workspaceId !== workspace?.id)) throw notFound("unknown recipe for this workspace");
   if (recipe && recipeAsksInput(recipe) && !m.input?.trim()) throw new Error(`the recipe "${recipe.name}" needs an input (what to do)`);
   if (recipe?.mode && !canUseMode(recipe.mode, can.manageRepos(me))) throw forbidden("only an admin can start a recipe whose agent acts without asking");
-  const applied = recipe ? applyRecipe(recipe, m.input) : {};
+  const applied = recipe ? applyRecipe(recipe, m.input, titleInput ?? m.input) : {};
   const prompt = m.prompt?.trim() ? m.prompt : applied.prompt;
   if (m.racers && !prompt?.trim()) throw new Error("a race needs a prompt: every racer gets the same one");
   const racers: Racer[] = m.racers ? m.racers.map((r) => ({ ...r })) : [{ agent: m.agent ?? recipe?.agent ?? DEFAULT_AGENT, model: recipe?.model as string | undefined }];
@@ -146,10 +148,18 @@ export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan,
   started.forEach((sess, i) => {
     if (sess.state !== "idle") return;
     const model = plan.racers[i]?.model;
-    const mode = plan.recipe?.mode;
+    const mode = plan.mode ?? plan.recipe?.mode;
     const go = async () => {
       if (model) await sess.setConfigOption("model", model).catch((e) => sess.note("error", { message: `could not select the model "${model}": ${msg(e)}` }));
-      if (mode) await sess.setConfigOption("mode", mode).catch((e) => sess.note("error", { message: `could not select the mode "${mode}": ${msg(e)}` }));
+      if (mode) {
+        try {
+          await sess.setConfigOption("mode", mode);
+        } catch (e) {
+          sess.note("error", { message: `could not select the mode "${mode}": ${msg(e)}` });
+          // a session nobody started must not run in whatever mode it happens to be in
+          if (plan.mode) return;
+        }
+      }
       if (plan.prompt) await sess.prompt(plan.prompt, undefined, by);
     };
     go().catch(fail);

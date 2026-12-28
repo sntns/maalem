@@ -126,8 +126,21 @@ export interface ExtRequest {
   delivery(repoId: string, branch: string): { check(): void; record(action: string, detail?: string): void };
 }
 
+/** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+}
+
 export interface DaemonContributions {
   agents?: AgentProvider[];
+  /**
+   * The open issues carrying `label` of the repository checked out in `dir`; an empty list when the repository is not on this
+   * forge. Recipes started by an issue ask every extension that has this.
+   */
+  issues?(dir: string, label: string): Promise<Issue[]>;
   /** Settings of this extension, shown in the settings page. Keys must start with `<extension id>.`. */
   settings?: SettingDef[];
   /**

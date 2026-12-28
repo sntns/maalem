@@ -41,6 +41,7 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     description: opts.description,
     activate(ctx) {
       return {
+        ...(adapter.issues ? { issues: (dir: string, label: string) => adapter.issues!(dir, label) } : {}),
         settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API).", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600 }],
         handlers: {
           async list(data, req) {

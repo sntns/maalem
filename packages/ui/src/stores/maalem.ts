@@ -27,6 +27,7 @@ import { buildTranscript } from "@/lib/transcript";
 import { turnsOf, unreadTurns } from "@/lib/turns";
 import { sessionMeta } from "@/lib/sessionmeta";
 import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
+import { announceWindow, openWindow, windowKey } from "@/lib/windows";
 import * as extensionHost from "@/extensions/host";
 
 export const useMaalem = defineStore("maalem", () => {
@@ -481,8 +482,24 @@ export const useMaalem = defineStore("maalem", () => {
   const raceOf = (raceId: string) => sessions.value.filter((s) => s.raceId === raceId);
   const showRace = (id: string) => { view.value = { kind: "race", id }; };
   const showTask = (id: string) => (view.value = { kind: "task", id });
-  /** Another workspace needs another window. */
-  const openWorkspaceWindow = (id: string) => window.open(`${location.origin}/?w=${encodeURIComponent(id)}`, "_blank");
+  /** A workspace in a window of its own, the one it has already if any (`lib/windows.ts`); on another daemon through the hosted service. */
+  const openWorkspaceWindow = (id: string, daemon = currentDaemon.value) => {
+    if (!openWindow(id, daemon)) toast.error(t("workspaceSelect.windowRefused"));
+  };
+  /** The window was opened to choose its workspace (`?pick`). */
+  const pickWorkspace = ref(new URLSearchParams(location.search).has("pick"));
+  // the address always says what the window shows: the desktop app reads it to find a workspace's window and to open it again
+  watch([() => workspace.value?.id, currentDaemon], ([id, daemon]) => {
+    if (id) {
+      const url = new URL(location.href);
+      url.searchParams.delete("pick");
+      url.searchParams.set("w", id);
+      if (daemon) url.searchParams.set("d", daemon);
+      else url.searchParams.delete("d");
+      if (url.href !== location.href) history.replaceState(history.state, "", url);
+    }
+    announceWindow(id ? windowKey(id, daemon) : undefined);
+  }, { immediate: true });
   /** The Workspace page, on one of its sections (`lib/workspacepage.ts`), or its overview. */
   const showWorkspace = (section?: string) => (view.value = section ? { kind: "workspace", section } : { kind: "workspace" });
   function openWorkspace(id: string) {
@@ -527,5 +544,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { unreadTurnsOf, thread, liveTurn, turnOffered, markOffered, turns, seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, accountHint, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, countsOf, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume, drafting, startDraft, attachmentData, loadAttachment };
+  return { unreadTurnsOf, thread, liveTurn, turnOffered, markOffered, turns, seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, accountHint, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, pickWorkspace, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, countsOf, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume, drafting, startDraft, attachmentData, loadAttachment };
 });

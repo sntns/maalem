@@ -72,6 +72,9 @@ export const reviewEn: typeof reviewFr = {
     sessionModified: "modified in this session",
   },
   reviewTree: {
+    root: "Repository root",
+    moreFiles: "{count} more | {count} more",
+    moreFilesTests: "{count} more, {tests} of them tests | {count} more, {tests} of them tests",
     moreTurns: "{count} more turn | {count} more turns",
     turnFiles: "Files of turn {n}",
     capped: "Some turns list only part of their files: the turns shown may be incomplete.",
@@ -94,7 +97,7 @@ export const reviewEn: typeof reviewFr = {
     copied: "Copied",
     copyFailed: "Could not copy",
   },
-  turnChanges: { turnNo: "Turn {n}", unread: "to review", read: "reviewed", files: "{count} file changed | {count} files changed", outside: "outside a message sent from here", incoming: "{count} came from the main branch | {count} came from the main branch", view: "View diff", more: "{count} more file | {count} more files", inReview: "shown in the Review", show: "List the files" },
+  turnChanges: { turnNo: "Turn {n}", unread: "to review", read: "reviewed", files: "{count} file | {count} files", outside: "outside a message sent from here", incoming: "{count} came from the main branch | {count} came from the main branch", view: "View diff", review: "Review", more: "{count} more file | {count} more files", inReview: "shown in the Review", show: "List the files" },
   turnStrip: { label: "All the turns", touches: "This turn touched {file}", files: "{count} file | {count} files" },
   reviewBar: { byTurn: "Turn by turn", pending: "Not on main yet", all: "Since the start", turn: "Turn {n}", of: "of {total}", outside: "Outside a message", outsideWhat: "Changes made outside a message sent from here (your own edits, or the agent driven elsewhere).", opening: "The agent, as the turn began", prev: "Previous turn", next: "Next turn (marks this one read)", readNext: "Read, next turn →", read: "Read", allRead: "All read", readAll: "Mark all read ({count})", reviewWhenIdle: "Once the agent has finished its turn", readAgain: "Mark to review again", checks: "Checks", commits: "{count} commit | {count} commits", onMain: "on main", more: "More", failing: "{count} check failing | {count} checks failing", noPending: "Everything the session did is on the main branch.", noTurn: "No turn recorded yet: changes are noted from the next message on." },
   diffView: {

@@ -109,7 +109,10 @@ export const shellEn: typeof shellFr = {
   },
   workspaceSelect: {
     label: "Workspace",
-    openInWindow: "Open this workspace in a new window",
+    openInWindow: "Open in a new window",
+    showWindow: "Go to its window",
+    hasWindow: "window open",
+    windowRefused: "The browser refused to open a window.",
     new: "New workspace",
     daemon: "Daemon that gets the workspace",
     namePlaceholder: "Workspace name, Enter to create",

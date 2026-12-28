@@ -2,6 +2,7 @@
 import { Check, ChevronDown, Ellipsis, List, Play, Plus } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import Counts from "./Counts.vue";
 import RenameField from "./RenameField.vue";
 import { Button } from "@/components/ui/button";
 import { navShown } from "@/lib/activity";
@@ -9,7 +10,6 @@ import { TONE_CLASS } from "@/lib/attention";
 import { openMenuUnder } from "@/lib/contextmenu";
 import { diffTotals, parseDiff } from "@/lib/diff";
 import { askNewSession, showSessions } from "@/lib/newsession";
-import { previewEntries, previewSub } from "@/lib/preview";
 import { sessionMenu } from "@/lib/sessionmenu";
 import { openChanges, openTurn, shownPanel } from "@/lib/sessionviews";
 import { reviewEntry } from "@/lib/turns";
@@ -35,8 +35,6 @@ const about = computed(() => [s.value.title, `${t(`stateBadge.${s.value.state}`)
 /** A button of the header shows its view, or puts it away when it is the one on screen. */
 function toggle(panel: "files" | "preview") {
   if (shown.value === panel) return editor.closePane();
-  // a view with something to show, rather than an empty one
-  if (panel === "preview" && previewEntries.value.length && !previewEntries.value.some((e) => e.key === previewSub.value)) previewSub.value = previewEntries.value[0]!.key;
   editor.openPanel(panel);
 }
 /** With the left column away the title is how one goes to another session: the workspace's, newest first (reviewers are reached from the Review). */
@@ -73,7 +71,7 @@ function switchMenu(e: MouseEvent) {
       <!-- turns left to read open on the first one; else the session's changes, what main lacks -->
       <Button v-if="entry.kind === 'unread'" size="sm" :variant="shown === 'review' ? 'secondary' : 'default'" class="shrink-0" :title="t('sessionHeader.unreadTitle')" @click="openTurn()">{{ t("sessionHeader.unread", { count: entry.count }, entry.count) }}</Button>
       <Button v-else size="sm" :variant="shown === 'review' ? 'secondary' : 'outline'" class="shrink-0" :aria-pressed="shown === 'review'" :title="t('sessionHeader.changesTitle')" @click="shown === 'review' ? editor.closePane() : openChanges()">
-        {{ t("session.review") }}<span v-if="entry.adds || entry.dels" class="hidden text-xs tabular-nums lg:inline"><span class="text-emerald-400">+{{ entry.adds }}</span> <span class="text-red-400">−{{ entry.dels }}</span></span>
+        {{ t("session.review") }}<Counts class="hidden text-xs lg:inline-flex" :adds="entry.adds" :dels="entry.dels" />
       </Button>
       <Button size="icon-sm" variant="ghost" class="-mr-1.5 shrink-0" :title="t('common.more')" :aria-label="t('common.more')" aria-haspopup="menu" @click="(e: MouseEvent) => openMenuUnder(e, sessionMenu(s, { where: 'page' }))"><Ellipsis class="size-4" /></Button>
     </div>

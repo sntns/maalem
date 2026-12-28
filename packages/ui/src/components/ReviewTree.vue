@@ -2,6 +2,7 @@
 import { ChevronRight, ListTree, Files } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import Counts from "./Counts.vue";
 import FileIcon from "@/components/FileIcon.vue";
 import { buildTree, dirsWithChanges, flatten } from "@/lib/filetree";
 import { type DiffFile, STATUS_LETTER, statusColour } from "@/lib/diff";
@@ -99,8 +100,7 @@ const letter = (path: string) => STATUS_LETTER[statusOf(path) ?? "modified"];
           <FileIcon v-if="!r.node.dir" :name="r.node.name" />
           <span :class="cn('truncate', r.node.dir ? (r.node.changes ? 'text-amber-300' : '') : colour(r.node.path))">{{ r.node.name }}</span>
           <template v-if="!r.node.dir && byPath.get(r.node.path)">
-            <span class="ml-auto shrink-0 font-mono text-[0.625rem] text-emerald-400">+{{ byPath.get(r.node.path)!.adds }}</span>
-            <span class="shrink-0 font-mono text-[0.625rem] text-red-400">−{{ byPath.get(r.node.path)!.dels }}</span>
+            <Counts class="ml-auto font-mono text-[0.625rem]" :adds="byPath.get(r.node.path)!.adds" :dels="byPath.get(r.node.path)!.dels" />
             <span :class="cn('w-3 shrink-0 text-center text-[0.6875rem] font-medium', colour(r.node.path))">{{ letter(r.node.path) }}</span>
           </template>
           <span v-else-if="r.node.dir && r.node.changes" class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-300" />

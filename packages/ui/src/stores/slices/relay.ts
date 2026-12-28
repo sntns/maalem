@@ -33,12 +33,12 @@ export function createRelay(d: { send: (m: ClientMessage) => void; fetch?: typeo
     if (r?.status === 401) return redirect("/auth/github");
     if (r?.ok && relay.value) relay.value.daemons = ((await r.json()) as { daemons: RelayDaemonInfo[] }).daemons;
   }
-  /** Signed in at the service: load the daemons and poll them while `listing()` says the page shows the list. Returns the one chosen before a reload, if still there. */
-  async function init(user: RelayUserInfo, listing: () => boolean): Promise<string | undefined> {
+  /** Signed in at the service: load the daemons and poll them while `listing()` says the page shows the list. Returns the one `asked` for by the address, else the one chosen before a reload, if still there. */
+  async function init(user: RelayUserInfo, listing: () => boolean, asked?: string): Promise<string | undefined> {
     relay.value = { user, daemons: [] };
     await refreshDaemons();
     timer ??= setInterval(() => listing() && void refreshDaemons(), 5000);
-    const again = storage.getItem(KEY);
+    const again = asked && relay.value.daemons.some((x) => x.id === asked) ? asked : storage.getItem(KEY);
     return again && relay.value.daemons.some((x) => x.id === again) ? again : undefined;
   }
   const choose = (id: string) => {

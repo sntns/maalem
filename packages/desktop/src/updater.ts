@@ -64,6 +64,8 @@ const T = () => texts(app.getLocale());
 export function setupUpdates(opts: {
   base: () => string | undefined;
   window: () => BrowserWindow | undefined;
+  /** The download, on every window: 0 to 1, -1 when it is over. */
+  progress: (part: number) => void;
   stopDaemon: () => Promise<void>;
   restartDaemon: () => Promise<void>;
 }) {
@@ -105,11 +107,11 @@ export function setupUpdates(opts: {
       autoUpdater.setFeedURL({ provider: "generic", url: `${TEST_FEED ?? "https://github.com"}/${repository()}/releases/download/${a.tag}`, useMultipleRangeRequest: false });
       // macOS would start the new version outside the test's environment, on the person's real data: the test starts it itself.
       if (TEST_FEED && process.platform === "darwin") autoUpdater.autoRunAppAfterInstall = false;
-      autoUpdater.on("download-progress", (p) => opts.window()?.setProgressBar(p.percent / 100));
+      autoUpdater.on("download-progress", (p) => opts.progress(p.percent / 100));
       await autoUpdater.checkForUpdates();
       const [files] = await Promise.all([autoUpdater.downloadUpdate(), squirrelAccepts()]);
       ready = true;
-      opts.window()?.setProgressBar(-1);
+      opts.progress(-1);
       const done = await box({ type: "info", message: T().ready(a.version), detail: T().restartNow, buttons: [T().restart, T().later], defaultId: 0, cancelId: 1 });
       if (done.response !== 0) {
         autoUpdater.autoInstallOnAppQuit = true;
@@ -121,7 +123,7 @@ export function setupUpdates(opts: {
       await quitToInstall({ app, updater: autoUpdater, pages: BrowserWindow.getAllWindows().map((w) => w.webContents), stopDaemon: opts.stopDaemon, restartDaemon: opts.restartDaemon });
     } catch (e) {
       ready = false;
-      opts.window()?.setProgressBar(-1);
+      opts.progress(-1);
       const r = await box({ type: "error", message: T().failed, detail: T().byHand(e instanceof Error ? e.message : String(e)), buttons: [T().openRelease, T().close], defaultId: 0, cancelId: 1 });
       if (r.response === 0) openPage(a.url);
     }

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildTranscript } from "./transcript";
 import { setLocale } from "@/i18n";
-import { compactDiff, groupSummary, groupTools, relativize, toolLabel, type ToolItem } from "./toolview";
+import { compactDiff, groupLine, groupSummary, groupTools, relativize, toolLabel, type ToolItem } from "./toolview";
 
 const tool = (o: Partial<ToolItem>): ToolItem => ({ kind: "tool", key: "1", title: "", toolKind: "other", status: "completed", diffs: [], children: [], startedAt: 0, ...o });
 
 describe("toolLabel", () => {
   it("shows the command for execute", () => expect(toolLabel(tool({ toolKind: "execute", title: "Terminal", input: { command: "ls -la\nsecond" } }), [])).toEqual({ verb: "Commande", target: "ls -la" }));
+  it("shows what a command says it does, when it says so", () => expect(toolLabel(tool({ toolKind: "execute", input: { command: "ls", description: "List the files\nmore" } }), [])).toEqual({ verb: "", target: "List the files", said: true }));
   it("shows a path relative to the worktree", () => expect(toolLabel(tool({ toolKind: "read", title: "Read", path: "/w/wt/src/a.ts" }), ["/w/wt"])).toEqual({ verb: "Lecture", target: "src/a.ts" }));
   it("uses the diff path for edits", () => expect(toolLabel(tool({ toolKind: "edit", diffs: [{ path: "/w/wt/b.ts", oldText: "", newText: "x" }] }), ["/w/wt"]).target).toBe("b.ts"));
   it("falls back to the title", () => expect(toolLabel(tool({ title: "mcp__x__peers", name: "mcp__x__peers" }), [])).toEqual({ verb: "", target: "mcp__x__peers" }));
@@ -26,6 +27,19 @@ describe("groups", () => {
     const blocks = groupTools([{ kind: "user", key: "0", text: "hi" }, ...tools, { kind: "agent", key: "9", text: "done", ts: 0 }]);
     expect(blocks.map((b) => b.kind)).toEqual(["item", "tools", "item"]);
     expect((blocks[1] as { tools: unknown[] }).tools).toHaveLength(3);
+  });
+});
+
+describe("groupLine", () => {
+  const run = (key: string, description?: string) => tool({ key, toolKind: "execute", input: { command: "x", ...(description ? { description } : {}) } });
+  it("sums up the descriptions, each once, with the number of actions", () => {
+    expect(groupLine([run("1", "Compare the branch."), run("2", "Run the tests"), tool({ key: "3", toolKind: "read" }), run("4", "Run the tests")])).toEqual({ text: "Compare the branch, run the tests", actions: 4 });
+  });
+  it("keeps names and acronyms as they are, and stops after a few", () => {
+    expect(groupLine([run("1", "A"), run("2", "PR checks"), run("3", "GitHub status"), run("4", "Vérifie"), run("5", "More")]).text).toBe("A, PR checks, GitHub status, vérifie…");
+  });
+  it("falls back to the counts when nothing is described", () => {
+    expect(groupLine([run("1"), tool({ key: "2", toolKind: "read" })])).toEqual({ text: "1 lecture, 1 commande" });
   });
 });
 

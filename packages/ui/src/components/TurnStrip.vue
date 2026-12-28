@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import Counts from "./Counts.vue";
 import { TONE_CLASS } from "@/lib/attention";
 import { openTurn } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
@@ -49,7 +50,7 @@ const touches = (n: number) => !!props.file && !!props.touchedBy.get(props.file)
         @click="openTurn(x.seq)"
       >
         <span class="font-medium text-foreground">{{ t("reviewBar.turn", { n: x.n }) }}</span>
-        <span class="tabular-nums">{{ t("turnStrip.files", { count: fileCount(x) }) }} · <span class="text-emerald-400">+{{ x.adds }}</span> <span class="text-red-400">−{{ x.dels }}</span></span>
+        <span class="tabular-nums">{{ t("turnStrip.files", { count: fileCount(x) }) }} <Counts class="ml-1" :adds="x.adds" :dels="x.dels" /></span>
         <span v-if="unread.has(x.seq)" :class="cn('absolute right-1.5 top-1.5 size-1.5 rounded-full', TONE_CLASS.working.dot)" aria-hidden="true" />
         <span v-if="unread.has(x.seq)" class="sr-only">{{ t("turnChanges.unread") }}</span>
       </button>

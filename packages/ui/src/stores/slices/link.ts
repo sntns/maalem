@@ -197,6 +197,7 @@ export function createLink(d: {
     const url = new URL(location.href);
     if (workspace) url.searchParams.set("w", workspace);
     else url.searchParams.delete("w");
+    url.searchParams.set("d", id);
     beforeLeaving(() => location.replace(url));
   }
   /** A workspace asked for on another daemon: kept while the page switches to it. */
@@ -218,6 +219,9 @@ export function createLink(d: {
   /** Back to the list of daemons. */
   function leaveDaemon() {
     forgetDaemon();
+    const url = new URL(location.href);
+    url.searchParams.delete("d"); // else the next reload would go back to it
+    history.replaceState(history.state, "", url);
     conn?.close();
     conn = undefined;
     connected.value = false;
@@ -227,7 +231,9 @@ export function createLink(d: {
     void refreshDaemons();
   }
   async function initRelay(user: RelayUserInfo) {
-    const again = await initRelayList(user, () => auth.value === "daemons");
+    // a window opened on another daemon's workspace names it in its address
+    const asked = new URLSearchParams(location.search).get("d") ?? undefined;
+    const again = await initRelayList(user, () => auth.value === "daemons", asked);
     if (again) chooseDaemon(again);
     else auth.value = "daemons";
   }

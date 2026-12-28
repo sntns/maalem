@@ -3,6 +3,7 @@
 const asked = new Map<string, { picked: string[]; carry: boolean }>();
 </script>
 <script setup lang="ts">
+import Counts from "./Counts.vue";
 import type { FolderChange, FolderChanges, SessionEvent } from "@maalem/protocol";
 import { ArrowDown, ArrowUp, ChevronRight, Download, Ellipsis, ExternalLink, FolderGit2, FoldVertical, LoaderCircle, MessagesSquare, Play, Plus, RefreshCw, Trash2, Undo2, UnfoldVertical } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
@@ -262,7 +263,7 @@ async function giveBack(agent: string, id: string) {
                 <button v-for="x in shownFiles(`${f.id}:${g.key}`, g.files)" :key="x.path" type="button" :class="cn('flex w-full items-baseline gap-2 py-1 pl-9 pr-3 text-left text-[0.8125rem] hover:bg-accent/50', isOpen(f.id, x.path) && 'bg-accent hover:bg-accent')" :title="x.path" @click="show(f.id, x)">
                   <span :class="cn('w-3 shrink-0 font-mono text-xs', x.status === 'A' ? 'text-emerald-400' : x.status === 'D' ? 'text-red-400' : 'text-amber-300')">{{ x.status }}</span>
                   <span class="min-w-0 flex-1 truncate">{{ nameOf(x.path) }} <span class="text-xs text-muted-foreground">{{ dirOf(x.path) }}</span></span>
-                  <span v-if="x.adds !== undefined" class="shrink-0 text-[0.6875rem] tabular-nums text-muted-foreground">+{{ x.adds }} −{{ x.dels }}</span>
+                  <Counts class="text-[0.6875rem]" :adds="x.adds" :dels="x.dels" />
                 </button>
                 <button v-if="g.files.length > MANY && !expanded.has(`${f.id}:${g.key}`)" type="button" class="px-9 py-1.5 text-xs text-muted-foreground underline" @click="expanded = new Set([...expanded, `${f.id}:${g.key}`])">{{ t("folders.showAll", { count: g.files.length }) }}</button>
               </template>

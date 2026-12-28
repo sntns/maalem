@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ChevronDown, Laptop, X } from "@lucide/vue";
-import { computed, onMounted, ref } from "vue";
+import { AppWindow, ChevronDown, Laptop, X } from "@lucide/vue";
+import { computed, onMounted, ref, watch } from "vue";
 import SelectMenu from "@/components/SelectMenu.vue";
 import { toast } from "vue-sonner";
-import { openMenuUnder } from "@/lib/contextmenu";
+import { openMenuAt, openMenuUnder } from "@/lib/contextmenu";
 import { isMobile } from "@/lib/mobile";
 import { useRoute } from "@/lib/useroute";
+import { lookForWindows, otherWindows, windowKey } from "@/lib/windows";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
@@ -43,31 +44,56 @@ function said(workspace: string, daemon?: string) {
   if (c.done) return { hint: t("workspaceSelect.done", { count: c.done }, c.done) };
   return { hint: t("workspaceSelect.sessions", { count: c.sessions }, c.sessions) };
 }
+/**
+ * The window of a workspace: whether it has one already is read while the menu is open (it is asked for as it opens). Not on a
+ * phone, which has no windows, nor for the workspace of this very window.
+ */
+const line = (workspace: string, daemon: string | undefined, name: string, x: { hint?: string; waits?: boolean }) => {
+  const elsewhere = () => otherWindows.value.has(windowKey(workspace, daemon));
+  return {
+    label: name,
+    ...(x.waits ? { waits: true } : {}),
+    get hint() { return [elsewhere() && t("workspaceSelect.hasWindow"), x.hint].filter(Boolean).join(" · "); },
+    ...(isMobile.value ? {} : { aside: { get label() { return t(elsewhere() ? "workspaceSelect.showWindow" : "workspaceSelect.openInWindow"); }, icon: AppWindow, action: () => store.openWorkspaceWindow(workspace, daemon) } }),
+  };
+};
 /** Something waits in a workspace that is not on screen. */
 const waiting = computed(() => store.elsewhere.some((i) => i.kind !== "done"));
 const route = useRoute();
 const reached = computed(() => isMobile.value && store.isRemote);
 const explain = () => toast(store.remoteName, { description: route.detail.value, classes: { description: "whitespace-pre-line" } });
 const header = (label: string) => ({ label, icon: Laptop, disabled: true, action: () => {} });
-const menu = (e: MouseEvent) =>
-  openMenuUnder(e, [
-    reached.value
-      ? { label: here.value ?? store.remoteName, icon: route.icon.value, hint: route.label.value, action: explain }
-      : here.value !== undefined && header(here.value),
-    ...store.workspaces.map((w) => ({ label: w.name, current: w.id === store.workspace?.id, ...said(w.id), action: () => store.openWorkspace(w.id) })),
-    ...others.value.flatMap((d) => [
-      { separator: true as const },
-      header(d.online ? d.name : `${d.name} · ${t("relay.offline")}`),
-      // the daemon's name again beside each: a filtered menu drops the headers
-      ...d.workspaces.map((w) => {
-        const x = said(w.id, d.id);
-        return { label: w.name, ...x, hint: x.hint ? `${x.hint} · ${d.name}` : d.name, disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) };
-      }),
-    ]),
-    { separator: true },
-    store.workspace && { label: t("workspaceSelect.openInWindow"), action: () => store.openWorkspaceWindow(store.workspace!.id) },
-    store.isAdmin && { label: t("workspaceSelect.new"), action: askName },
-  ]);
+const lines = () => [
+  reached.value
+    ? { label: here.value ?? store.remoteName, icon: route.icon.value, hint: route.label.value, action: explain }
+    : here.value !== undefined && header(here.value),
+  ...store.workspaces.map((w) => (w.id === store.workspace?.id
+    ? { label: w.name, current: true, ...said(w.id), action: () => {} }
+    : Object.assign(line(w.id, store.currentDaemon, w.name, said(w.id)), { action: () => store.openWorkspace(w.id) }))),
+  ...others.value.flatMap((d) => [
+    { separator: true as const },
+    header(d.online ? d.name : `${d.name} · ${t("relay.offline")}`),
+    // the daemon's name again beside each: a filtered menu drops the headers
+    ...d.workspaces.map((w) => {
+      const x = said(w.id, d.id);
+      return Object.assign(line(w.id, d.id, w.name, { ...x, hint: x.hint ? `${x.hint} · ${d.name}` : d.name }), { disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) });
+    }),
+  ]),
+  { separator: true as const },
+  store.isAdmin && { label: t("workspaceSelect.new"), action: askName },
+];
+function menu(e: MouseEvent) {
+  void lookForWindows();
+  openMenuUnder(e, lines());
+}
+/** A window opened to pick its workspace (the app's "New window") starts with the menu open. */
+const button = ref<HTMLButtonElement>();
+watch(() => !!button.value && store.workspaces.length > 1, (ready) => {
+  if (!ready || !store.pickWorkspace) return;
+  store.pickWorkspace = false;
+  void lookForWindows();
+  openMenuAt(button.value!, lines());
+}, { immediate: true, flush: "post" });
 </script>
 
 <template>
@@ -80,7 +106,7 @@ const menu = (e: MouseEvent) =>
         <button v-if="targets.length > 1" type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent" :aria-label="t('common.close')" @click="creatingWorkspace = false"><X class="size-4" /></button>
       </div>
     </form>
-    <button v-else type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
+    <button v-else ref="button" type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
       <span class="truncate">{{ store.workspace?.name ?? t("workspaceSelect.label") }}</span>
       <span v-if="here" class="truncate text-xs font-normal text-muted-foreground">{{ here }}</span>
       <component :is="route.icon.value" v-if="reached" class="size-3.5 shrink-0" :class="route.tone.value" :aria-label="route.label.value" />

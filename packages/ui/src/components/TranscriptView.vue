@@ -9,7 +9,9 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch
 import Markdown from "./Markdown.vue";
 import PromptAttachments from "./PromptAttachments.vue";
 import AgentActionRow from "./AgentActionRow.vue";
+import NoticeLine from "./NoticeLine.vue";
 import PermissionCard from "./PermissionCard.vue";
+import QuotedMessage from "./QuotedMessage.vue";
 import ToolGroup from "./ToolGroup.vue";
 import TurnChanges from "./TurnChanges.vue";
 import { cn } from "@/lib/utils";
@@ -94,6 +96,17 @@ const turnStart = computed(() => {
   const list = store.events[store.selectedId ?? ""] ?? [];
   for (let i = list.length - 1; i >= 0; i--) if (list[i]!.kind === "user_prompt") return list[i]!.ts;
   return undefined;
+});
+/** The last thing the agent said in each turn: only there is its age written, not under every sentence between two actions. */
+const lastWords = computed(() => {
+  const out = new Set<string>();
+  let last = "";
+  for (const b of blocks.value) {
+    if (b.kind !== "item") continue;
+    if (b.item.kind === "agent") last = b.item.key;
+    else if (b.item.kind === "user") (out.add(last), (last = ""));
+  }
+  return out.add(last);
 });
 const lastKey = computed(() => {
   const b = blocks.value[blocks.value.length - 1];
@@ -198,7 +211,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
   <div ref="box" class="relative h-full overflow-y-auto overscroll-contain px-4 py-3" @scroll.passive="onScroll">
     <Loading v-if="store.loading && (store.loading.step === 'events' || !store.transcript.length)" :label="loadingLabel" :progress="loadingProgress" />
     <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
-    <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-2.5">
+    <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-3.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
         <button type="button" class="rounded border px-2 py-0.5 hover:bg-accent" @click="showMore(false)">{{ t("transcriptView.showMore") }}</button>
@@ -214,13 +227,12 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
       <template v-for="b in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="working && b.key === lastKey || (working && b.tools.some((t) => t.key === lastKey))" />
         <template v-else>
-          <!-- messages of other sessions: their text is in the thread, the transcript only says they came -->
-          <div v-if="b.item.kind === 'user' && b.item.peers" class="flex flex-col gap-1">
-            <p v-for="m in b.item.peers" :key="m.id" class="flex w-fit max-w-full items-center gap-1.5 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground">
-              <MessageCircleMore class="size-3.5 shrink-0" />
-              <span class="min-w-0 truncate">{{ t("transcriptView.messageFrom", { title: m.title || store.sessionLabel(m.session) }) }}</span> ·
-              <button type="button" class="shrink-0 text-sky-400 hover:underline" :aria-label="t('transcriptView.seeThreadOf', { title: m.title || store.sessionLabel(m.session) })" @click="openThread(m.id)">{{ t("transcriptView.seeThread") }}</button>
-            </p>
+          <!-- no person wrote it: messages of other sessions are quoted, a notice of Maalem is one line -->
+          <div v-if="b.item.kind === 'user' && b.item.carried" class="flex min-w-0 flex-col gap-2.5">
+            <template v-for="(c, i) in b.item.carried" :key="i">
+              <QuotedMessage v-if="c.kind === 'message'" :message="c" @file="openLinked" />
+              <NoticeLine v-else :notice="c" />
+            </template>
           </div>
           <p v-else-if="b.item.kind === 'message'" class="flex w-fit max-w-full flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <MessageCircleMore class="size-3.5 shrink-0" />
@@ -230,16 +242,16 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           </p>
           <AgentActionRow v-else-if="b.item.kind === 'agentAction'" :item="b.item" />
           <div v-else-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
-            <!-- a prompt another session's agent wrote names that session, not a person -->
-            <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ b.item.by.startsWith("agent:") ? t("agentRow.fromSession", { title: store.sessionLabel(b.item.by.slice(6)) }) : store.userName(b.item.by) }}</span>
+            <!-- named only when it is somebody else -->
+            <span v-if="b.item.by && b.item.by !== store.me?.id" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
             <PromptAttachments v-if="b.item.attachments?.length && store.selectedId" :session="store.selectedId" :list="b.item.attachments" />
-            <div v-if="b.item.text" class="min-w-0 max-w-full rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed"><Markdown bubble :text="b.item.text" @file="openLinked" /></div>
+            <div v-if="b.item.text" class="min-w-0 max-w-full rounded-2xl bg-muted px-3.5 py-2 text-[0.8125rem] leading-relaxed"><Markdown bubble :text="b.item.text" @file="openLinked" /></div>
           </div>
           <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'reply')">
             <Markdown :text="b.item.text" @file="openLinked" />
-            <p v-if="!(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[0.6875rem] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
+            <p v-if="lastWords.has(b.item.key) && !(working && b.item.key === lastKey) && ago(b.item.ts, now)" class="mt-0.5 text-[0.6875rem] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts, now) }}</p>
           </div>
-          <div v-else-if="b.item.kind === 'thought'" class="text-sm">
+          <div v-else-if="b.item.kind === 'thought'" class="text-[0.8125rem]">
             <button type="button" class="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" @click="openThoughts[b.item.key] = !openThoughts[b.item.key]">
               <Brain class="size-3.5" /> {{ t("transcriptView.thought") }}
             </button>

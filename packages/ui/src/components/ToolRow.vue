@@ -28,7 +28,7 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
       <ChevronRight :class="cn('size-3 shrink-0 text-muted-foreground transition-transform', shown && 'rotate-90', !hasDetails && 'opacity-0')" />
       <component :is="icon" class="size-3.5 shrink-0 text-muted-foreground" />
       <span v-if="label.verb" class="shrink-0 text-muted-foreground">{{ label.verb }}</span>
-      <span class="min-w-0 flex-1 truncate font-mono text-xs" :title="label.target">{{ label.target }}</span>
+      <span :class="cn('min-w-0 flex-1 truncate', label.said ? 'text-muted-foreground' : 'font-mono text-xs')" :title="label.said ? command : label.target">{{ label.target }}</span>
       <!-- still: the one thing that moves while the agent works is the line at the end of the transcript -->
       <span v-if="running" class="shrink-0 text-xs text-muted-foreground">{{ t("toolRow.running") }}</span>
       <X v-else-if="tool.status === 'failed'" class="size-3.5 shrink-0 text-red-400" />

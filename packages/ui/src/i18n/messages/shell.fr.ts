@@ -107,7 +107,10 @@ export const shellFr = {
   },
   workspaceSelect: {
     label: "Workspace",
-    openInWindow: "Ouvrir ce workspace dans une nouvelle fenêtre",
+    openInWindow: "Ouvrir dans une nouvelle fenêtre",
+    showWindow: "Aller à sa fenêtre",
+    hasWindow: "fenêtre ouverte",
+    windowRefused: "Le navigateur a refusé d'ouvrir une fenêtre.",
     new: "Nouveau workspace",
     namePlaceholder: "Nom du workspace, Entrée pour créer",
     daemon: "Démon qui reçoit le workspace",

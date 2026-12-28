@@ -249,10 +249,10 @@ form are scoped to the current workspace; a session mounts all of the workspace'
 
 `packages/desktop`: a thin Electron window on a daemon, not a re-implementation. The daemon needs Bun (`bun:sqlite`), which Electron's Node cannot run, so the shell **spawns the daemon as a Bun child process**
 (or attaches to one already listening on the port, or to `MAALEM_URL` for a remote one). Same UI, same WebSocket, same auth: nothing in the UI knows it is in Electron.
-Page hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`, no preload, permission requests denied, window-open/navigation outside the daemon's origin goes to the system browser.
+Page hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`, no preload, permission requests denied, window-open/navigation outside the daemon's origin goes to the system browser (one window per workspace: `windows.ts`).
 The owner token is written as an HttpOnly SameSite=Strict cookie (never in a URL). Verified by launching it against a scratch daemon and driving it over the Chromium debugging port: signed in at once,
 `require`/`process` undefined in the page, closing the window stops the daemon it started and leaves another daemon alone.
-Packaging, signing and updates: `docs/RELEASING.md` (the app ships its own Bun). Not done: signing on Windows, native notifications, window-state memory,
+Packaging, signing and updates: `docs/RELEASING.md` (the app ships its own Bun). Not done: signing on Windows, native notifications,
 a native folder picker (the daemon may be remote, so the in-app picker stays).
 
 ## Chat: options, usage, approvals

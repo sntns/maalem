@@ -52,6 +52,21 @@ describe("session links", () => {
   });
 });
 
+test("the decided proposals sent to pages are capped per workspace and kind: contracts and other workspaces never push the messages out", () => {
+  const s = store();
+  for (const id of ["a", "b"]) s.sessions.insertSession(row(id));
+  const add = (id: string, workspaceId: string, kind: "message" | "action") => {
+    s.coordination.insertHandoff({ id, workspaceId, kind, from: "a", to: "b", text: id, summary: "", status: "pending", createdAt: 1 });
+    s.coordination.decideHandoff(id, "approved", undefined, undefined, "u1");
+  };
+  add("old", "w1", "message");
+  for (let i = 0; i < 101; i++) (add(`x${i}`, "w1", "action"), add(`y${i}`, "w2", "message"));
+  const list = s.coordination.listHandoffs();
+  expect(list.find((h) => h.id === "old")).toMatchObject({ status: "approved", decidedBy: "u1" });
+  expect(list.filter((h) => h.kind === "action")).toHaveLength(100);
+  expect(list.filter((h) => h.workspaceId === "w2")).toHaveLength(100);
+});
+
 describe("migration v16 (handoffs without a task)", () => {
   test("existing proposals keep their data and gain their task's workspace; new ones may have no task", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "maalem-v16-"));

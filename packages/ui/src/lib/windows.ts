@@ -1,0 +1,69 @@
+import { ref } from "vue";
+import { inDesktopApp } from "@/lib/titlebar";
+
+/*
+ * One window per workspace. Each page holds a web lock named after the workspace it shows for as long as it lives, so the others know
+ * which workspaces have a window (a closed or crashed page lets go by itself); it needs a secure address, and says nothing otherwise.
+ */
+
+const PREFIX = "maalem-window/";
+/** `daemon`: the one chosen through the hosted service, whose pages all share one origin. */
+export const windowKey = (workspace: string, daemon?: string) => `${daemon ?? ""}/${workspace}`;
+const me = Math.random().toString(36).slice(2);
+const lockName = (key: string) => `${PREFIX}${me}/${key}`;
+
+/** The workspaces (`windowKey`) that the windows other than `self` show, from the names of the locks held. */
+export function windowsIn(locks: { name?: string }[], self = me): Set<string> {
+  return new Set(locks.flatMap(({ name }) => {
+    const [, page, key] = /^maalem-window\/([^/]+)\/(.*)$/.exec(name ?? "") ?? [];
+    return key && page !== self ? [key] : [];
+  }));
+}
+
+/** The workspaces open in another window, as of the last `lookForWindows`. */
+export const otherWindows = ref<ReadonlySet<string>>(new Set());
+export async function lookForWindows(locks = navigator.locks as LockManager | undefined): Promise<void> {
+  if (!locks) return;
+  otherWindows.value = windowsIn((await locks.query()).held ?? []);
+}
+
+let letGo: (() => void) | undefined;
+/** This window now shows that workspace: told to the others, and written where `openWindow` looks for it. */
+export function announceWindow(key: string | undefined): void {
+  letGo?.();
+  letGo = undefined;
+  if (inDesktopApp || !key) window.name = "";
+  else window.name = targetName(key);
+  if (!key || !navigator.locks) return;
+  const held = new Promise<void>((done) => (letGo = done));
+  void navigator.locks.request(lockName(key), () => held).catch(() => {});
+}
+const targetName = (key: string) => `maalem ${key}`;
+
+export function windowUrl(origin: string, workspace: string, daemon?: string): string {
+  const q = new URLSearchParams({ w: workspace, ...(daemon ? { d: daemon } : {}) });
+  return `${origin}/?${q}`;
+}
+
+/**
+ * Shows a workspace in its own window: the one it has comes forward, else a new one opens. The desktop app decides that itself; a
+ * browser finds the window by its name, which only works between windows opened from one another. False: the browser refused.
+ */
+export function openWindow(workspace: string, daemon?: string): boolean {
+  const url = windowUrl(location.origin, workspace, daemon);
+  if (inDesktopApp) {
+    window.open(url, "_blank"); // null even when it worked: the app opens the window itself
+    return true;
+  }
+  const w = window.open("", targetName(windowKey(workspace, daemon)));
+  if (!w) return false;
+  let blank = true;
+  try {
+    blank = w.location.href === "about:blank";
+  } catch {
+    // it went to another site: take it back
+  }
+  if (blank) w.location.href = url;
+  w.focus();
+  return true;
+}

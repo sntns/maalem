@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight } from "@lucide/vue";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTag } from "@/i18n";
@@ -13,7 +13,7 @@ import { useMaalem } from "@/stores/maalem";
 const { t } = useI18n();
 const store = useMaalem();
 const filter = ref("");
-const people = computed(() => threadPeople(store.thread));
+const people = computed(() => threadPeople(threadView(store.thread, store.handoffs, "")));
 const entries = computed(() => threadView(store.thread, store.handoffs, filter.value));
 const mode = computed(() => {
   const v = store.setting<string>("coordination.delivery");
@@ -37,7 +37,8 @@ function decide(m: ThreadEntry, decision: "approve" | "reject") {
 }
 // a decision that did not take (refused by the daemon) can be made again once the list says it still waits
 watch(() => store.handoffs, () => (deciding.value = new Set([...deciding.value].filter((id) => store.handoffs.some((h) => h.id === id && h.status === "pending")))));
-const nameOf = (id: string, title?: string) => title || store.sessionLabel(id);
+/** A session of the page by its title now, else the one the message kept. */
+const shortName = (id: string, title?: string) => store.sessions.find((s) => s.id === id)?.title || title || id;
 
 const STATUS_CLASS: Record<string, string> = {
   held: "bg-amber-500/15 text-amber-300",
@@ -48,11 +49,17 @@ const STATUS_CLASS: Record<string, string> = {
 };
 const status = (m: ThreadEntry) => (m.status === "held" && m.held && m.held !== "mode" ? t(`messagesPanel.held.${m.held}`) : t(`messagesPanel.status.${m.status}`));
 const inWorkspace = (id: string) => store.wsSessions.some((s) => s.id === id);
-const time = (ts: number) => new Date(ts).toLocaleTimeString(formatTag.value, { hour: "2-digit", minute: "2-digit" });
+// the date too when it was not today
+const time = (ts: number) => {
+  const d = new Date(ts);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(formatTag.value, { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString(formatTag.value, { dateStyle: "short", timeStyle: "short" });
+};
 
 // a link of the transcript (or a notification) asked for one message: bring it into view once (it may arrive a moment later)
 const list = ref<HTMLElement>();
 let shown = -1;
+// else it opens on the latest, where what waits is
+onMounted(() => { if (!threadFocus.value) list.value?.lastElementChild?.scrollIntoView({ block: "end" }); });
 watch(
   [threadAsk, () => entries.value.length],
   async () => {
@@ -79,7 +86,7 @@ watch(
     </p>
     <div v-if="people.length > 1" class="flex flex-wrap gap-1 px-3 pt-2" role="group" :aria-label="t('messagesPanel.filter')">
       <button type="button" :class="cn('rounded-full border px-2 py-0.5 text-[0.6875rem]', !filter ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="!filter" @click="filter = ''">{{ t("messagesPanel.all") }}</button>
-      <button v-for="p in people" :key="p.id" type="button" :class="cn('max-w-40 truncate rounded-full border px-2 py-0.5 text-[0.6875rem]', filter === p.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="filter === p.id" @click="filter = filter === p.id ? '' : p.id">{{ nameOf(p.id, p.title === p.id ? "" : p.title) }}</button>
+      <button v-for="p in people" :key="p.id" type="button" :class="cn('max-w-40 truncate rounded-full border px-2 py-0.5 text-[0.6875rem]', filter === p.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50')" :aria-pressed="filter === p.id" @click="filter = filter === p.id ? '' : p.id">{{ shortName(p.id, p.title === p.id ? "" : p.title) }}</button>
     </div>
     <div ref="list" class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
       <p v-if="!entries.length" class="px-1 py-2 text-xs text-muted-foreground">{{ t("messagesPanel.empty") }}</p>
@@ -91,12 +98,12 @@ watch(
         :aria-current="threadFocus === m.id ? 'true' : undefined"
       >
         <header class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
-          <button type="button" class="max-w-36 truncate font-medium hover:underline disabled:no-underline" :disabled="!inWorkspace(m.from)" @click="store.select(m.from)">{{ nameOf(m.from, m.fromTitle) }}</button>
+          <button type="button" class="max-w-60 truncate font-medium hover:underline disabled:no-underline" :disabled="!inWorkspace(m.from)" @click="store.select(m.from)">{{ shortName(m.from, m.fromTitle) }}</button>
           <span v-if="m.fromWorkspace" class="text-muted-foreground">· {{ m.fromWorkspace }}</span>
           <ArrowRight class="size-3 shrink-0 text-muted-foreground" />
-          <button type="button" class="max-w-36 truncate font-medium hover:underline disabled:no-underline" :disabled="!inWorkspace(m.to)" @click="store.select(m.to)">{{ nameOf(m.to, m.toTitle) }}</button>
+          <button type="button" class="max-w-60 truncate font-medium hover:underline disabled:no-underline" :disabled="!inWorkspace(m.to)" @click="store.select(m.to)">{{ shortName(m.to, m.toTitle) }}</button>
           <span v-if="m.toWorkspace" class="text-muted-foreground">· {{ m.toWorkspace }}</span>
-          <span :class="cn('whitespace-nowrap rounded-full px-1.5 text-[0.625rem]', STATUS_CLASS[m.status])">{{ status(m) }}</span>
+          <span :class="cn('whitespace-nowrap rounded-full px-1.5 text-[0.625rem]', STATUS_CLASS[m.status])" :title="m.older ? t('messagesPanel.older') : undefined">{{ status(m) }}</span>
           <time class="ml-auto text-[0.625rem] text-muted-foreground" :datetime="new Date(m.ts).toISOString()">{{ time(m.ts) }}</time>
         </header>
         <Textarea v-if="editing === m.id" v-model="edited" class="mt-1.5 min-h-20 text-xs" :aria-label="t('messagesPanel.editLabel')" />

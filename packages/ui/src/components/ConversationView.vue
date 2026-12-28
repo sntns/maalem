@@ -13,7 +13,7 @@ import ToolGroup from "./ToolGroup.vue";
 /** A conversation to read, nothing to answer: a session kept outside Maalem, followed while its agent works. */
 const props = defineProps<{ events: SessionEvent[]; roots: string[]; live: boolean }>();
 const { t } = useI18n();
-const all = computed(() => groupTools(buildTranscript(props.events)));
+const all = computed(() => groupTools(buildTranscript(props.events, { foreign: true })));
 const turns = ref(6); // a long conversation is drawn from its last turns, more on request
 const tail = computed(() => tailStart(all.value, turns.value));
 const blocks = computed(() => all.value.slice(tail.value.start));

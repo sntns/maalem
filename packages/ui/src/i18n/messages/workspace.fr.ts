@@ -259,6 +259,7 @@ export const workspaceFr = {
     filter: "Filtrer par session",
     all: "Toutes",
     empty: "Aucun message entre sessions pour l'instant. Les agents s'écrivent avec l'outil « send_message ».",
+    older: "Échangé avant le fil commun : seule la décision est connue, pas la lecture.",
     status: { held: "attend votre accord", approved: "approuvé", rejected: "refusé", delivered: "livré", read: "livré · lu" },
     held: { loop: "retenu : boucle", fanout: "retenu : trop de messages ce tour" },
     approve: "Approuver",

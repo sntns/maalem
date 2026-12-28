@@ -261,6 +261,7 @@ export const workspaceEn: typeof workspaceFr = {
     filter: "Filter by session",
     all: "All",
     empty: "No message between sessions yet. Agents write with the \"send_message\" tool.",
+    older: "Exchanged before the shared thread: only the decision is known, not whether it was read.",
     status: { held: "waits for your approval", approved: "approved", rejected: "refused", delivered: "delivered", read: "delivered · read" },
     held: { loop: "held: loop", fanout: "held: too many this turn" },
     approve: "Approve",

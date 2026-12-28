@@ -84,12 +84,13 @@ export class CoordinationRepo extends Repo {
     };
   }
 
-  /** Pending ones, plus the most recent decided ones (the UI shows a short history). */
+  /** Pending ones, plus the most recent decided ones of each workspace and kind (the UI shows a short history; contracts must not push the messages out). */
   listHandoffs(): HandoffInfo[] {
     const rows = this.db
       .query(
         `SELECT * FROM handoffs WHERE status = 'pending'
-         UNION ALL SELECT * FROM (SELECT * FROM handoffs WHERE status != 'pending' ORDER BY decided_at DESC LIMIT 100)
+         UNION ALL SELECT * FROM handoffs WHERE id IN (
+           SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY workspace_id, kind ORDER BY decided_at DESC) AS n FROM handoffs WHERE status != 'pending') WHERE n <= 100)
          ORDER BY created_at`,
       )
       .all() as HandoffRow[];

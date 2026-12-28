@@ -6,6 +6,17 @@ export const transcriptEn: typeof transcriptFr = {
     attachmentGone: "{name} is no longer on this machine",
     openAttachment: "Enlarge {name}",
     messageFrom: "Message from \"{title}\"",
+    readMessage: "Read",
+    readMessageOf: "Read the message from \"{title}\"",
+    foldMessage: "Fold",
+    noticeTitle: "What Maalem told the agent",
+    notice: {
+      restarted: "Maalem restarted the agent, which checks its background tasks",
+      contractApproved: "Contract proposal approved",
+      contractChanged: "New version of the shared contract",
+      refused: "The agent's request was refused",
+      approved: "The agent's request was approved",
+    },
     messageTo: "Message to \"{title}\"",
     messageHeld: "waits for your approval",
     seeThread: "see in the thread",
@@ -64,6 +75,8 @@ export const transcriptEn: typeof transcriptFr = {
   },
   toolView: {
     verb: { read: "Read", edit: "Edit", run: "Command", search: "Search", web: "Web", agent: "Agent" },
+    actions: "{count} action | {count} actions",
+    failed: "{count} failure | {count} failures",
     summary: {
       read: "{count} read | {count} reads",
       edit: "{count} edit | {count} edits",
@@ -232,7 +245,6 @@ export const transcriptEn: typeof transcriptFr = {
     approved: "Approved by {name}: {what}",
     failed: "Could not {what}: {message}",
     refused: "Refused: {what}",
-    fromSession: "Session \"{title}\"",
     open: "Open",
     action: {
       create: "start a sub-session",

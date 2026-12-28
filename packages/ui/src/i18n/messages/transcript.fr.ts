@@ -4,6 +4,17 @@ export const transcriptFr = {
     attachmentGone: "{name} n'est plus sur cette machine",
     openAttachment: "Agrandir {name}",
     messageFrom: "Message de « {title} »",
+    readMessage: "Lire",
+    readMessageOf: "Lire le message de « {title} »",
+    foldMessage: "Replier",
+    noticeTitle: "Ce que Maalem a dit à l'agent",
+    notice: {
+      restarted: "Maalem a redémarré l'agent, qui vérifie ses tâches de fond",
+      contractApproved: "Proposition de contrat approuvée",
+      contractChanged: "Nouvelle version du contrat partagé",
+      refused: "Demande de l'agent refusée",
+      approved: "Demande de l'agent approuvée",
+    },
     messageTo: "Message à « {title} »",
     messageHeld: "attend votre accord",
     seeThread: "voir dans le fil",
@@ -62,6 +73,8 @@ export const transcriptFr = {
   },
   toolView: {
     verb: { read: "Lecture", edit: "Modification", run: "Commande", search: "Recherche", web: "Web", agent: "Agent" },
+    actions: "{count} action | {count} actions",
+    failed: "{count} échec | {count} échecs",
     summary: {
       read: "{count} lecture | {count} lectures",
       edit: "{count} modification | {count} modifications",
@@ -230,7 +243,6 @@ export const transcriptFr = {
     approved: "Approuvé par {name} : {what}",
     failed: "N'a pas pu {what} : {message}",
     refused: "Refusé : {what}",
-    fromSession: "Session « {title} »",
     open: "Ouvrir",
     action: {
       create: "démarrer une sous-session",

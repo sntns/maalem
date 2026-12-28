@@ -1,10 +1,11 @@
 import { i18n, formatTag, t } from "@/i18n";
+import { readCarried, type Carried } from "@/lib/carried";
 import { describeRule } from "@/lib/protocolText";
 import { toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
-  /** `peers`: the prompt carried messages of other sessions (the thread has their text); drawn as one line each. */
-  | { kind: "user"; key: string; text: string; by?: string; peers?: { id: string; title: string; session: string }[]; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
+  /** `carried`: no person wrote this prompt, it brought these messages of other sessions or notices of Maalem; drawn apart, never as the person's bubble. */
+  | { kind: "user"; key: string; text: string; by?: string; carried?: Carried[]; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
   /** A message this session sent to another (`held`: it waits for a person). `title` is empty when the log does not say it. */
   | { kind: "message"; key: string; id: string; title: string; session: string; held?: boolean }
   /**
@@ -127,16 +128,19 @@ function mergeTool(t: ToolItem, u: Update): void {
 
 /** Fold the append-only event log into what a human wants to read. */
 const pasts = new WeakMap<object, { lang: string; items: TranscriptItem[] }>();
-export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
+/**
+ * `foreign`: a conversation kept by an agent outside Maalem, where nothing says who typed a prompt: every one stays the person's.
+ */
+export function buildTranscript(events: SessionEvent[], { foreign = false } = {}): TranscriptItem[] {
   const out: TranscriptItem[] = [];
   const tools = new Map<string, Extract<TranscriptItem, { kind: "tool" }>>();
   const perms = new Map<string, Extract<TranscriptItem, { kind: "permission" }>>();
   type Streaming = Extract<TranscriptItem, { kind: "agent" | "thought" }>;
   let streaming = null as Streaming | null; // cast: keeps TS from narrowing this to `null`
-  /** Who sent each message received, to name it on the prompt that carried it. */
   /** Where each request that waited for a person is in `out`: its outcome replaces that row. */
   const heldAt = new Map<string, number>();
-  const senders = new Map<string, string>();
+  /** Each message received, to name it and quote it on the prompt that carried it. */
+  const received = new Map<string, { title: string; text: string }>();
   /** The person's last message that came through the agent, to add its other blocks to it. */
   let relayed: { item: Extract<TranscriptItem, { kind: "user" }>; id?: string; seq: number } | undefined;
 
@@ -156,15 +160,27 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         streaming = null;
         const attachments = attachmentsOf(d.attachments);
         const origin = d.origin as { kind?: string; messages?: unknown } | undefined;
-        const peers = !d.by && origin?.kind === "peer" && Array.isArray(origin.messages)
-          ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string").map((m) => ({ id: m.id, title: senders.get(m.id) ?? "", session: String(m.from ?? "") }))
-          : undefined;
-        // with no message named (an older log), the prompt stays a bubble: its text is all there is
-        out.push({ kind: "user", key, text: String(d.text ?? ""), ...(typeof d.by === "string" ? { by: d.by } : {}), ...(peers?.length ? { peers } : {}), ...(attachments.length ? { attachments } : {}) });
+        const text = String(d.text ?? "");
+        const by = typeof d.by === "string" && d.by ? d.by : undefined;
+        const named = !by && origin?.kind === "peer" && Array.isArray(origin.messages) ? origin.messages.filter((m): m is { id: string; from?: string } => typeof (m as { id?: unknown } | null)?.id === "string") : [];
+        // the text itself is only read when the log says that no person sent it (a person's prompt always has its author)
+        const written = by || foreign ? undefined : readCarried(text);
+        const carried: Carried[] | undefined = by?.startsWith("agent:")
+          ? [{ kind: "message", title: "", session: by.slice(6), text }]
+          : named.length
+            ? named.map((m, i) => {
+                const own = written?.length === named.length ? written[i] : undefined;
+                return { kind: "message", id: m.id, session: String(m.from ?? ""), title: received.get(m.id)?.title || (own?.kind === "message" ? own.title : ""), text: received.get(m.id)?.text || own?.text || (named.length === 1 ? text : "") };
+              })
+            : written;
+        // "session resumed" just before says the same thing
+        if (carried?.some((c) => c.kind === "notice" && c.about === "restarted")) for (let i = out.length - 1; i >= 0 && restarts.has(out[i]!); i--) if (restarts.get(out[i]!) === "resumed") out.splice(i, 1);
+        // with nothing recognised (an unknown form, a message not named), the prompt stays a bubble: its text is all there is
+        out.push({ kind: "user", key, text, ...(by ? { by } : {}), ...(carried ? { carried } : {}), ...(attachments.length ? { attachments } : {}) });
         break;
       }
       case "message_received":
-        if (typeof d.id === "string" && typeof d.fromTitle === "string" && d.fromTitle) senders.set(d.id, d.fromTitle);
+        if (typeof d.id === "string") received.set(d.id, { title: typeof d.fromTitle === "string" ? d.fromTitle : "", text: typeof d.text === "string" ? d.text : "" });
         break;
       case "agent_action": {
         const action = typeof d.action === "string" ? (d.action as AgentAction) : undefined;
@@ -346,7 +362,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
         if (before.earlier) out.push({ kind: "note", key: `${key}-cut`, text: t("transcriptLib.importedCut") });
         // a whole past conversation that never changes: not read again at every word the agent writes
         const lang = i18n.global.locale.value;
-        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? []).map(own);
+        const read = pasts.get(d)?.lang === lang ? pasts.get(d)!.items : buildTranscript(before.entries ?? [], { foreign: true }).map(own);
         pasts.set(d, { lang, items: read });
         out.push(...read, { kind: "note", key, text: t("transcriptLib.importedEnd") });
         break;

@@ -153,9 +153,26 @@ describe("messages between sessions", () => {
       ev("user_prompt", { text: "go on", by: "u1" }),
     ]);
     const users = items.filter((i) => i.kind === "user");
-    expect(users[0]).toMatchObject({ kind: "user", peers: [{ id: "m1", title: "Toasts", session: "s2" }, { id: "m9", title: "", session: "s3" }] });
+    expect(users[0]).toMatchObject({ kind: "user", carried: [{ kind: "message", id: "m1", title: "Toasts", session: "s2", text: "the API moved" }, { id: "m9", title: "", session: "s3" }] });
     expect(users[1]).toMatchObject({ kind: "user", text: "go on", by: "u1" });
-    expect((users[1] as { peers?: unknown }).peers).toBeUndefined();
+    expect((users[1] as { carried?: unknown }).carried).toBeUndefined();
+  });
+  test("messages and notices stored as plain prompts are told apart, only when no person signed them and never in a conversation from outside", () => {
+    const text = 'Message from session "Toasts [app]" (approved by the human):\n\nthe API moved';
+    const read = (e: SessionEvent[], o?: { foreign: boolean }) => (buildTranscript(e, o)[0] as { carried?: unknown[] }).carried;
+    expect(read([ev("user_prompt", { text })])).toMatchObject([{ kind: "message", title: "Toasts", text: "the API moved" }]);
+    expect(read([ev("user_prompt", { text: "[Maalem] Your process was restarted: check." })])).toMatchObject([{ kind: "notice", about: "restarted" }]);
+    expect(read([ev("user_prompt", { text, by: "u1" })])).toBeUndefined();
+    expect(read([ev("user_prompt", { text })], { foreign: true })).toBeUndefined();
+    expect(read([ev("user_prompt", { text: "go on" })])).toBeUndefined();
+    expect((buildTranscript([ev("imported", { entries: [{ seq: 1, ts: 0, kind: "user_prompt", data: { text } }] })])[0] as { carried?: unknown }).carried).toBeUndefined();
+  });
+  test("the notice of a restart takes the place of the line that said the session was resumed", () => {
+    const items = buildTranscript([ev("user_prompt", { text: "go", by: "u1" }), ev("session_resumed", {}), ev("user_prompt", { text: "[Maalem] Your process was restarted: check." })]);
+    expect(items.map((i) => i.kind)).toEqual(["user", "user"]);
+  });
+  test("a prompt another session's agent wrote is that session's message", () => {
+    expect(buildTranscript([ev("user_prompt", { text: "next step", by: "agent:p1" })])[0]).toMatchObject({ by: "agent:p1", carried: [{ kind: "message", session: "p1", text: "next step" }] });
   });
   test("a message the session sent is one line to its receiver, held or not; old ones without an id are not drawn", () => {
     const items = buildTranscript([
@@ -173,16 +190,16 @@ describe("messages between sessions", () => {
 describe("messages between sessions: older or partial logs", () => {
   test("a peer origin naming no message leaves the prompt a bubble, so its text is not lost", () => {
     const items = buildTranscript([ev("user_prompt", { text: "hello from far", origin: { kind: "peer", messages: [{ from: "s2" }], hop: 1 } })]);
-    const u = items.find((i) => i.kind === "user") as { text: string; peers?: unknown };
+    const u = items.find((i) => i.kind === "user") as { text: string; carried?: unknown };
     expect(u.text).toBe("hello from far");
-    expect(u.peers).toBeUndefined();
+    expect(u.carried).toBeUndefined();
   });
   test("an unknown title stays empty with the session's id, for the page to name it", () => {
     const items = buildTranscript([
       ev("user_prompt", { text: "x", origin: { kind: "peer", messages: [{ id: "m1", from: "s2" }], hop: 1 } }),
       ev("message_sent", { id: "m2", to: "s3", direct: true, text: "y", hop: 1 }),
     ]);
-    expect(items.find((i) => i.kind === "user")).toMatchObject({ peers: [{ id: "m1", title: "", session: "s2" }] });
+    expect(items.find((i) => i.kind === "user")).toMatchObject({ carried: [{ id: "m1", title: "", session: "s2", text: "x" }] });
     expect(items.find((i) => i.kind === "message")).toMatchObject({ id: "m2", title: "", session: "s3" });
   });
 });

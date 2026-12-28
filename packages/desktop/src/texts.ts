@@ -25,6 +25,8 @@ const TEXTS = {
     help: "Aide",
     checkForUpdates: "Rechercher les mises à jour…",
     releaseNotes: "Notes de version",
+    file: "Fichier",
+    newWindow: "Nouvelle fenêtre",
     view: "Affichage",
   },
   en: {
@@ -52,6 +54,8 @@ const TEXTS = {
     help: "Help",
     checkForUpdates: "Check for updates…",
     releaseNotes: "Release notes",
+    file: "File",
+    newWindow: "New window",
     view: "View",
   },
 };

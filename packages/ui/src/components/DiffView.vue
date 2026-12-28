@@ -4,8 +4,10 @@ import { Bot, ChevronDown, MessageSquarePlus, Send } from "@lucide/vue";
 import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
+import Counts from "./Counts.vue";
 import DeliveryPanel from "./DeliveryPanel.vue";
 import ReviewBar from "./ReviewBar.vue";
+import ReviewFiles from "./ReviewFiles.vue";
 import ReviewTree from "./ReviewTree.vue";
 import TurnStrip from "./TurnStrip.vue";
 import SideColumn from "./SideColumn.vue";
@@ -14,9 +16,10 @@ import WhenNear from "./WhenNear.vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type DiffFile, type DiffLine, parseDiff, STATUS_LETTER, statusColour } from "@/lib/diff";
+import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
+import { fileName, groupFiles } from "@/lib/reviewgroups";
 import ReviewComment from "./ReviewComment.vue";
 import { createDiffLoader } from "@/lib/diffloader";
 import { openTurn } from "@/lib/sessionviews";
@@ -63,13 +66,19 @@ const answer = computed(() => (narrow.value?.key === narrowKey.value ? narrow.va
 const commits = computed(() => answer.value?.commits ?? []);
 const state = computed(() => (scope.value === "all" ? whole.value : scope.value === "turn" && !seq.value ? [] : answer.value?.parts));
 // One diff per repository; with several repos, file paths are qualified `<repo>/<path>` (same as the daemon's file API).
-const files = computed(() => {
+const changed = computed(() => {
   const parts = state.value ?? [];
   return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
 });
 // beside the Transcript the pane is narrow: a list of the files instead of the tree, which comes back when the pane takes the whole width
 const editor = useEditor();
 const wide = computed(() => editor.view.maximized);
+const groups = computed(() => groupFiles([...changed.value]));
+const folderOf = computed(() => new Map(groups.value.flatMap((g) => g.files.map((f) => [f.path, g.label] as const))));
+// the diffs come in the order of the list above them; beside the tree, in the tree's
+const files = computed(() => (wide.value && !isMobile.value ? changed.value : groups.value.flatMap((g) => g.files)));
+/** A phone has no list: each folder's name stands before its first file. */
+const heads = computed(() => new Map(isMobile.value ? groups.value.map((g) => [g.files[0]!.path, g]) : []));
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
@@ -226,9 +235,9 @@ watch(
         <span class="ml-auto shrink-0 tabular-nums text-muted-foreground">{{ new Date(c.at).toLocaleDateString(formatTag) }}</span>
       </li>
     </ul>
-    <div v-if="scope === 'turn' && shownTurn && (shownTurn.opening || shownTurn.outside)" class="border-b bg-muted/20 px-4 py-2 text-xs">
+    <div v-if="scope === 'turn' && shownTurn && (shownTurn.opening || shownTurn.outside)" class="border-b px-4 py-2 text-xs">
       <template v-if="shownTurn.outside"><span class="text-muted-foreground">{{ t("reviewBar.outsideWhat") }}</span></template>
-      <template v-else><span class="block text-[0.6875rem] text-muted-foreground">{{ t("reviewBar.opening") }}</span>« {{ shownTurn.opening }} »</template>
+      <template v-else><p class="line-clamp-2 text-muted-foreground" :title="`${t('reviewBar.opening')} : ${shownTurn.opening}`"><span class="sr-only">{{ t("reviewBar.opening") }} </span>« {{ shownTurn.opening }} »</p></template>
     </div>
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <p v-else-if="answer?.error && scope !== 'all'" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
@@ -237,15 +246,7 @@ watch(
     </div>
     <div v-else class="flex flex-col">
       <p v-if="store.selected?.reviewOf" class="px-4 py-2 text-xs text-muted-foreground">{{ t("diffView.reviewerSession") }}</p>
-      <ul v-if="!wide && !isMobile" class="mb-2 border-y py-1 font-mono text-xs" :aria-label="t('reviewTree.changed')">
-        <li v-for="f in files" :key="f.path">
-          <button type="button" class="flex w-full items-center gap-2 px-4 py-0.5 text-left hover:bg-accent/50" :title="f.path" @click="goto(f.path)">
-            <span :class="cn('w-3 shrink-0 font-semibold', statusColour(f.status))">{{ STATUS_LETTER[f.status] }}</span>
-            <span class="min-w-0 truncate">{{ f.path }}</span>
-            <span class="ml-auto shrink-0 tabular-nums"><span class="text-emerald-400">+{{ f.adds }}</span> <span class="text-red-400">−{{ f.dels }}</span></span>
-          </button>
-        </li>
-      </ul>
+      <ReviewFiles v-if="!wide && !isMobile && files.length" :key="narrowKey" :groups="groups" :current="files.some((f) => f.path === lookedAt) ? lookedAt : files[0]?.path" @goto="goto" />
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
@@ -274,12 +275,15 @@ watch(
           </ReviewComment>
         </div>
       </div>
-      <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" :default-open="!isMobile || files.length === 1" class="border-t">
+      <template v-for="(f, at) in files" :key="`${narrowKey}:${f.path}`">
+      <p v-if="heads.has(f.path)" class="flex gap-2 border-t px-4 pb-1 pt-3 text-xs text-muted-foreground"><span class="min-w-0 truncate">{{ heads.get(f.path)!.label || t("reviewTree.root") }}</span><span class="ml-auto shrink-0">{{ t("turnStrip.files", { count: heads.get(f.path)!.files.length }, heads.get(f.path)!.files.length) }}</span></p>
+      <Collapsible :id="`diff-${f.path}`" :default-open="!isMobile || files.length === 1" :class="at > 0 && 'border-t'">
         <CollapsibleTrigger class="group/file sticky top-9 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
-          <span class="min-w-0 truncate">{{ f.path }}</span>
-          <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>
-          <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
+          <span class="min-w-0 shrink truncate font-medium" :title="f.path">{{ fileName(f.path) }}</span>
+          <span v-if="!isMobile && folderOf.get(f.path)" class="min-w-0 shrink-[4] truncate font-sans text-muted-foreground">{{ folderOf.get(f.path) }}</span>
+          <span v-if="f.status !== 'modified'" :class="cn('shrink-0 font-sans', f.status === 'added' ? 'text-emerald-400' : 'text-muted-foreground')">{{ t(`diffView.status.${f.status}`) }}</span>
+          <Counts class="ml-auto" :adds="f.adds" :dels="f.dels" />
         </CollapsibleTrigger>
         <CollapsibleContent>
           <WhenNear :on="near.has(f.path)" :height="heightOf(f)" @near="near.add(f.path)">
@@ -301,6 +305,7 @@ watch(
           </WhenNear>
         </CollapsibleContent>
       </Collapsible>
+      </template>
     </div>
   </div>
   </SideColumn>

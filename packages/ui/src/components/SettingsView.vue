@@ -1,100 +1,63 @@
 <script setup lang="ts">
-import SettingRow from "./SettingRow.vue";
-import PageShell from "./PageShell.vue";
-import { Search } from "@lucide/vue";
-import { resolveSetting, type SettingDef, type SettingScope, type SettingValue } from "@maalem/protocol";
+import { ChevronRight, Search } from "@lucide/vue";
+import { resolveSetting, type SettingDef } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import PageRow from "./PageRow.vue";
+import PageSection from "./PageSection.vue";
+import PageShell from "./PageShell.vue";
+import PageTabs from "./PageTabs.vue";
+import SettingRow from "./SettingRow.vue";
 import { Input } from "@/components/ui/input";
-import { editScopeFor, settingsElsewhere } from "@/lib/settingscope";
-import { cn } from "@/lib/utils";
+import { foundIn, groupsOf, SETTINGS_TABS, type SettingsTab } from "@/lib/settingspage";
+import { useSettingText } from "@/lib/settingtext";
 import { useMaalem } from "@/stores/maalem";
 
-/** Settings, VS Code style: one list, three scopes (user, workspace, application), search, reset. */
+/** The settings of the person and of the whole installation. A workspace's own are on its page: a search finds them too, and leads there. */
 const store = useMaalem();
-const { t, te } = useI18n();
-const scope = ref<SettingScope>("user");
+const { t } = useI18n();
+const text = useSettingText();
+const tab = ref<SettingsTab>("user");
 /** Another page can open a given tab (`showSettings(scope)`). */
-watch(() => (store.view.kind === "settings" ? store.view.scope : undefined), (s) => s && (scope.value = s), { immediate: true });
+watch(() => (store.view.kind === "settings" ? store.view.scope : undefined), (s) => (s === "user" || s === "application") && (tab.value = s), { immediate: true });
+const tabs = computed(() => SETTINGS_TABS.map((key) => ({ key, label: t(`settingsView.tabs.${key}.label`) })));
+const groups = computed(() => groupsOf(tab.value, store.settingSchema));
+
 const query = ref("");
-
-const TABS: SettingScope[] = ["user", "workspace", "application"];
-
-/** The registry carries French text as its default; messages `settingDefs.<key>.*` and `settingCategories.<slug>` translate it. */
-const CATEGORY_SLUG: Record<string, string> = { Apparence: "appearance", Sessions: "sessions", Revue: "review", Coordination: "coordination", "Vérifications": "checks", Budgets: "budgets", "Sécurité": "security", "Mises à jour": "updates", "Aperçu": "preview" };
-const tr = (key: string, fallback: string) => (te(key) ? t(key) : fallback);
-const labelOf = (d: SettingDef) => tr(`settingDefs.${d.key}.label`, d.label);
-const descriptionOf = (d: SettingDef) => tr(`settingDefs.${d.key}.description`, d.description);
-const optionOf = (d: SettingDef, o: { value: string; label: string }) => tr(`settingDefs.${d.key}.options.${o.value}`, o.label);
-const categoryOf = (c: string) => (CATEGORY_SLUG[c] ? tr(`settingCategories.${CATEGORY_SLUG[c]}`, c) : c);
-
-const canEdit = computed(() => (scope.value === "user" ? true : store.isAdmin) && (scope.value !== "workspace" || !!store.workspace));
-const defs = computed(() => store.settingSchema.filter((d) => d.scopes.includes(scope.value)));
-const matches = (d: SettingDef) => {
-  const q = query.value.trim().toLowerCase();
-  return !q || `${labelOf(d)} ${d.key} ${descriptionOf(d)} ${categoryOf(d.category)}`.toLowerCase().includes(q);
-};
-const shown = computed(() => defs.value.filter(matches));
-/** Settings this tab cannot change: shown read-only, with their value in force and a way to the tab that can. */
-const elsewhere = computed(() => settingsElsewhere(store.settingSchema, scope.value).filter(matches));
-const layers = computed(() => ({ application: store.settingsApp, user: store.settingsUser, workspace: store.workspace ? store.settingsWs[store.workspace.id] : undefined }));
-const effective = (d: SettingDef) => resolveSetting(d, layers.value);
-function valueText(d: SettingDef, v: SettingValue): string {
-  if (d.type === "boolean") return v ? t("settingsView.yes") : t("settingsView.no");
-  if (d.type === "enum") {
-    const o = d.options.find((x) => x.value === v);
-    return o ? optionOf(d, o) : String(v);
-  }
-  return v === "" ? "—" : String(v);
-}
-const originText = (d: SettingDef) => {
-  const from = effective(d).from;
-  return t(`settingsView.origin.${from}`, { name: store.workspace?.name ?? "" });
-};
-const target = (d: SettingDef) => editScopeFor(d, scope.value, !!store.workspace);
-const canEditIn = (s: SettingScope) => s === "user" || store.isAdmin;
-const categories = computed(() => [...new Set(shown.value.map((d) => d.category))].map((c) => ({ name: c, items: shown.value.filter((d) => d.category === c) })));
-
+const q = computed(() => query.value.trim().toLowerCase());
+const matches = (d: SettingDef) => text.words(d).includes(q.value);
+const results = computed(() => SETTINGS_TABS.map((key) => ({ key, items: foundIn(key, store.settingSchema, matches) })).filter((r) => r.items.length));
+const inWorkspace = computed(() => foundIn("workspace", store.settingSchema, matches));
+const inForce = (d: SettingDef) => text.value(d, resolveSetting(d, { application: store.settingsApp, user: store.settingsUser, workspace: store.workspace ? store.settingsWs[store.workspace.id] : undefined }).value);
 </script>
 
 <template>
-  <PageShell :title="t('settingsView.title')">
+  <PageShell :title="t('settingsView.title')" :context="q ? undefined : t(`settingsView.tabs.${tab}.hint`)">
     <template #actions>
-      <div class="relative w-56">
-        <Search class="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input v-model="query" class="h-8 pl-7 text-sm" :placeholder="t('settingsView.search')" />
+      <div class="relative w-56 max-md:w-full">
+        <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input v-model="query" type="search" class="pl-8 text-[0.8125rem] [&::-webkit-search-cancel-button]:appearance-none" :placeholder="t('settingsView.search')" :aria-label="t('settingsView.search')" @keydown.esc="query = ''" />
       </div>
     </template>
-      <div class="-mb-3 flex flex-wrap items-center gap-2 border-b">
-        <button v-for="id in TABS" :key="id" type="button" :class="cn('-mb-px border-b-2 px-3 py-1.5 text-sm', scope === id ? 'border-primary font-medium' : 'border-transparent text-muted-foreground hover:text-foreground')" @click="scope = id">
-          {{ t(`settingsView.tabs.${id}.label`) }}<span v-if="id === 'workspace' && store.workspace" class="ml-1 text-xs text-muted-foreground">· {{ store.workspace.name }}</span>
-        </button>
-      </div>
-      <p class="-mt-3 text-xs text-muted-foreground">{{ t(`settingsView.tabs.${scope}.hint`) }}</p>
-      <p v-if="scope === 'workspace' && !store.workspace" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.openWorkspace") }}</p>
-      <p v-else-if="!canEdit" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("settingsView.adminOnly") }}</p>
+    <template v-if="!q" #tabs><PageTabs v-model="tab" :tabs="tabs" :label="t('settingsView.title')" /></template>
 
-      <p v-if="!shown.length && !(query && elsewhere.length)" class="text-sm text-muted-foreground">{{ t(query && !elsewhere.length ? "settingsView.noneMatch" : "settingsView.noneAtLevel") }}</p>
-      <section v-for="c in categories" :key="c.name" class="flex flex-col">
-        <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ categoryOf(c.name) }}</h3>
-        <SettingRow v-for="d in c.items" :key="d.key" :def="d" :scope="scope" />
-      </section>
-
-      <section v-if="elsewhere.length" class="flex flex-col" :aria-label="t('settingsView.elsewhereTitle')">
-        <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ t("settingsView.elsewhereTitle") }}</h3>
-        <p class="text-xs text-muted-foreground">{{ t("settingsView.elsewhereHint") }}</p>
-        <div v-for="d in elsewhere" :key="d.key" class="flex flex-col items-stretch gap-1 border-b py-2.5 last:border-0 md:flex-row md:items-center md:gap-4">
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-x-2">
-              <span class="text-sm font-medium">{{ labelOf(d) }}</span>
-              <span class="text-[0.6875rem] text-muted-foreground">{{ categoryOf(d.category) }}</span>
-            </div>
-            <p class="text-xs text-muted-foreground"><span class="text-foreground">{{ valueText(d, effective(d).value) }}</span> · {{ originText(d) }}</p>
-          </div>
-          <button type="button" class="shrink-0 self-start text-xs text-primary hover:underline md:self-center" @click="scope = target(d)">
-            {{ t(canEditIn(target(d)) ? "settingsView.changeIn" : "settingsView.seeIn", { tab: t(`settingsView.tabs.${target(d)}.label`) }) }}
-          </button>
-        </div>
-      </section>
+    <template v-if="q">
+      <PageSection v-for="r in results" :key="r.key" :title="t(`settingsView.tabs.${r.key}.label`)">
+        <SettingRow v-for="d in r.items" :key="d.key" :def="d" :scope="r.key" />
+      </PageSection>
+      <!-- a workspace's settings are changed on its page only: here is their value, and the way there -->
+      <PageSection v-if="inWorkspace.length" :title="store.workspace ? t('settingsView.ofWorkspace', { name: store.workspace.name }) : t('settingsView.ofAWorkspace')" :hint="store.workspace ? undefined : t('settingsView.openWorkspace')">
+        <component :is="store.workspace ? 'button' : 'div'" v-for="d in inWorkspace" :key="d.key" :type="store.workspace ? 'button' : undefined" class="block w-full text-left first:rounded-t-xl last:rounded-b-xl enabled:hover:bg-accent/50" @click="store.workspace && store.showWorkspace(d.key)">
+          <PageRow :label="text.label(d)"><template #hint>{{ text.description(d) }}</template><span class="flex items-center gap-2 text-[0.8125rem] text-muted-foreground">{{ store.workspace ? inForce(d) : "" }}<ChevronRight v-if="store.workspace" class="size-4 opacity-60" /></span></PageRow>
+        </component>
+      </PageSection>
+      <p v-if="!results.length && !inWorkspace.length" class="mt-8 text-sm text-muted-foreground">{{ t("settingsView.noneMatch") }}</p>
+    </template>
+    <template v-else>
+      <PageSection v-for="g in groups" :key="g.key" :title="t(`settingsView.groups.${g.key}`)">
+        <SettingRow v-for="d in g.items" :key="d.key" :def="d" :scope="tab" />
+      </PageSection>
+      <p v-if="tab === 'application' && !store.isAdmin" class="mt-6 text-[0.78125rem] text-muted-foreground">{{ t("settingsView.adminOnly") }}</p>
+    </template>
   </PageShell>
 </template>

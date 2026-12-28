@@ -134,7 +134,7 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
       </div>
     </div>
 
-    <div class="mx-auto grid w-full max-w-3xl gap-1.5 px-3">
+    <div class="mx-auto grid w-full max-w-3xl gap-2 px-3 pb-1.5">
       <p v-if="!store.wsRepos.length" class="text-xs text-muted-foreground">
         {{ t("newSession.noRepos") }}
         <button type="button" class="underline" @click="store.showWorkspace('repos')">{{ t("newSession.addRepo") }}</button>

@@ -48,10 +48,10 @@ const title = computed(() => extPanel.value?.label ?? (activePanel.value === "ex
     <SidebarRepos v-else-if="activePanel === 'explorer'" only="session" />
 
     <!-- messages between sessions -->
-    <MessagesPanel v-else-if="activePanel === 'messages'" />
+    <MessagesPanel v-else-if="activePanel === 'messages'" class="px-4 pt-2" />
 
     <!-- tasks -->
-    <TaskList v-else-if="activePanel === 'tasks'" v-model:adding="adding" />
+    <div v-else-if="activePanel === 'tasks'" class="min-h-0 flex-1 overflow-y-auto px-4 pb-6"><TaskList v-model:adding="adding" /></div>
 
     <!-- sessions -->
     <SessionPicker v-else class="min-h-0 flex-1" />

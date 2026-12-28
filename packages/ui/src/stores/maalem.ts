@@ -84,7 +84,7 @@ export const useMaalem = defineStore("maalem", () => {
   // keep a selected session that belongs to the current workspace (none while a new one is written)
   watch([workspace, sessions, removing], () => setSelection(keepSelected({ selectedId: selectedId.value, drafting: drafting.value, wanted }, wsSessions.value)));
   /** What the main panel shows: the selected session, a task page, or the repository list. */
-  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "tasks" } | { kind: "messages" } | { kind: "workspace"; section?: string } | { kind: "settings"; scope?: SettingScope } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "team" } | { kind: "help" } | { kind: "history" } | { kind: "external"; agent: string; id?: string; resume?: boolean } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
+  const view = ref<{ kind: "session" } | { kind: "task"; id: string } | { kind: "tasks" } | { kind: "messages" } | { kind: "workspace"; section?: string } | { kind: "settings"; scope?: "user" | "application" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "team" } | { kind: "help" } | { kind: "history" } | { kind: "external"; agent: string; id?: string; resume?: boolean } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   if (place.view) view.value = place.view as typeof view.value;
   watch([selectedId, view, mobileDetail], () => writePlace({ session: wanted ?? selectedId.value ?? undefined, view: view.value, detail: mobileDetail.value }, sessionStorage, localStorage), { deep: true });
   // accounts
@@ -393,7 +393,8 @@ export const useMaalem = defineStore("maalem", () => {
     return users.value.find((u) => u.id === key)?.name ?? t("store.formerMember");
   };
   /** `scope`: the tab to open on (the user tab otherwise). */
-  const showSettings = (scope?: SettingScope) => (view.value = scope ? { kind: "settings", scope } : { kind: "settings" });
+  /** A person's settings or the installation's; a workspace's own are on its page. */
+  const showSettings = (scope?: SettingScope) => (view.value = scope === "workspace" ? { kind: "workspace" } : scope ? { kind: "settings", scope } : { kind: "settings" });
   const teamAction = (m: Extract<ClientMessage, { t: `user_${string}` }>) => send(m);
   const dismissIssued = () => (issued.value = undefined);
 

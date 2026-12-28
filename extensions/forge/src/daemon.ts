@@ -65,7 +65,7 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     activate(ctx) {
       return {
         pullRequests,
-        settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API).", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600 }],
+        settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Entre deux relectures des demandes, tant que l'onglet est visible.", details: "Chaque relecture compte dans les limites de débit de l'API : un intervalle trop court les épuise.", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600, unit: "s" }],
         handlers: {
           // which of the page's repositories are on this forge: its entry is only offered when there is one. Nothing leaves the machine
           async hosted(_data, req) {

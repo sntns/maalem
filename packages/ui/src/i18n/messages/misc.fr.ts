@@ -70,42 +70,39 @@ export const miscFr = {
     footer: "L'aperçu charge le serveur depuis votre navigateur : à distance, redirigez le port (ex. {code}). Si la page refuse d'être encadrée, utilisez « Ouvrir dans un onglet »."
   },
   settingsView: {
-    title: "Paramètres",
+    title: "Réglages",
     tabs: {
-      user: {
-        label: "Utilisateur",
-        hint: "Vos préférences, sur tous les workspaces et tous vos appareils."
-      },
-      workspace: {
-        label: "Workspace",
-        hint: "Propres au workspace ouvert : elles l'emportent sur les vôtres. Réservé aux admins."
-      },
-      application: {
-        label: "Application",
-        hint: "Pour toute l'installation (le daemon) : valeurs par défaut de tous. Réservé aux admins."
-      }
+      user: { label: "Mes préférences", hint: "Les vôtres, dans tous les workspaces et sur tous vos appareils." },
+      application: { label: "Toute l'installation", hint: "Ce qui vaut pour tout le monde, sauf si un workspace en décide autrement." },
     },
-    search: "Rechercher un paramètre",
-    openWorkspace: "Ouvrez un workspace pour régler ses paramètres.",
-    adminOnly: "Seuls les administrateurs modifient ces paramètres. Vous les voyez tels qu'ils sont.",
-    noneMatch: "Aucun paramètre ne correspond.",
-    noneAtLevel: "Aucun paramètre à ce niveau.",
-    modifiedHere: "Modifié à ce niveau",
-    resetTitle: "Revenir à la valeur héritée",
-    reset: "réinitialiser",
-    overridden: "Remplacé par le workspace « {name} ».",
-    elsewhereTitle: "Réglés à un autre niveau",
-    elsewhereHint: "Ces paramètres ne se règlent pas dans cet onglet. Voici la valeur en vigueur et d'où elle vient ; le bouton ouvre l'onglet où la changer.",
+    groups: {
+      appearance: "Apparence",
+      work: "Pendant le travail",
+      newSessions: "Nouvelles sessions",
+      autonomy: "Ce que les agents font seuls",
+      checks: "Vérifications",
+      budgets: "Budget",
+      updates: "Mises à jour",
+      other: "Extensions",
+    },
+    search: "Rechercher un réglage",
+    ofWorkspace: "Workspace {name}",
+    ofAWorkspace: "D'un workspace",
+    openWorkspace: "Ouvrez un workspace pour changer ces réglages : ils sont sur sa page.",
+    adminOnly: "Seuls les administrateurs changent ces réglages. Vous les voyez tels qu'ils sont.",
+    noneMatch: "Aucun réglage ne correspond.",
+    modifiedHere: "Réglé ici",
+    reset: "Réinitialiser",
+    copyKey: "Copier la clé",
+    overridden: "Le workspace « {name} » en décide autrement.",
     origin: {
-      default: "valeur par défaut",
-      application: "réglée pour l'application",
-      user: "votre réglage",
-      workspace: "réglée par le workspace « {name} »"
+      default: "Valeur par défaut.",
+      application: "Vient de toute l'installation.",
+      user: "Vient de vos préférences.",
+      workspace: "Vient du workspace « {name} ».",
     },
-    changeIn: "Changer dans l'onglet {tab}",
-    seeIn: "Voir dans l'onglet {tab}",
-    yes: "Oui",
-    no: "Non"
+    on: "activé",
+    off: "désactivé",
   },
   settingCategories: {
     appearance: "Apparence",
@@ -119,140 +116,149 @@ export const miscFr = {
     preview: "Aperçu"
   },
   settingDefs: {
-    preview: { tabs: { label: "Onglets de l'Aperçu", description: "Les onglets de l'Aperçu affichés pour ce workspace, séparés par des virgules (services, web, api, ext:<extension>:<onglet>). Vide : tous. Se règle plus simplement depuis la page du workspace." } },
-    git: { pollSeconds: { label: "Rafraîchissement du graphe Git", description: "Intervalle, en secondes, entre deux relectures de l'historique quand l'onglet Git est visible." } },
-    github: { pollSeconds: { label: "Rafraîchissement de GitHub", description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API)." } },
-    gitlab: { pollSeconds: { label: "Rafraîchissement de GitLab", description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API)." } },
     ui: {
       theme: {
         label: "Thème",
-        description: "Couleurs de l'interface : sombre, clair, ou comme le système.",
-        options: {
-          dark: "Sombre",
-          light: "Clair",
-          system: "Système"
-        }
+        description: "Sombre, clair, ou comme le système.",
+        options: { dark: "Sombre", light: "Clair", system: "Système" },
       },
       zoom: {
-        label: "Zoom de l'interface",
-        description: "Échelle de tout le texte et des espacements, en pourcentage."
+        label: "Zoom",
+        description: "Taille du texte et des espaces.",
       },
       codeFontFamily: {
         label: "Police du code",
-        description: "Police à chasse fixe du code et des diffs (par exemple « JetBrains Mono »). Vide : Geist Mono. Elle doit être installée sur votre machine."
+        description: "Une police à chasse fixe installée sur votre machine.",
       },
       language: {
-        label: "Langue de l'interface",
-        description: "Langue des menus et des messages. Par défaut : anglais. « Automatique » suit celle du navigateur. Les textes qui ne sont pas encore traduits restent en français.",
-        options: {
-          auto: "Automatique",
-          fr: "Français",
-          en: "English"
-        }
+        label: "Langue",
+        description: "Menus et messages.",
+        options: { auto: "Automatique", fr: "Français", en: "English" },
       },
       notifications: {
-        label: "Notifications du bureau",
-        description: "Afficher une notification quand une session attend votre approbation, tombe en erreur ou termine un tour, si vous n'êtes pas en train de la regarder. Le navigateur ou l'application demande l'autorisation la première fois."
-      }
+        label: "Notifications",
+        description: "Quand une session vous attend, échoue ou termine un tour.",
+        details: "Seulement si vous n'êtes pas en train de regarder la session. Le navigateur ou l'application demande l'autorisation la première fois.",
+      },
     },
     sessions: {
-      defaultMode: {
-        label: "Mode de permission par défaut",
-        description: "Le mode dans lequel démarre une session. Il ne change pas une session dont le mode a déjà été choisi. Les modes qui agissent sans demander engagent tous les membres : seul un admin règle ceci.",
-        options: {
-          default: "Manuel (demander)",
-          acceptEdits: "Accepter les modifications",
-          plan: "Plan",
-          auto: "Auto",
-          bypassPermissions: "Tout autoriser"
-        }
-      },
       resumeOnStart: {
-        label: "Reprendre les sessions au démarrage",
-        description: "Au redémarrage du démon, relance l'agent des sessions de ce workspace qui étaient actives à l'arrêt (au plus 8, les plus récentes). Sinon elles restent suspendues jusqu'au prochain message."
+        label: "Reprendre au démarrage",
+        description: "Relance les sessions actives quand Maalem redémarre.",
+        details: "Au plus 8 sessions, les plus récentes. Les autres restent suspendues jusqu'au prochain message.",
       },
       defaultAgent: {
-        label: "Agent par défaut",
-        description: "L'agent présélectionné quand on crée une session (identifiant fourni par une extension, par exemple claude-code)."
-      }
+        label: "Agent",
+        description: "Celui qui est proposé au départ.",
+      },
+      defaultMode: {
+        label: "Mode",
+        description: "Ce qu'une nouvelle session peut faire sans demander.",
+        details: "Le mode dans lequel démarre une session ; on peut le changer ensuite dans la session, et une session dont le mode a déjà été choisi le garde. Les modes qui agissent sans demander engagent tous les membres : seul un admin règle ceci.",
+        options: { default: "Manuel (demander)", acceptEdits: "Accepter les modifications", plan: "Plan", auto: "Auto", bypassPermissions: "Tout autoriser" },
+      },
+    },
+    preview: {
+      tabs: {
+        label: "Onglets de l'Aperçu",
+        description: "Les onglets que ce workspace affiche.",
+      },
     },
     review: {
-      autoOpen: { label: "Ouvrir la revue quand l'agent a fini", description: "Quand l'agent rend la main avec des tours que vous n'avez pas relus, la Review s'ouvre à droite du Transcript sur le premier. Jamais si vous écrivez, si le panneau montre autre chose, ni sur téléphone : seule la pastille « tours à relire » apparaît alors." },
       tree: {
-        label: "Arborescence de la revue",
-        description: "Colonne de gauche de la vue Review. « Fichiers modifiés » : seulement ce que la session a changé, dans ses dossiers (comme GitHub). « Tous les fichiers » : tout le worktree, les fichiers modifiés en couleur (ajouté en vert, modifié en orange, supprimé en rouge).",
-        options: {
-          changed: "Fichiers modifiés",
-          all: "Tous les fichiers"
-        }
-      }
+        label: "Fichiers de la Review",
+        description: "Ce que montre l'arborescence en pleine largeur.",
+        details: "« Modifiés » : seulement ce que la session a changé, dans ses dossiers. « Tous » : tout le worktree, les changements en couleur (vert ajouté, orange modifié, rouge supprimé).",
+        options: { changed: "Modifiés", all: "Tous" },
+      },
+      autoOpen: {
+        label: "Ouvrir la Review à la fin d'un tour",
+        description: "Seulement si vous n'êtes pas en train d'écrire.",
+        details: "Quand l'agent rend la main avec des tours que vous n'avez pas relus, la Review s'ouvre à droite du Transcript sur le premier. Jamais si le panneau montre autre chose, ni sur téléphone : seule la pastille « tours à relire » apparaît alors.",
+      },
     },
     coordination: {
       delivery: {
         label: "Messages entre sessions",
-        description: "Un agent peut lister les autres sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message »). Les messages se lisent dans le fil « Messages », pas dans les Transcripts. « Me demander » : chaque message attend votre accord. « Sessions liées » : remis tout de suite entre deux sessions que vous avez reliées (bouton « Liens »), les autres attendent. « Automatique » : remis tout de suite. Entre deux workspaces, le réglage le plus strict des deux s'applique. Dans tous les cas, au-delà de 10 échanges d'affilée entre agents sans vous, ou de 3 messages envoyés par une session dans un même tour, les suivants attendent votre accord.",
-        options: {
-          approve: "Me demander",
-          linked: "Sessions liées",
-          auto: "Automatique"
-        }
-      }
+        description: "Quand un agent écrit à celui d'une autre session.",
+        details: "Un agent peut lister les autres sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message »). « Me demander » : chaque message attend votre accord. « Sessions liées » : remis tout de suite entre deux sessions que vous avez reliées (bouton « Liens »), les autres attendent. « Automatique » : remis tout de suite. Entre deux workspaces, le réglage le plus strict des deux s'applique. Dans tous les cas, au-delà de 10 échanges d'affilée entre agents sans vous, ou de 3 messages envoyés par une session dans un même tour, les suivants attendent votre accord.",
+        options: { approve: "Me demander", linked: "Sessions liées", auto: "Automatique" },
+      },
     },
     checks: {
       runOnTurnEnd: {
-        label: "Lancer les vérifications à la fin de chaque tour",
-        description: "Quand une session de ce workspace termine un tour, ses vérifications (tests, lint…) sont lancées automatiquement dans son worktree."
+        label: "Lancer à la fin de chaque tour",
+        description: "Dans le worktree de la session qui vient de finir.",
       },
       requireForMerge: {
-        label: "Exiger des vérifications au vert pour fusionner",
-        description: "La fusion locale d'une session est refusée tant que toutes les vérifications du workspace n'ont pas réussi sur son code actuel. Un admin peut passer outre en donnant une raison, qui est journalisée."
-      }
+        label: "Exiger pour fusionner",
+        description: "Pas de fusion tant que tout n'est pas au vert.",
+        details: "Toutes les vérifications du workspace doivent avoir réussi sur le code actuel de la session, pour une fusion locale comme pour une pull request. Un admin peut passer outre une fusion en donnant une raison, qui est journalisée.",
+      },
     },
     budget: {
       session: {
         cost: {
-          label: "Budget de coût par session",
-          description: "Coût maximal d'une session, dans la devise que l'agent déclare (0 : aucun budget). À l'approche de la limite la session le signale ; à la limite elle ne reçoit plus de consigne tant qu'un admin ne relève pas le budget (si le mode est « arrêter »)."
-        }
+          label: "Budget par session",
+          description: "Coût maximal d'une session.",
+          details: "Dans la devise que l'agent déclare ; 0 : aucun budget. À l'approche de la limite la session le signale ; à la limite elle ne reçoit plus de consigne tant qu'un admin ne relève pas le budget (si le réglage est « Arrêter »).",
+        },
       },
       weekly: {
         cost: {
-          label: "Budget de coût par semaine",
-          description: "Coût maximal de toutes les sessions du workspace sur une semaine (du lundi 00:00 UTC), 0 : aucun budget. Atteint, plus aucune session du workspace ne reçoit de consigne avant la semaine suivante ou un relèvement."
-        }
+          label: "Budget par semaine",
+          description: "Coût maximal de toutes les sessions du workspace.",
+          details: "La semaine commence le lundi à 00:00 UTC ; 0 : aucun budget. Une fois atteint, plus aucune session du workspace ne reçoit de consigne avant la semaine suivante ou un relèvement (si le réglage est « Arrêter »).",
+        },
       },
       warnAt: {
-        label: "Seuil d'alerte (%)",
-        description: "Part du budget à partir de laquelle on prévient."
+        label: "Seuil d'alerte",
+        description: "Part du budget à partir de laquelle on prévient.",
       },
       mode: {
-        label: "Au budget atteint",
-        description: "« Prévenir » note l'événement sans rien bloquer ; « Arrêter » interrompt le tour en cours et refuse les nouvelles consignes.",
-        options: {
-          stop: "Arrêter",
-          warn: "Prévenir seulement"
-        }
-      }
+        label: "Budget atteint",
+        description: "Ce qui se passe à la limite.",
+        details: "« Prévenir » note l'événement sans rien bloquer ; « Arrêter » interrompt le tour en cours et refuse les nouvelles consignes.",
+        options: { stop: "Arrêter", warn: "Prévenir" },
+      },
     },
     agents: {
       confinement: {
-        label: "Confiner les agents",
-        description: "« Fichiers » : l'agent d'une session ne peut écrire que dans les worktrees de la session (et ses propres dossiers de travail), ni lire vos secrets (~/.ssh, ~/.aws, jetons…), les données de Maalem ou les worktrees des autres sessions. Le réseau reste ouvert. S'applique au prochain démarrage de l'agent. Si la machine ne sait pas confiner (macOS : sandbox-exec ; Linux : bubblewrap), la session refuse de démarrer plutôt que de tourner sans protection.",
-        options: {
-          off: "Désactivé",
-          files: "Fichiers"
-        }
-      }
+        label: "Accès aux fichiers",
+        description: "Ce que les agents peuvent lire et écrire sur la machine.",
+        details: "« Worktrees seulement » : l'agent d'une session ne peut écrire que dans les worktrees de la session (et ses propres dossiers de travail), ni lire vos secrets (~/.ssh, ~/.aws, jetons…), les données de Maalem ou les worktrees des autres sessions. Le réseau reste ouvert. S'applique au prochain démarrage de l'agent. Si la machine ne sait pas confiner (macOS : sandbox-exec ; Linux : bubblewrap), la session refuse de démarrer plutôt que de tourner sans protection. Vos vérifications, elles, ne sont pas confinées.",
+        options: { off: "Toute la machine", files: "Worktrees seulement" },
+      },
     },
     update: {
       autoCheck: {
         label: "Rechercher les mises à jour",
-        description: "L'application de bureau cherche une nouvelle version sur GitHub au démarrage, puis toutes les six heures."
+        description: "Sur GitHub, au démarrage puis toutes les six heures.",
       },
       prerelease: {
         label: "Versions préliminaires",
-        description: "Proposer aussi les versions marquées « pre-release » sur GitHub."
-      }
-    }
+        description: "Proposer aussi les « pre-releases ».",
+      },
+    },
+    git: {
+      pollSeconds: {
+        label: "Rafraîchissement du graphe Git",
+        description: "Entre deux relectures de l'historique, tant que l'onglet est visible.",
+      },
+    },
+    github: {
+      pollSeconds: {
+        label: "Rafraîchissement de GitHub",
+        description: "Entre deux relectures des demandes, tant que l'onglet est visible.",
+        details: "Chaque relecture compte dans les limites de débit de l'API : un intervalle trop court les épuise.",
+      },
+    },
+    gitlab: {
+      pollSeconds: {
+        label: "Rafraîchissement de GitLab",
+        description: "Entre deux relectures des demandes, tant que l'onglet est visible.",
+        details: "Chaque relecture compte dans les limites de débit de l'API : un intervalle trop court les épuise.",
+      },
+    },
   },
 };

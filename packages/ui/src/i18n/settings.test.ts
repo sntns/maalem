@@ -18,6 +18,10 @@ describe("core settings messages", () => {
       }
       expect(at(fr, `${base}.label`)).toBe(d.label);
       expect(at(fr, `${base}.description`)).toBe(d.description);
+      // what there is to know behind "more" is translated too, and nothing is said in a message that the registry does not say
+      expect(at(fr, `${base}.details`)).toBe(d.details);
+      expect(typeof at(en, `${base}.details`)).toBe(typeof d.details);
+      if (d.details) expect(i18n.global.t(`${base}.details`, {}, { locale: "fr" })).toBe(d.details);
       if (d.type === "enum") for (const o of d.options) expect(at(fr, `${base}.options.${o.value}`)).toBe(o.label);
       // the message compiler must render it unchanged (no stray syntax such as @ or |)
       expect(i18n.global.t(`${base}.description`, {}, { locale: "fr" })).toBe(d.description);

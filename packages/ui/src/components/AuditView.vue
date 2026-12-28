@@ -39,11 +39,11 @@ const back = () => (store.view = "task" in scope.value ? { kind: "task", id: (sc
       <Button size="sm" variant="outline" @click="copy"><Copy class="size-4" /> {{ t("auditView.copy") }}</Button>
       <Button size="sm" variant="outline" @click="download"><Download class="size-4" /> {{ t("auditView.export") }}</Button>
     </template>
-      <section v-for="s in sections" :key="s.title" class="rounded-lg border">
-        <h3 v-if="sections.length > 1" class="border-b px-3 py-2 text-sm font-medium">{{ s.title }}</h3>
-        <p v-if="!s.entries.length" class="px-3 py-3 text-sm text-muted-foreground">{{ t("auditView.empty") }}</p>
-        <ol v-else class="divide-y">
-          <li v-for="e in s.entries" :key="e.seq" class="flex gap-2 px-3 py-1.5 text-[0.8125rem]">
+      <section v-for="s in sections" :key="s.title" class="mt-6 rounded-xl border bg-card">
+        <h3 v-if="sections.length > 1" class="border-b px-4 py-2.5 text-sm font-semibold">{{ s.title }}</h3>
+        <p v-if="!s.entries.length" class="px-4 py-4 text-[0.8125rem] text-muted-foreground">{{ t("auditView.empty") }}</p>
+        <ol v-else class="divide-y divide-border/80">
+          <li v-for="e in s.entries" :key="e.seq" class="flex gap-2 px-4 py-2 text-[0.8125rem]">
             <span :class="cn('mt-1.5 size-1.5 shrink-0 rounded-full', DOT[e.category])" />
             <div class="min-w-0 flex-1">
               <div class="flex items-baseline gap-2"><span>{{ auditSentence(e) }}</span><time class="ml-auto shrink-0 text-[0.6875rem] text-muted-foreground">{{ when(e.ts) }}</time></div>

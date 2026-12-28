@@ -16,7 +16,7 @@ export type MenuItem =
   | { separator: true };
 
 /** The one menu that is open, if any (see ContextMenu.vue). */
-export const menu = shallowRef<{ x: number; y: number; items: MenuItem[]; /** The button it opened under: at least as wide, and a second click on it closes. */ anchor?: HTMLElement; /** What was clicked: the menu closes when it scrolls away. */ from?: Node } | null>(null);
+export const menu = shallowRef<{ x: number; y: number; items: MenuItem[]; /** The button it opened under: at least as wide, and a second click on it closes. */ anchor?: HTMLElement; /** Its right edge is under the button's, not its left one (a button at the end of a line). */ end?: boolean; /** What was clicked: the menu closes when it scrolls away. */ from?: Node } | null>(null);
 
 type Items = (MenuItem | false | null | undefined)[];
 /** No leading, trailing or doubled separators, whatever the conditions removed. */
@@ -32,20 +32,20 @@ export function openMenu(e: MouseEvent, items: Items) {
   e.stopPropagation();
   menu.value = { x: e.clientX, y: e.clientY, items: clean, from: (e.currentTarget ?? e.target) as Node };
 }
-/** The same menu under the button that opens it, aligned with its left edge. */
-export function openMenuUnder(e: MouseEvent, items: Items) {
+/** The same menu under the button that opens it, aligned with its left edge (`end`: its right one). */
+export function openMenuUnder(e: MouseEvent, items: Items, end = false) {
   const anchor = e.currentTarget as HTMLElement;
   if (menu.value?.anchor === anchor) return void closeMenu();
   if (!tidy(items).length) return;
   e.preventDefault();
   e.stopPropagation();
-  openMenuAt(anchor, items);
+  openMenuAt(anchor, items, end);
 }
 /** The menu of a button nobody clicked (a page that opens on it). */
-export function openMenuAt(anchor: HTMLElement, items: Items) {
+export function openMenuAt(anchor: HTMLElement, items: Items, end = false) {
   const clean = tidy(items);
   const r = anchor.getBoundingClientRect();
-  if (clean.length) menu.value = { x: r.left, y: r.bottom + 4, items: clean, anchor, from: anchor };
+  if (clean.length) menu.value = { x: end ? r.right : r.left, y: r.bottom + 4, items: clean, anchor, from: anchor, ...(end ? { end } : {}) };
 }
 /** Does a scroll of `scrolled` move what the open menu belongs to? An agent writing scrolls the transcript: the menus elsewhere stay. */
 export const movesMenu = (scrolled: Node) => !menu.value?.from || scrolled.contains(menu.value.from);

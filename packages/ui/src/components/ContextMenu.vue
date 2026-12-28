@@ -30,7 +30,7 @@ const enabled = () => items().flatMap((it, i) => (!("separator" in it) && !it.di
 /** Under its button or where the click was, inside the window. */
 function place() {
   const r = el.value?.getBoundingClientRect();
-  if (menu.value && r) pos.value = { x: Math.max(4, Math.min(menu.value.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(menu.value.y, innerHeight - r.height - 4)) };
+  if (menu.value && r) pos.value = { x: Math.max(4, Math.min(menu.value.end ? menu.value.x - r.width : menu.value.x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(menu.value.y, innerHeight - r.height - 4)) };
 }
 watch(menu, async (m) => {
   if (!m) return;

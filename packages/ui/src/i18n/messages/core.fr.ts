@@ -7,6 +7,7 @@ export const coreFr = {
     cancel: "Annuler",
     loading: "Chargement…",
   },
+  page: { more: "En savoir plus", less: "Réduire", read: "Lire", actions: "Actions", none: "Aucun", all: "Tous", colon: " :" },
   nav: {
     workspace: "Workspace",
     team: "Équipe",
@@ -18,7 +19,7 @@ export const coreFr = {
     help: "Premiers pas",
     claudeSessions: "Sessions d'agents",
     usage: "Usage et coûts",
-    settings: "Paramètres",
+    settings: "Réglages",
     logout: "Se déconnecter",
   },
   session: {

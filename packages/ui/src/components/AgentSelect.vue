@@ -6,7 +6,7 @@ import AgentIcon from "./AgentIcon.vue";
 
 /** A choice of agent, with each agent's icon (a native `<select>` cannot show images). `empty` adds a first, id-less choice ("" = default). */
 interface Choice { id: string; label: string; available?: boolean; reason?: string }
-const props = defineProps<{ modelValue: string; agents: Choice[]; empty?: string; title?: string }>();
+const props = defineProps<{ modelValue: string; agents: Choice[]; empty?: string; title?: string; disabled?: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const { t } = useI18n();
 const open = ref(false);
@@ -25,10 +25,10 @@ function pick(id: string) {
 
 <template>
   <div ref="root" class="relative h-8 min-w-0" @keydown.esc="open && ($event.preventDefault(), (open = false))">
-    <button type="button" :title="title" :aria-label="title ?? t('agentSelect.label')" aria-haspopup="listbox" :aria-expanded="open" class="flex h-full min-h-7 w-full items-center gap-1.5 rounded-md border bg-background px-2 text-xs" @click="open = !open">
+    <button type="button" :disabled="disabled" :title="title" :aria-label="title ?? t('agentSelect.label')" aria-haspopup="listbox" :aria-expanded="open" class="flex h-full min-h-7 w-full items-center gap-1.5 rounded-md border bg-background pl-2.5 pr-2 text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" @click="open = !open">
       <AgentIcon v-if="current()" :agent="current()!.id" />
       <span class="min-w-0 flex-1 truncate text-left">{{ current()?.label ?? empty ?? modelValue }}</span>
-      <ChevronDown class="size-3 shrink-0 opacity-60" />
+      <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
     </button>
     <div v-if="open" class="absolute left-0 top-9 z-30 min-w-full max-w-80 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl" role="listbox">
       <button v-if="empty !== undefined" type="button" role="option" :aria-selected="modelValue === ''" class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent" @click="pick('')">

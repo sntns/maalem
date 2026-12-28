@@ -199,4 +199,8 @@ html.titlebar .window-nav-title { padding-right: 0.625rem; }
 .window-nav-show { top: calc((var(--window-bar) - 1.75rem) / 2); left: var(--window-buttons); }
 /* the bar over a page that has nothing to put in it */
 .window-drag, .window-empty { display: none; }
+/* a page starts lower, unless that empty bar is already over it */
+.window-empty + * > .page-top { padding-top: 2.125rem; }
+.window-start .window-empty + * > .page-top, html.titlebar .window-empty + * > .page-top { padding-top: 0; }
+@media (max-width: 767px) { .window-empty + * > .page-top { padding-top: 1rem; } }
 .window-start .window-empty, html.titlebar .window-empty { display: block; flex-shrink: 0; height: var(--window-bar); }

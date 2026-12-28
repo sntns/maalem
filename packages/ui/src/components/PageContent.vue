@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Plus } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import AgentHistory from "./AgentHistory.vue";
 import AuditView from "./AuditView.vue";
@@ -35,14 +34,14 @@ const addingTask = ref(false);
   <!-- the settings stay reachable with no workspace -->
   <SettingsView v-else-if="store.view.kind === 'settings'" />
   <WorkspaceGate v-else-if="gated(store)" />
-  <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
-  <AgentHistory v-else-if="store.view.kind === 'history'" class="h-full overflow-y-auto" />
+  <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')" :context="t('gettingStarted.context')"><GettingStarted /></PageShell>
+  <AgentHistory v-else-if="store.view.kind === 'history'" />
   <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
   <WorkspaceView v-else-if="store.view.kind === 'workspace'" />
-  <PageShell v-else-if="store.view.kind === 'messages'" :title="t('activity.messages')"><MessagesPanel class="-mx-3 -mt-2" /></PageShell>
+  <PageShell v-else-if="store.view.kind === 'messages'"  fill :title="t('activity.messages')"><MessagesPanel /></PageShell>
   <PageShell v-else-if="store.view.kind === 'tasks'" :title="t('activity.tasks')">
-    <template #actions><Button size="sm" @click="addingTask = !addingTask"><Plus class="size-3.5" /> {{ t("sessionSidebar.newTask") }}</Button></template>
-    <TaskList v-model:adding="addingTask" class="-mx-3" />
+    <template #actions><Button size="sm" variant="outline" @click="addingTask = !addingTask">{{ t("sessionSidebar.newTask") }}</Button></template>
+    <TaskList v-model:adding="addingTask" />
   </PageShell>
   <TaskView v-else-if="store.view.kind === 'task'" />
   <UsageView v-else-if="store.view.kind === 'usage'" />

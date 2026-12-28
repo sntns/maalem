@@ -8,6 +8,7 @@ export const coreEn: typeof coreFr = {
     cancel: "Cancel",
     loading: "Loading…",
   },
+  page: { more: "more", less: "less", read: "Read", actions: "Actions", none: "None", all: "All", colon: ":" },
   nav: {
     workspace: "Workspace",
     team: "Team",

@@ -45,7 +45,7 @@ describe("the left column", () => {
 describe("the account menu", () => {
   it("shows who one is, to change it, and the app's own pages", async () => {
     const words = text(await render(AccountMenu));
-    expect(words).toEqual(expect.arrayContaining(["Ana", "ana@example.test", "Équipe", "Paramètres", "Se déconnecter"]));
+    expect(words).toEqual(expect.arrayContaining(["Ana", "ana@example.test", "Équipe", "Réglages", "Se déconnecter"]));
     expect(words).not.toContain("Récupérer mes sessions"); // no agent keeps a history here
   });
 });

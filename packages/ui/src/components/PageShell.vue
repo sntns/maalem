@@ -1,27 +1,48 @@
 <script setup lang="ts">
-// The frame every full page shares (team, settings, usage, workspace, task, history…):
-// a fixed header (optional back arrow, title, actions on the right) over a scrolling,
-// centred body. Pages differ by what they put inside, not by how they are laid out.
+// The frame every full page shares (workspace, settings, team, usage, tasks, messages, history…): a title with its actions, one line
+// of context, the tabs if any, then the sections (`PageSection`), all on one column. Pages differ by what they put inside, not by how
+// they are laid out.
 import { ArrowLeft } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
+import { isMobile } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
-withDefaults(defineProps<{ title?: string; back?: boolean | (() => void); wide?: boolean }>(), { title: "", back: false, wide: false });
+withDefaults(
+  defineProps<{
+    title?: string;
+    /** The line under the title. */
+    context?: string;
+    /** An arrow before the title: to the session, or where the function says. */
+    back?: boolean | (() => void);
+    /** The page keeps its title in place and its content scrolls by itself (a conversation). */
+    fill?: boolean;
+  }>(),
+  { title: "", context: "", back: false, fill: false },
+);
 const store = useMaalem();
 const { t } = useI18n();
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="window-bar flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-2 md:px-6">
-      <Button v-if="back" size="icon" variant="ghost" class="-ml-2 size-8" :title="t('common.back')" @click="typeof back === 'function' ? back() : (store.view = { kind: 'session' })"><ArrowLeft class="size-4" /></Button>
-      <slot name="title"><h2 class="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{{ title }}</h2></slot>
-      <div class="ml-auto flex shrink-0 items-center gap-2"><slot name="actions" /></div>
-    </header>
-    <div class="min-h-0 flex-1 overflow-y-auto">
-      <div :class="cn('mx-auto flex flex-col gap-6 p-4 md:p-6', wide ? 'max-w-4xl' : 'max-w-3xl')"><slot /></div>
+    <!-- keeps the page clear of the window's buttons, and of the one that shows the column again -->
+    <div class="window-empty" />
+    <div data-page-scroll :class="cn('relative min-h-0 flex-1', fill ? 'flex flex-col' : 'overflow-y-auto')">
+      <div :class="cn('page-top mx-auto w-full max-w-[50.5rem] px-4 md:px-6', fill ? 'flex min-h-0 flex-1 flex-col' : 'pb-16')">
+        <header>
+          <div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+            <!-- a phone has its own way back above the page -->
+            <Button v-if="back && (!isMobile || typeof back === 'function')" size="icon" variant="ghost" class="-ml-2 size-8" :title="t('common.back')" :aria-label="t('common.back')" @click="typeof back === 'function' ? back() : (store.view = { kind: 'session' })"><ArrowLeft class="size-4" /></Button>
+            <slot name="title"><h1 class="min-w-0 flex-1 truncate text-[1.3125rem] font-semibold tracking-tight">{{ title }}</h1></slot>
+            <div v-if="$slots.actions" class="ml-auto flex items-center gap-2 max-md:w-full"><slot name="actions" /></div>
+          </div>
+          <p v-if="context || $slots.context" class="mt-0.5 text-[0.84375rem] leading-relaxed text-muted-foreground"><slot name="context">{{ context }}</slot></p>
+          <slot name="tabs" />
+        </header>
+        <slot />
+      </div>
     </div>
   </div>
 </template>

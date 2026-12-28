@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ExternalSession } from "@maalem/protocol";
-import { canRecover, filterSessions, groupByProject, linkableExternal, repoFor, totalCost, workspaceFor } from "./history";
+import { canRecover, filterSessions, groupByProject, linkableExternal, repoFor, shortHome, totalCost, workspaceFor } from "./history";
 
 const s = (id: string, o: Partial<ExternalSession> = {}): ExternalSession => ({ id, cwd: "/w/api", title: id, startedAt: 1, updatedAt: 1, ...o });
 const all = [
@@ -9,6 +9,14 @@ const all = [
   s("c", { cwd: "/w/api", title: "Old", updatedAt: 2 }),
   s("d", { cwd: "/m/.maalem-worktrees/x", title: "In Maalem", inMaalem: true, updatedAt: 7 }),
 ];
+
+describe("shortHome", () => {
+  test("a home folder is ~, anything else stays as it is", () => {
+    expect(shortHome("/Users/ann/dev/api")).toBe("~/dev/api");
+    expect(shortHome("/home/bob")).toBe("~");
+    expect(shortHome("/srv/Users/x/api")).toBe("/srv/Users/x/api");
+  });
+});
 
 describe("history page logic", () => {
   test("filters by text (title, prompt, folder), hides Maalem's own, keeps remote only", () => {

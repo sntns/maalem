@@ -10,7 +10,7 @@
  * is an extension written against this file.
  */
 import type http from "node:http";
-import type { BackgroundTask, CiRepo, CiRun, CiStep, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, UserInfo } from "@maalem/protocol";
+import type { BackgroundTask, CiRepo, CiRun, CiStep, ExternalConversation, ExternalSession, QuotaPoolInfo, SettingDef, SpeechState, UserInfo } from "@maalem/protocol";
 
 export type { BackgroundTask, QuotaPoolInfo, SettingDef, UserInfo };
 export { ciStateOf } from "@maalem/protocol";
@@ -212,6 +212,28 @@ export interface CiAccess {
   rerun(dir: string, number?: number): Promise<void>;
 }
 
+/** Turns speech into text. */
+export interface SpeechAccess {
+  state(): SpeechState;
+  /** Told each time the state changes. */
+  watch(told: (s: SpeechState) => void): void;
+  /** Fetches what it needs, once. Never throws: the state says how it went. */
+  install(): Promise<void>;
+  /** Somebody starts to speak: get ready. */
+  warm(): void;
+  /** Somebody speaks (one channel, `rate` samples a second). `words`: names it may hear, to spell them right. */
+  listen(rate: number, words: readonly string[]): SpeechTake;
+}
+
+/** What one person says in one go. */
+export interface SpeechTake {
+  push(samples: Int16Array): void;
+  /** What is sure of what was said so far. Asked again and again while the person speaks, one at a time: quick, and steady. */
+  soFar(): Promise<string>;
+  /** All that was said. */
+  all(): Promise<string>;
+}
+
 /** An open issue of a forge. Everything in it was written by whoever can open one: never trust it. */
 export interface Issue {
   number: number;
@@ -226,6 +248,8 @@ export interface DaemonContributions {
   pullRequests?: PullRequestAccess;
   /** What runs on a repository's branches and pull requests, for the CI views. */
   ci?: CiAccess;
+  /** Writes down what people dictate. The first extension that offers it is used. */
+  speech?: SpeechAccess;
   /**
    * The open issues carrying `label` of the repository checked out in `dir`; an empty list when the repository is not on this
    * forge. Recipes started by an issue ask every extension that has this.

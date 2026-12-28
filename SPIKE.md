@@ -278,6 +278,25 @@ Everything comes from what the agent already says over ACP; Maalem invents nothi
 - Verified by `scripts/preview-e2e.ts` against the real adapter (model list, model and effort change, unknown option refused, quota read) and in the browser with a real permission request.
 - Not done: per-message token counts, quota history, choosing the model before the first message of a session.
 
+## Dictation
+
+- The page records (16 kHz, mono) and sends the recording over its own socket while one speaks, so it works the same through the hosted service. The
+  daemon has it written down **on its own machine**: no key, no account, nothing goes to a third party and nothing is stored. The text
+  shows in the field as one speaks, a sentence that is over never changes; the person reads it and sends it.
+- Engine: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with NVIDIA's
+  [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC-BY-4.0, 25 European languages, int8 conversion by
+  the sherpa-onnx project). An admin downloads the model once (672 MB) from Hugging Face, at a pinned revision, each file checked
+  against its SHA-256.
+- The model lives in a process of its own, with none of the daemon's credentials, stopped after a minute without dictation (0.6 to
+  1.4 GB while loaded; it loads in under a second).
+- Measured on an M3 Pro, on battery: new words about every half second, the end 0.4 s after the person stops. On 36 recordings of
+  people reading French (FLEURS) 5.4 % of the words were wrong, and spontaneous phone calls (MINDS-14) came out clean. Of 168 technical words said in French sentences by synthetic voices, 119 were right
+  (70 without the help). Claude Code's own dictation was not an option: its
+  service is reserved to Claude's apps.
+- The desktop app grants the microphone to Maalem's own pages only; macOS and Android ask the person first.
+- Not verified: a real microphone in our own tests (recordings of real voices played in headless Chrome), Windows, Linux beyond loading
+  the library, Android, the packaged and signed macOS app.
+
 ## Findings that change the design
 
 1. **The adapter starts in `auto` mode** (Claude decides permissions itself). Maalem must force

@@ -2,9 +2,26 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pairedService, readShellConfig, staysInApp, viewFor, writeShellConfig } from "./shell.js";
+import { mayUse, pairedService, readShellConfig, staysInApp, viewFor, writeShellConfig } from "./shell.js";
 
 const dir = () => mkdtempSync(path.join(os.tmpdir(), "maalem-shell-"));
+
+describe("what a page may use of the machine", () => {
+  const own = ["https://maalem.dev", "http://127.0.0.1:4317"];
+  const audio = { mediaTypes: ["audio"], requestingUrl: "http://127.0.0.1:4317/?w=1" };
+  it("the microphone, for the app's own pages", () => {
+    expect(mayUse("media", audio, own)).toBe(true);
+    expect(mayUse("media", { ...audio, requestingUrl: "https://maalem.dev/" }, own)).toBe(true);
+  });
+  it("nothing for a previewed app or a published page, no camera, nothing else", () => {
+    expect(mayUse("media", { ...audio, requestingUrl: "http://127.0.0.1:5173/" }, own)).toBe(false);
+    expect(mayUse("media", { ...audio, requestingUrl: "about:srcdoc" }, own)).toBe(false);
+    expect(mayUse("media", { mediaTypes: ["audio"] }, own)).toBe(false);
+    expect(mayUse("media", { ...audio, mediaTypes: ["audio", "video"] }, own)).toBe(false);
+    expect(mayUse("media", { ...audio, mediaTypes: [] }, own)).toBe(false);
+    expect(mayUse("geolocation", audio, own)).toBe(false);
+  });
+});
 
 describe("what the app is here", () => {
   it("runs a daemon unless told not to, and keeps the choice", () => {

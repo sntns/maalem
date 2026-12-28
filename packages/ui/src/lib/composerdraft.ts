@@ -18,6 +18,8 @@ const PREFIX = "maalem.composer.";
 /** The key of a running session's draft, and of a session being written (`NewSessionView`, by task, "" = none). */
 export const sessionDraftKey = (sessionId: string) => sessionId;
 export const newSessionDraftKey = (taskId: string) => `new:${taskId}`;
+/** The task of a session being written ("" = none), undefined for a running one. */
+export const newSessionTask = (key: string) => (isNewSessionKey(key) ? key.slice(4) : undefined);
 const isNewSessionKey = (key: string) => key.startsWith("new:");
 
 /**

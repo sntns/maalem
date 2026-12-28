@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Paperclip, Slash, Square, X } from "@lucide/vue";
+import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Mic, Paperclip, Slash, Square, X } from "@lucide/vue";
 import { useResizeObserver } from "@vueuse/core";
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import { ATTACHMENT_IMAGE_TYPES, attachmentKind, type AttachmentUpload } from "@maalem/protocol";
 import AgentMap from "./AgentMap.vue";
+import DictationBar from "./DictationBar.vue";
 import SessionOptions from "./SessionOptions.vue";
 import UsageChip from "./UsageChip.vue";
 import { composerDraft, newSessionDraftKey, PASTE_STORE_MAX, sessionDraftKey, storeDraft, takeDraft } from "@/lib/composerdraft";
@@ -15,6 +16,11 @@ import { isMobile } from "@/lib/mobile";
 import { expandPastes, isLargePaste, lineCount, livePastes, nextPasteId, normalizePaste, PASTE_MAX_LINES, type Paste } from "@/lib/pastefold";
 import { atDraft, historyStep, keptText, promptHistory } from "@/lib/prompthistory";
 import { clearPending, fileMime, isText, offered, pastedName, pendingFor, promptCapsOf, refusal, sizeLabel, toBase64, toUploads, type PendingAttachment } from "@/lib/attachments";
+import { spoken } from "@/lib/dictation";
+import { keepSpoken } from "@/lib/newsession";
+import { canRecord } from "@/lib/recorder";
+import { isMac } from "@/lib/titlebar";
+import { dictation } from "@/lib/voice";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 
@@ -78,6 +84,7 @@ const stoppable = computed(() => busy.value || !!store.selected?.ownTurn);
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
+  if (midSpeech.value) return dictation.phase.value === "listening" ? t("dictation.listening") : "";
   if (props.draft) return props.placeholder ?? t("composer.ask");
   if (busy.value) return t("composer.busy");
   if (suggestion.value) return ""; // drawn over the field instead
@@ -146,9 +153,13 @@ onActivated(() => (fit(), focusDraft()));
 
 const outgoing = computed(() => expandPastes(text.value, entry.value.pastes).trim());
 const attached = computed(() => pendingFor(key.value));
-const sendable = computed(() => (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
+/** Being dictated for this very text: it is not sent without what is being said. */
+const dictatedFor = ref("");
+const midSpeech = computed(() => dictatedFor.value === key.value && dictation.phase.value !== "off" && dictation.phase.value !== "failed");
+const sendable = computed(() => !midSpeech.value && (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
 
 function submit() {
+  if (midSpeech.value) return;
   const out = outgoing.value;
   const files = toUploads(attached.value);
   if (props.draft) {
@@ -361,6 +372,79 @@ function onDrop(e: DragEvent) {
   void addFiles([...(e.dataTransfer?.files ?? [])]);
 }
 
+// ---- dictation (lib/dictation.ts): the text comes into the field, and is sent at once when the person ended by sending
+const speaking = dictation.phase;
+const offerSpeech = ref(false); // the speech model is not on the daemon's machine yet: said when the microphone is asked for
+const hears = canRecord();
+/** Into the field where it was started, at the caret; into its kept text when another one is on screen by then. */
+function putSpoken(k: string, said: string) {
+  const el = area.value;
+  if (k !== key.value || !el) return keepSpoken(k, said);
+  const s = spoken(el.value.slice(0, el.selectionStart), said, el.value.slice(el.selectionEnd));
+  // Not while the person has moved on to something else: what they type there would land here, and Enter would send it.
+  const free = document.activeElement === el || !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest("[data-mic]");
+  // and on a touch screen, focusing the field would bring the keyboard over what was just written
+  if (free && !touch) return insert(s);
+  el.setRangeText(s, el.selectionStart, el.selectionEnd, "end");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+/** What is being said, drawn in the field where it will go: the field itself only gets it at the end, in one step that undo takes back. */
+const live = computed(() => (dictatedFor.value === key.value ? dictation.live.value : ""));
+const liveAround = ref({ before: "", after: "" });
+const liveBox = ref<HTMLElement>();
+watch([live, text], async () => {
+  const el = area.value;
+  if (!live.value || !el) return;
+  liveAround.value = { before: el.value.slice(0, el.selectionStart), after: el.value.slice(el.selectionEnd) };
+  await nextTick();
+  const box = liveBox.value, end = box?.querySelector<HTMLElement>("[data-live]");
+  if (box && end) box.scrollTop = end.offsetTop + end.offsetHeight - box.clientHeight; // the last words stay in sight
+}, { flush: "post" });
+function dictate() {
+  if (speaking.value === "listening" || speaking.value === "asking") return void (midSpeech.value && dictation.finish());
+  if (store.speech?.is !== "ready") return void (offerSpeech.value = !offerSpeech.value);
+  offerSpeech.value = false;
+  const k = key.value;
+  dictatedFor.value = k;
+  void dictation.start((said, send) => {
+    putSpoken(k, said);
+    if (send && k === key.value) submit();
+  });
+}
+// a tap starts it and another ends it; held, it ends when let go
+const HELD_MS = 500;
+let pressed = 0;
+function pressMic(e: PointerEvent) {
+  if (e.button) return;
+  const was = speaking.value;
+  dictate();
+  pressed = (was === "off" || was === "failed") && (speaking.value as string) === "asking" ? Date.now() : 0;
+  if (!pressed) return;
+  // on the page: the button is not there any more while one speaks
+  window.addEventListener("pointerup", releaseMic, { once: true });
+  window.addEventListener("pointercancel", releaseMic, { once: true });
+}
+function releaseMic() {
+  window.removeEventListener("pointerup", releaseMic);
+  window.removeEventListener("pointercancel", releaseMic);
+  if (pressed && Date.now() - pressed > HELD_MS) dictation.finish();
+  pressed = 0;
+}
+let onScreen = true;
+function speechKey(e: KeyboardEvent) {
+  if (!onScreen || !canSpeak.value || e.repeat || e.altKey || !e.shiftKey || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "d") return;
+  e.preventDefault();
+  dictate();
+}
+const canSpeak = computed(() => hears && !!store.speech && store.speech.is !== "unsupported" && (!!store.selected || !!props.draft));
+/** Never a microphone left on behind something else: what was said so far is written where it was said. */
+const leaveMic = () => dictation.finish();
+watch(key, leaveMic);
+onMounted(() => window.addEventListener("keydown", speechKey));
+onActivated(() => void (onScreen = true));
+onDeactivated(() => (leaveMic(), void (onScreen = false)));
+onBeforeUnmount(() => (leaveMic(), releaseMic(), window.removeEventListener("keydown", speechKey)));
+
 // ---- large pastes stay one token in the field (lib/pastefold.ts)
 function onPaste(e: ClipboardEvent) {
   // a screenshot or a copied file; a copy from an office app also carries a picture of itself, but its text is what was meant
@@ -464,9 +548,11 @@ function removePaste(p: Paste) {
           <p v-if="!rowCount" class="px-2.5 py-1 text-[0.75rem] text-muted-foreground">{{ menuEmpty }}</p>
         </div>
       </div>
-      <div class="relative">
+      <div class="relative grid grid-cols-[minmax(0,1fr)]">
+      <!-- what is being said, as it is written down: over the field, whose own text shows through this copy -->
+      <div v-if="live" ref="liveBox" class="pointer-events-none relative max-h-56 overflow-hidden whitespace-pre-wrap break-words px-1.5 py-0.5 text-[0.8125rem] leading-5 [grid-area:1/1]" aria-hidden="true">{{ liveAround.before }}<span data-live class="text-foreground/60">{{ spoken(liveAround.before, live, liveAround.after) }}</span>{{ liveAround.after }}</div>
       <!-- the suggestion is drawn over the empty field; a touch screen gets a button right after the text -->
-      <div v-if="suggestion && !text" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
+      <div v-if="suggestion && !text && !midSpeech" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
         <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
         <button v-if="touch" type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestion')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
       </div>
@@ -477,7 +563,7 @@ function removePaste(p: Paste) {
         v-model="text"
         data-composer
         rows="1"
-        class="block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
+        :class="cn('block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none [grid-area:1/1] placeholder:text-muted-foreground disabled:opacity-50', live && 'text-transparent caret-transparent placeholder:text-transparent')"
         :placeholder="placeholder"
         :disabled="!store.selected && !draft"
         :enterkeyhint="isMobile || touch ? 'enter' : 'send'"
@@ -502,8 +588,9 @@ function removePaste(p: Paste) {
           <button type="button" class="rounded-full p-0.5 hover:bg-accent hover:text-foreground" :title="t('composer.removePaste')" :aria-label="t('composer.removePaste')" @click="removePaste(p)"><X class="size-3" /></button>
         </li>
       </ul>
+      <DictationBar v-if="midSpeech || speaking === 'failed' || (offerSpeech && canSpeak)" :active="midSpeech" :offer="offerSpeech" @close="offerSpeech = false" />
       <!-- beside a wide pane there is not room for everything on one line: the right part goes under, nothing is cut -->
-      <div class="flex min-w-0 items-center gap-0.5 md:flex-wrap">
+      <div v-show="!midSpeech" class="flex min-w-0 items-center gap-0.5 md:flex-wrap">
         <button
           type="button"
           :class="cn('grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none', !(can.images || can.files) && 'opacity-40')"
@@ -526,6 +613,20 @@ function removePaste(p: Paste) {
             <SessionOptions v-if="store.selected" ref="modes" part="right" />
             <UsageChip v-if="store.selected" />
           </slot>
+          <button
+            v-if="store.speech && store.speech.is !== 'unsupported'"
+            type="button"
+            class="ml-1 grid size-6 shrink-0 touch-none select-none place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+            :disabled="!canSpeak || (speaking !== 'off' && speaking !== 'failed')"
+            :title="hears ? t('dictation.title', { keys: isMac ? '⇧⌘D' : 'Ctrl+Shift+D' }) : t('dictation.insecure')"
+            :aria-label="hears ? t('dictation.label') : t('dictation.insecure')"
+            data-mic
+            @pointerdown="pressMic"
+            @contextmenu.prevent
+            @click="$event.detail === 0 && dictate()"
+          >
+            <Mic class="size-3.5" />
+          </button>
           <button
             v-if="stoppable && !draft"
             type="button"

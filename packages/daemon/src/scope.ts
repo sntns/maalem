@@ -81,6 +81,8 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "ci_list":
     case "ci_run":
     case "ci_log":
+    case "voice_state":
+    case "voice_text":
     case "repo_file":
     case "pong":
     case "waiting": // only ever sent to a `watch` socket, which asks for every workspace

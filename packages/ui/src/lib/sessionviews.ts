@@ -1,6 +1,6 @@
 import { CircleCheck, Eye, FolderTree, GitCompareArrows, GitPullRequest, Globe, Images, MessagesSquare, Monitor, Send, Server, Smartphone, SquareTerminal, type LucideIcon } from "@lucide/vue";
 import type { CiState } from "@maalem/protocol";
-import { computed } from "vue";
+import { computed, shallowRef } from "vue";
 import { t } from "@/i18n";
 import type { ChecksState } from "@/lib/checkstate";
 import { countChanges } from "@/lib/diff";
@@ -76,7 +76,7 @@ export function shownPanel(): L.Panel | null {
   if (!t) return "transcript";
   return t.kind === "panel" ? t.panel : null;
 }
-/** The turn the Review shows right now (it is on screen, on one turn), so its card in the Transcript can be brought into view. */
+/** The turn the Review shows right now (it is on screen, on one turn): its card is outlined in the Transcript. */
 export function reviewedTurn(): number | undefined {
   if (shownPanel() !== "review") return undefined;
   const store = useMaalem(), s = store.reviewScope;
@@ -91,6 +91,9 @@ export function isShown(v: SessionView): boolean {
   return shownPanel() === v.panel && (v.panel !== "preview" || previewSub.value === v.sub);
 }
 
+/** The turn a person last went to by name (‹ ›, the row of turns, a card, a comment's link): the Transcript brings its card into view. */
+export const turnAsked = shallowRef<{ seq: number }>();
+
 /**
  * Opens the Review on a turn of the selected session: `seq`, or where the review opens by itself (its first turn not
  * read yet, `defaultReviewTarget`). The choice is kept for the session until the next time.
@@ -101,6 +104,7 @@ export function openTurn(seq?: number) {
   store.setReviewScope(seq !== undefined ? { scope: "turn", seq } : { ...store.defaultReviewTarget });
   useEditor().openPanel("review"); // also brings the session page to the front
   mobileDetail.value = true;
+  if (seq !== undefined) turnAsked.value = { seq };
 }
 
 /** Opens the Review on everything the default branch does not have yet (the session's changes, not one turn). */

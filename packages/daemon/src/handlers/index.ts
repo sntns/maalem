@@ -10,6 +10,7 @@ import { taskHandlers } from "./task.js";
 import { teamHandlers } from "./team.js";
 import { uiHandlers } from "./ui.js";
 import type { Handlers } from "./types.js";
+import { voiceHandlers } from "./voice.js";
 import { workspaceHandlers } from "./workspace.js";
 
 /**
@@ -28,5 +29,6 @@ export const handlers: Handlers<ClientMessage["t"]> = {
   ...ciHandlers,
   ...relayHandlers,
   ...uiHandlers,
+  ...voiceHandlers,
 };
 export type { Call } from "./types.js";

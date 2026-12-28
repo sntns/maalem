@@ -13,6 +13,7 @@ extensions/
   android/      session view: adb + emulator (daemon half and UI half)
   vm/           session view: screen (VNC) and serial consoles of running QEMU machines (admins only)
   terminal/     session view: a shell (pty) in the session's worktree, xterm.js (admins only, not confined)
+  voice/        dictation: writes down speech on the daemon's machine (daemon half only)
   git/          Left column entry: commit graph of the workspace repositories, messages, diffs, blame
   forge/        shared library (not an extension): pull request model, daemon handlers, the panel
   github/       Left column entry (*Pull requests*): pull requests through the `gh` CLI
@@ -30,6 +31,7 @@ An extension has up to two halves:
 | --- | --- | --- |
 | daemon | agent | `agents: [AgentProvider]`: id, label, `launch({cwd})` (command + args + env), optional `availability()`, `clientCapabilities`, `quota` |
 | daemon | CI | `ci: CiAccess`: what a forge runs for a pull request or the default branch (`place`, `repo`, `run`, `log`, `rerun`). Read by the CI tab, the Pull request tab and the follow-up |
+| daemon | speech | `speech: SpeechAccess`: writes down what people dictate (`state`, `warm`, `install`, `listen`: what one person says, whose text is asked for again as it grows). The composer shows its microphone only when an extension contributes it; the first one is used |
 | daemon | settings | `settings: [SettingDef]`: typed settings (boolean, number, string, enum) shown in the settings page; keys start with `<id>.`; read in the UI with `api.setting(key)` |
 | daemon | messages | `handlers: { type: (data, req) => … }`, answered with `req.reply(type, data)` |
 | daemon | scope | in a handler, `req.repos()` and `req.sessionDirs(id)` return only the page's workspace (`req.workspaceId`); `req.delivery(repoId, branch)` applies the checks gate and writes the audit entry when an action lands a branch |

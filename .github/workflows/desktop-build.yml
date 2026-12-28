@@ -34,7 +34,7 @@ jobs:
       - name: The packaged resources are complete
         working-directory: packages/desktop/release/linux-unpacked/resources
         run: |
-          test -x bun && test -f daemon/daemon.js && test -d daemon/node_modules/@agentclientprotocol/claude-agent-acp && test -f ui/index.html
+          test -x bun && test -f daemon/daemon.js && test -f daemon/voice-worker.js && test -d daemon/node_modules/sherpa-onnx-node && ls daemon/node_modules/sherpa-onnx-linux-*/*.node && test -d daemon/node_modules/@agentclientprotocol/claude-agent-acp && test -f ui/index.html
 
   # The app itself, in a display of its own: its windows, and the way it quits. (On a person's machine these open windows for a while.)
   app:

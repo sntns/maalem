@@ -1,3 +1,4 @@
+import { SPEECH_MAX_PARTS, SPEECH_PART_BYTES } from "./speech.js";
 import { TRIGGER_TIME } from "./recipes.js";
 // Client -> server messages, validated at runtime (zod).
 import { z } from "zod";
@@ -117,6 +118,15 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("ci_log"), id: z.string().min(1).max(100), job: z.string().regex(/^\d{1,20}$/), step: z.string().max(500).optional(), ...ciTarget }),
   /** Run its failed jobs again (admin: it acts with the machine's account, and a job can deploy). Answered with `ci_run`. */
   z.object({ t: z.literal("ci_rerun"), id: z.string().min(1).max(100), ...ciTarget }),
+  /** Somebody starts to dictate: the daemon loads its speech model ahead. */
+  z.object({ t: z.literal("voice_warm") }),
+  /**
+   * One part of a recording (`speech.ts`), in order from 0. Each is answered with `voice_text`: the page then sends the next. `want`:
+   * the text of what was said so far, or of all of it with this last part; without it the part is only kept.
+   */
+  z.object({ t: z.literal("voice_audio"), id: z.string().min(1).max(100), part: z.number().int().min(0).max(SPEECH_MAX_PARTS - 1), data: z.base64().max(Math.ceil(SPEECH_PART_BYTES / 3) * 4), want: z.enum(["soFar", "all"]).optional() }),
+  /** Fetch the speech model (admin). `voice_state` tells everyone how it goes. */
+  z.object({ t: z.literal("voice_install") }),
   z.object({ t: z.literal("repo_search"), repo: z.string(), ...searchOptions }),
   /** Folder picker for registering a repository (admin): sub-folders of a path on the daemon machine. */
   z.object({ t: z.literal("dir_list"), path: z.string().optional() }),

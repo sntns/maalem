@@ -20,6 +20,7 @@ import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
 import { outsideNow, outsideWork, toldFolders } from "./outside-work.js";
+import { Dictation } from "./dictation.js";
 import { defaultTips } from "./review-diff.js";
 import { ReviewService } from "./review-service.js";
 import { KeptSessions } from "./kept-sessions.js";
@@ -55,6 +56,9 @@ export interface App {
   /** The workspace's rules about checks (run on turn end, gate before landing a branch). */
   checksPolicy: ChecksPolicy;
   ci: Ci;
+  dictation: Dictation;
+  /** Names a person of this page may say: its workspace and its repositories. */
+  wordsFor(ws: WebSocket): string[];
   /** The open session that opened this pull request. */
   sessionOfPull(url: string): Session | undefined;
   /** The link to a hosted service (sign-in with GitHub, reaching this daemon from a phone). Off until an admin pairs it. */
@@ -365,6 +369,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     log: (m) => console.log(`maalem: ${m}`),
   });
   await extHost.load(BUILTIN, await readConfig(store.dataDir));
+  extHost.speech()?.watch((state) => broadcast({ t: "voice_state", state }));
 
   // Settings: the registry is the core's plus the extensions'; the user layer is the receiver's own.
   let schemaOf: { ext: SettingDef[]; all: SettingDef[] } | undefined;
@@ -668,6 +673,11 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const app: App = {
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, ci, sessionOfPull, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    dictation: new Dictation(() => extHost.speech()),
+    wordsFor: (ws) => {
+      const w = store.workspaces.listWorkspaces().find((x) => x.id === scopes.get(ws));
+      return w ? [w.name, ...store.workspaces.listRepos().filter((r) => w.repoIds.includes(r.id)).map((r) => r.name)] : [];
+    },
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, changesOf, planDeps, agentControl,

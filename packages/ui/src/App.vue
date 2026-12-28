@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { dark, setTheme, type ThemeChoice } from "@/lib/theme";
-import { ChevronLeft, PanelLeftOpen } from "@lucide/vue";
+import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 
 import LoginView from "@/components/LoginView.vue";
@@ -20,6 +20,7 @@ import SessionPane from "@/components/SessionPane.vue";
 import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
 import NavColumn from "@/components/NavColumn.vue";
+import ShowColumn from "@/components/ShowColumn.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
@@ -32,7 +33,7 @@ import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
-import { inDesktopApp, isMac, modKey } from "@/lib/titlebar";
+import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
@@ -239,7 +240,7 @@ onBeforeUnmount(() => {
       </template>
       <ResizablePanel id="main" :order="2" :min-size="45" :class="column ? 'window-main' : 'window-start relative'">
         <!-- the column is hidden: the way back to it, at the start of whatever page is shown (style.css keeps the place) -->
-        <button v-if="!column" type="button" class="window-nav-show absolute z-20 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('activityBar.showColumn', { mod: modKey })" :aria-label="t('activityBar.showColumn', { mod: modKey })" @click="toggleNav()"><PanelLeftOpen class="size-4" /></button>
+        <ShowColumn v-if="!column" />
         <PageContent v-if="store.view.kind !== 'session'" />
         <WorkspaceGate v-else-if="gated(store)" />
         <main v-else class="flex h-full min-h-0 flex-col">

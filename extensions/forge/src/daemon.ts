@@ -69,11 +69,12 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
         handlers: {
           // which of the page's repositories are on this forge: its entry is only offered when there is one. Nothing leaves the machine
           async hosted(_data, req) {
-            const on = await Promise.all(req.repos().map(async (r) => {
+            const repos = req.repos();
+            const on = await Promise.all(repos.map(async (r) => {
               const host = parseRemote(await remoteUrl(r.path).catch(() => ""))?.host; // no `origin`: on no forge
               return host && opts.ownsHost(host) ? r.id : undefined;
             }));
-            req.reply("hosted", { repos: on.filter((id) => id !== undefined) });
+            req.reply("hosted", { repos: on.filter((id) => id !== undefined), of: repos.map((r) => r.id) });
           },
           async list(data, req) {
             const { repo, state, count } = ListReq.parse(data);

@@ -78,6 +78,9 @@ export function elsewhereItems(
   return all.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }
 
+/** Something waits on the person that is not on screen: in another session (`shown` = the one on screen), or elsewhere. A turn that ended does not wait. */
+export const waitsAway = (here: AttentionItem[], elsewhere: AttentionItem[], shown?: string): boolean => [...here.filter((i) => i.sessionId !== shown), ...elsewhere].some((i) => i.kind !== "done");
+
 /** How many of each kind, most urgent first: the summary of what happened while the person was away. */
 export function attentionCounts(items: AttentionItem[]): [AttentionKind, number][] {
   return (Object.keys(ORDER) as AttentionKind[]).map((k): [AttentionKind, number] => [k, items.filter((i) => i.kind === k).length]).filter(([, n]) => n > 0);
@@ -106,6 +109,9 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
     return t("attention.done");
   },
 };
+
+/** What a session is at, in words: what it waits on (`item`, its entry in `attentionItems`), else its state. */
+export const sessionSaid = (s: SessionSummary, item?: AttentionItem): string => (item ? ATTENTION_LABEL[item.kind] : t(`stateBadge.${s.state}`));
 
 /** The colour a session is drawn with (the left column's dots, palette): what it is doing, or what it waits on. */
 export type SessionTone = "waiting" | "error" | "working" | "done" | "idle";

@@ -1,4 +1,4 @@
-import type { ContractVersion, HandoffInfo, HandoffKind, HandoffStatus } from "@maalem/protocol";
+import { DECIDED_SHOWN, type ContractVersion, type HandoffInfo, type HandoffKind, type HandoffStatus } from "@maalem/protocol";
 import { Repo, toParams } from "./shared.js";
 
 /** Shared contracts, handoffs between sessions and the inbox of messages waiting for a session. */
@@ -84,7 +84,8 @@ export class CoordinationRepo extends Repo {
     };
   }
 
-  /** Pending ones, plus the most recent decided ones of each workspace and kind (the UI shows a short history; contracts must not push the messages out). */
+  /** Pending ones, plus the most recent decided ones of each workspace and kind (the UI shows a short history; contracts must not push the messages out).
+   * Pushed on every change: a decided contract older than those its task's page shows comes without its text (up to 100 000 characters). */
   listHandoffs(): HandoffInfo[] {
     const rows = this.db
       .query(
@@ -94,7 +95,21 @@ export class CoordinationRepo extends Repo {
          ORDER BY created_at`,
       )
       .all() as HandoffRow[];
-    return rows.map((r) => this.toHandoff(r));
+    const newer = new Map<string | null, number>();
+    return rows
+      .reverse()
+      .map((r) => {
+        if (r.kind === "message" || r.status === "pending") return this.toHandoff(r);
+        const n = newer.get(r.task_id) ?? 0;
+        newer.set(r.task_id, n + 1);
+        return this.toHandoff(r.kind === "contract" && n >= DECIDED_SHOWN ? { ...r, text: "" } : r);
+      })
+      .reverse();
+  }
+
+  /** Only those that wait for a person (what a watching page is told). */
+  pendingHandoffs(): HandoffInfo[] {
+    return (this.db.query("SELECT * FROM handoffs WHERE status = 'pending' ORDER BY created_at").all() as HandoffRow[]).map((r) => this.toHandoff(r));
   }
 
   pendingHandoffCount(fromSession: string): number {

@@ -159,7 +159,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       const end = sessions.get(s.id)?.events.findLast((e) => e.kind === "turn_end");
       if (end) turnEnds[s.id] = end.ts;
     }
-    const text = JSON.stringify({ t: "waiting", sessions: open, handoffs: store.coordination.listHandoffs().filter((h) => h.status === "pending"), turnEnds } satisfies ServerMessage);
+    const text = JSON.stringify({ t: "waiting", sessions: open, handoffs: store.coordination.pendingHandoffs(), turnEnds } satisfies ServerMessage);
     if (told.get(ws) === text) return;
     told.set(ws, text);
     ws.send(text);

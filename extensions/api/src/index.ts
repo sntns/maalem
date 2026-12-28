@@ -225,9 +225,10 @@ export interface UiApi {
    * compact list) there when there is no `view`. On a phone it is in the "More" sheet, where `panel` comes first.
    * `icon` is a name from the host's set (kebab-case: "git-branch", "git-pull-request", "git-merge", "smartphone", "package", "puzzle"…);
    * an unknown name gets a generic icon. `badge` is read reactively: a number is shown on the entry, nothing hides it. `when` is read
-   * reactively too: the entry is only there while it answers true (left out: always).
+   * reactively too: the entry is only there while it answers true (left out: always). Undefined = not known yet: a page already open
+   * stays; it is left once the answer is false.
    */
-  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined; when?: () => boolean }): void;
+  activityItem(item: { id: string; label: string; icon?: string; order?: number; panel?: UiComponent; view?: UiComponent; badge?: () => number | undefined; when?: () => boolean | undefined }): void;
   /** Show the full `view` of one of this extension's activity items in the main area (default: its first one that has a view). */
   openView(itemId?: string): void;
   /** Send an `ext` message to this extension's daemon half. */

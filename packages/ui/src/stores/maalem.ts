@@ -13,7 +13,7 @@ import { createGovernance } from "./slices/governance";
 import { createRelay } from "./slices/relay";
 import { createReview } from "./slices/review";
 import { createTasks } from "./slices/tasks";
-import { createWorkspaces } from "./slices/workspaces";
+import { createWorkspaces, replacementFor } from "./slices/workspaces";
 import { createSettings } from "./slices/settings";
 import { createSessionLog } from "@/lib/sessionlog";
 import { keepSelected, pick, startDraft as newDraft, type Selection } from "@/lib/selection";
@@ -27,7 +27,7 @@ import { buildTranscript } from "@/lib/transcript";
 import { turnsOf, unreadTurns } from "@/lib/turns";
 import { sessionMeta } from "@/lib/sessionmeta";
 import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
-import { announceWindow, openWindow, windowKey } from "@/lib/windows";
+import { announceWindow, lookForWindows, openWindow, otherWindows, windowKey } from "@/lib/windows";
 import * as extensionHost from "@/extensions/host";
 
 export const useMaalem = defineStore("maalem", () => {
@@ -351,7 +351,8 @@ export const useMaalem = defineStore("maalem", () => {
           if (made) {
             openWorkspace(made.id);
             view.value = { kind: "workspace" };
-          }
+          } else if (workspaceId.value && msg.list.length && !msg.list.some((w) => w.id === workspaceId.value)) void leaveDeletedWorkspace(workspaceId.value);
+          if (msg.list.length < 2) pickWorkspace.value = false; // nothing to choose from: a second one made later must not open the menu
           link!.createPendingWorkspace();
         }
         break;
@@ -512,6 +513,13 @@ export const useMaalem = defineStore("maalem", () => {
     history.replaceState(history.state, "", url);
     if (selectedId.value && sessions.value.find((s) => s.id === selectedId.value)?.workspaceId !== id) selectedId.value = null;
     if (view.value.kind === "task") view.value = { kind: "session" };
+  }
+  /** This window's workspace is gone: it takes one that no other window shows, if any. */
+  async function leaveDeletedWorkspace(gone: string) {
+    await lookForWindows();
+    if (workspaceId.value !== gone) return; // the person chose one meanwhile
+    const next = replacementFor(workspaces.value, (id) => otherWindows.value.has(windowKey(id, currentDaemon.value)));
+    if (next) openWorkspace(next.id);
   }
   /** "Login [back+front]" style label for a session id. */
   const sessionLabel = (id?: string) => {

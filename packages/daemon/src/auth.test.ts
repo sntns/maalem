@@ -106,6 +106,19 @@ describe("team", () => {
     team.create(admin, { name: "carol", role: "member" }); // name free again
     expect(() => team.rotate(admin, user.id)).toThrow("unknown user");
   });
+  test("nobody takes a departed colleague's name for themselves: it still signs what they did", () => {
+    const { store, team } = fresh();
+    team.bootstrap("admin");
+    const admin = store.users.listUsers()[0]!;
+    const { user: carol } = team.create(admin, { name: "Carol", role: "member" });
+    const { user: dan } = team.create(admin, { name: "Dan", role: "member" });
+    team.revoke(admin, carol.id);
+    expect(() => team.update(dan, dan.id, { name: "carol" })).toThrow("former member");
+    expect(() => team.update(admin, admin.id, { name: "Carol" })).toThrow("former member");
+    team.update(admin, dan.id, { name: "Carol" }); // an admin decides it for someone else
+    team.update(dan, dan.id, { name: "carol" }); // only the case of one's own name
+    expect(store.users.getUser(dan.id)!.name).toBe("carol");
+  });
   test("owner.token disappears once its token stops working", () => {
     const { dir, store, team } = fresh();
     team.bootstrap("admin");

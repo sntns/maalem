@@ -236,6 +236,7 @@ export const shellFr = {
     search: "Rechercher",
     hideColumn: "Masquer la colonne ({mod}B)",
     showColumn: "Afficher la colonne ({mod}B)",
+    waitsAway: "Quelque chose vous attend ailleurs",
   },
   team: {
     title: "Équipe",

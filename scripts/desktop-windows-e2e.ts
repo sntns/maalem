@@ -28,11 +28,22 @@ interface Page { id: string; type: string; title: string; url: string; webSocket
 const pages = async (): Promise<Page[]> => fetch(`http://127.0.0.1:${DEBUG}/json/list`, { signal: AbortSignal.timeout(500) }).then(async (r) => ((await r.json()) as Page[]).filter((t) => t.type === "page"), () => []);
 const shown = async () => (await pages()).map((p) => new URL(p.url).search).sort();
 const showing = (want: string[]) => async () => JSON.stringify(await shown()) === JSON.stringify([...want].sort());
-/** Runs code in a page as if the person had clicked. */
-async function run<T>(page: Page, expression: string): Promise<T> {
+/** Runs code in a page as if the person had clicked; what it throws is thrown here. `front`: brought to the front and kept from losing the focus meanwhile (somebody works on this machine), as an open menu closes with it. */
+async function run<T>(page: Page, expression: string, front = false): Promise<T> {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => (ws.onopen = r));
-  const answer = new Promise<T>((r) => (ws.onmessage = (m) => r((JSON.parse(String(m.data)) as { result?: { result?: { value: T } } }).result?.result?.value as T)));
+  type Answer = { id?: number; result?: { result?: { value: T }; exceptionDetails?: { text: string; exception?: { description?: string } } } };
+  const answer = new Promise<T>((resolve, reject) => {
+    ws.onclose = () => reject(new Error("the page went away"));
+    ws.onmessage = (m) => {
+      const { id, result } = JSON.parse(String(m.data)) as Answer;
+      if (id !== 1) return;
+      const thrown = result?.exceptionDetails;
+      if (thrown) reject(new Error(thrown.exception?.description ?? thrown.text));
+      else resolve(result?.result?.value as T);
+    };
+  });
+  if (front) for (const [id, method, params] of [[2, "Page.bringToFront", {}], [3, "Emulation.setFocusEmulationEnabled", { enabled: true }]] as const) ws.send(JSON.stringify({ id, method, params }));
   ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, userGesture: true, awaitPromise: true, returnByValue: true } }));
   return answer.finally(() => ws.close());
 }
@@ -47,18 +58,19 @@ const file = path.join(profile, "windows.json");
 type Saved = { daemon: string; windows: { search: string; bounds: { x: number; y: number; width: number; height: number } }[] };
 const saved = (): Saved => JSON.parse(readFileSync(file, "utf8")) as Saved;
 const gone = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
-/** In the workspace menu of a page: the line of `name`, by its own button. */
-const openFromMenu = (page: Page, name: string) => run<string>(page, `(async () => {
+/** In the workspace menu of a page: the line of `name`, by its own button, or the line itself (`plain`). A menu that closed meanwhile is said: a click on what is no longer on the page does nothing. */
+const openFromMenu = (page: Page, name: string, plain = false) => run<string>(page, `(async () => {
   const pause = () => new Promise((r) => setTimeout(r, 400));
+  const there = (el, what) => { if (!el?.isConnected) throw new Error(what + " is not on the page (did the menu close?)"); return el; };
   document.querySelector(".window-nav-title button[aria-haspopup=menu]").click();
   await pause();
-  const line = [...document.querySelectorAll("[role=menu] [data-line]")].find((x) => x.innerText.startsWith(${JSON.stringify(name)}));
+  const line = there([...document.querySelectorAll("[role=menu] [data-line]")].find((x) => x.innerText.startsWith(${JSON.stringify(name)})), "the line");
   line.dispatchEvent(new MouseEvent("mouseenter"));
   await pause();
-  const button = line.querySelectorAll("button")[1], said = button.innerText.trim();
+  const button = there(line.querySelectorAll("button")[${plain ? 0 : 1}], "its button"), said = button.innerText.trim();
   button.click();
   return said;
-})()`);
+})()`, true);
 
 let app: ChildProcess | undefined;
 try {
@@ -66,12 +78,22 @@ try {
   await until("the first window", async () => (await pages()).some((p) => p.url.startsWith(HERE)));
   const p = new Wire({ port: PORT, token: readFileSync(path.join(data, "owner.token"), "utf8").trim() });
   await p.opened();
-  for (const name of ["one", "two", "three"]) {
+  const create = async (name: string) => {
     p.send({ t: "workspace_create", name });
     await p.until(name, () => p.workspaces.some((w) => w.name === name));
-  }
+  };
+  await create("one");
+  const menuOpen = () => pages().then(([w]) => run<boolean>(w!, `!!document.querySelector("[role=menu]")`));
+  await until("the only workspace", showing([`?w=${p.workspaces[0]!.id}`]));
+  // a window opened to pick its workspace, while there is only one
+  await run((await pages())[0]!, `window.before = true; location.href = "/?pick=1"; 1`);
+  const picked = `!window.before && !!document.querySelector(".window-nav-title button[aria-haspopup=menu]")?.innerText.includes("one")`;
+  await until("the reloaded page to be on the only workspace", async () => run<boolean>((await pages())[0]!, picked).catch(() => false)); // it changes page meanwhile
+  await create("two");
+  await create("three");
+  await wait(1000);
+  check(!(await menuOpen()), "a window that had nothing to pick from does not open its menu when a second workspace is made");
   const id = (name: string) => `?w=${p.workspaces.find((w) => w.name === name)!.id}`;
-  p.ws.close();
   await until("the first workspace", showing([id("one")]));
   check(true, "the address of the window says its workspace");
 
@@ -85,6 +107,17 @@ try {
   check(await showing([id("one"), id("two")])() && again !== first, `asked again, no second window ("${again}")`, JSON.stringify(await shown()));
   const two = (await pages()).find((x) => x.url.endsWith(id("two")))!;
   check(await run<boolean>(two, "document.hasFocus()"), "its window came forward");
+  await openFromMenu(one!, "two", true);
+  await wait(1500);
+  check(await showing([id("one"), id("two")])() && (await run<boolean>(two, "document.hasFocus()")), "a plain click on it brings its window forward too, and changes nothing here", JSON.stringify(await shown()));
+  // "one" is the first of the list, and has a window
+  await openFromMenu(two, "three", true);
+  await until("the second window on the third workspace", showing([id("one"), id("three")]));
+  p.send({ t: "workspace_delete", id: p.workspaces.find((w) => w.name === "three")!.id });
+  await until("the window of a deleted workspace to take one without a window", showing([id("one"), id("two")]));
+  await wait(1000);
+  check(await showing([id("one"), id("two")])(), "a window whose workspace is deleted takes one that has no window", JSON.stringify(await shown()));
+  p.ws.close();
   await run(one!, `window.open("${HERE}/?w=x\\u0026evil=1".replace("${PORT}", "1"), "_blank"); 1`).catch(() => undefined);
   check(await showing([id("one"), id("two")])(), "an address of another origin opens no window of the app");
 

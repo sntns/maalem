@@ -1,6 +1,9 @@
 import type { ClientMessage, RepoInfo, WorkspaceInfo } from "@maalem/protocol";
 import { computed, ref } from "vue";
 
+/** The workspace of a window whose own was deleted: the first one that has no window (`taken`), else the first. */
+export const replacementFor = (list: WorkspaceInfo[], taken: (id: string) => boolean): WorkspaceInfo | undefined => list.find((w) => !taken(w.id)) ?? list[0];
+
 /**
  * Workspaces (a named set of repositories; sessions and tasks are scoped to one) and the repository registry.
  * The workspace belongs to the window, as in VS Code: the address (`?w=`) wins, then this tab's own choice, then the last

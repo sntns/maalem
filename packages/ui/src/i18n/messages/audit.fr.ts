@@ -61,6 +61,12 @@ export const auditFr = {
     task: {
       deleted: "{name} a supprimé la tâche de cette session",
     },
+    message: {
+      sent: "L'agent a écrit à « {title} »",
+      held: "L'agent a écrit à « {title} » (en attente de votre accord)",
+      received: "Message reçu de « {title} »",
+      approvedReceived: "{name} a laissé passer un message de « {title} »",
+    },
     handoff: {
       approved: "{name} a approuvé une proposition de {kind}",
       refused: "{name} a refusé une proposition de {kind}",

@@ -121,3 +121,35 @@ describe("migration v19", () => {
     store.close();
   });
 });
+
+describe("migration v21", () => {
+  test("the old linked-direct switch becomes the delivery setting, at each layer; the inbox keeps a message's id and hop", () => {
+    const dir = tmp();
+    const old = new Database(path.join(dir, "maalem.db"), { create: true });
+    old.exec("PRAGMA foreign_keys = ON;");
+    for (let v = 0; v < 20; v++) {
+      const m = MIGRATIONS[v]!;
+      if (typeof m === "string") old.exec(m);
+      else m(old);
+    }
+    old.exec("PRAGMA user_version = 20");
+    const put = old.query("INSERT INTO settings (scope, owner, key, value) VALUES (?, ?, ?, ?)");
+    put.run("application", "", "coordination.linkedDirect", "true");
+    put.run("workspace", "w1", "coordination.linkedDirect", "false"); // overrode the application's true: must stay strict
+    put.run("workspace", "w2", "coordination.linkedDirect", "true");
+    old.close();
+    const store = new Store(dir);
+    expect(existsSync(path.join(dir, "maalem.db.before-v20"))).toBe(true);
+    expect(store.settings.settingsOf("application", "")).toEqual({ "coordination.delivery": "linked" });
+    expect(store.settings.settingsOf("workspace", "w1")).toEqual({ "coordination.delivery": "approve" });
+    expect(store.settings.settingsOf("workspace", "w2")).toEqual({ "coordination.delivery": "linked" });
+    store.sessions.insertSession({ id: "s", repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: "S", state: "idle", acp_session_id: null, mode: null, created_at: 1, updated_at: 1, cwd: null, task_id: null });
+    store.coordination.addInbox("i1", "s", "hello", "a", { messageId: "m1", hop: 2 });
+    store.coordination.addInbox("i2", "s", "notice", "human");
+    expect(store.coordination.pendingInbox("s")).toEqual([
+      { id: "i1", text: "hello", source: "a", messageId: "m1", hop: 2 },
+      { id: "i2", text: "notice", source: "human" },
+    ]);
+    store.close();
+  });
+});

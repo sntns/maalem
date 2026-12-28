@@ -124,6 +124,12 @@ describe("foldThread", () => {
     const t = foldThread([{ session: B, events: [recvB("m4", {}, 50)] }, { session: A, events: [sentA("m4", { held: "loop" }, 40)] }]);
     expect(t[0]).toMatchObject({ ts: 40, status: "delivered", held: "loop", from: "sA", to: "sB" });
   });
+  test("the receiver's text wins: a person may have edited it before approving", () => {
+    const t = foldThread([{ session: A, events: [sentA("m8", { held: "mode" })] }, { session: B, events: [recvB("m8", { text: "edited", approvedBy: "u1" })] }]);
+    expect(t[0]).toMatchObject({ text: "edited", status: "delivered" });
+    const r = foldThread([{ session: B, events: [recvB("m9", { text: "edited" })] }, { session: A, events: [sentA("m9")] }]);
+    expect(r[0]!.text).toBe("edited");
+  });
   test("read with only the receiver's log", () => {
     expect(foldThread([{ session: B, events: [recvB("m5"), fromPeers(1, ["m5"])] }])[0]!.status).toBe("read");
   });

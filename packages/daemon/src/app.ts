@@ -1,4 +1,4 @@
-import { isAdminRole, notFound } from "@maalem/protocol";
+import { DELIVERY_MODES, isAdminRole, notFound, type DeliveryMode } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -195,7 +195,10 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     session: (id) => sessions.get(id),
     sessions: () => [...sessions.values()],
     workspaceName: (id) => store.workspaces.listWorkspaces().find((w) => w.id === id)?.name,
-    directBetweenLinked: (w) => workspaceSetting<boolean>(w, "coordination.linkedDirect") === true,
+    deliveryMode: (w) => {
+      const v = workspaceSetting<string>(w, "coordination.delivery");
+      return (DELIVERY_MODES as readonly string[]).includes(v ?? "") ? (v as DeliveryMode) : "approve";
+    },
     taskTitle: (id) => store.tasks.listTasks().find((t) => t.id === id)?.title ?? id,
     baseUrl: `http://127.0.0.1:${opts.port}`, // agents are local, whatever interface the UI is served on
     proposeComment: async (reviewer, c) => {

@@ -167,7 +167,7 @@ export function foldThread(sources: ThreadSource[]): ThreadMessage[] {
         if (!m) byId.set(id, sent);
         else {
           // The receiver's entry came first: the sender's side knows when it was sent and why it waited.
-          Object.assign(m, { ts: sent.ts, from: sent.from, fromTitle: sent.fromTitle ?? m.fromTitle, toTitle: m.toTitle ?? sent.toTitle, toWorkspace: sent.toWorkspace ?? m.toWorkspace });
+          Object.assign(m, { ts: sent.ts, hop: m.hop || sent.hop, from: sent.from, fromTitle: sent.fromTitle ?? m.fromTitle, toTitle: m.toTitle ?? sent.toTitle, toWorkspace: sent.toWorkspace ?? m.toWorkspace });
           if (held) m.held = held;
         }
       } else if (e.kind === "message_received") {
@@ -176,6 +176,8 @@ export function foldThread(sources: ThreadSource[]): ThreadMessage[] {
         const m = byId.get(id);
         if (m) {
           raise(m, "delivered");
+          // what reached the receiver: a person may have edited it before approving
+          if (typeof d.text === "string") m.text = d.text;
           m.fromWorkspace ??= str(d.fromWorkspace);
           m.toTitle ??= session.title;
           if (str(d.approvedBy)) m.decidedBy ??= str(d.approvedBy);

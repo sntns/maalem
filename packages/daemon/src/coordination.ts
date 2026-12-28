@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { ContractVersion, HandoffInfo } from "@maalem/protocol";
+import { decideDelivery, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type PeerOrigin } from "@maalem/protocol";
 import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
 import { PANEL_KEYS } from "./preview-panels.js";
 import { loopbackTarget } from "./preview.js";
@@ -9,6 +9,13 @@ import type { Store } from "./store.js";
 const MAX_TEXT = 20_000;
 const MAX_PENDING_PER_SESSION = 10;
 const MAX_PEERS = 100;
+
+/** Told to the sending agent when its message waits. */
+const HELD_TEXT: Record<HeldReason, string> = {
+  mode: "the human's settings ask them to approve messages to this session.",
+  loop: "too many messages went back and forth between agents without the human.",
+  fanout: "you already sent several messages in this turn.",
+};
 
 export interface CoordHost {
   store: Store;
@@ -21,8 +28,8 @@ export interface CoordHost {
   proposeComment(reviewer: Session, c: { path: string; line: number; side: "old" | "new"; lineText: string; text: string }): Promise<string | undefined>;
   /** Name of a workspace, to tell an agent which one a session belongs to. */
   workspaceName(id: string): string | undefined;
-  /** May messages between two *linked* sessions of this workspace skip the human's approval? (setting `coordination.linkedDirect`) */
-  directBetweenLinked(workspaceId: string | undefined): boolean;
+  /** When a message of (or to) a session of this workspace goes without the human (setting `coordination.delivery`). */
+  deliveryMode(workspaceId: string | undefined): DeliveryMode;
   /** Daemon's loopback URL, e.g. http://127.0.0.1:4317 */
   baseUrl: string;
 }
@@ -77,7 +84,7 @@ const TOOLS: McpTool[] = [
   {
     name: "send_message",
     description:
-      "Send a message to another session (ids from peers, any workspace). Unless a human linked your two sessions and the workspace lets linked sessions talk directly, it is NOT delivered until the human approves it (they may edit it). " +
+      "Send a message to another session (ids from peers, any workspace). Depending on the human's settings it is delivered at once or waits for their approval (they may edit it); the answer says which. " +
       "The other agent has none of your context: be specific (what changed, what you need from them, file and symbol names). Typical uses: announce an API decision, request a change on their side, report something they depend on.",
     inputSchema: {
       type: "object",
@@ -210,16 +217,27 @@ export class Coordinator implements McpHandler {
         const text = str("text");
         const peer = this.reachable(me).find((s) => s.id === to);
         if (!peer) throw new ToolError("Unknown recipient. Use the ids returned by peers (other open sessions).");
-        if (this.isLinked(me, peer) && this.host.directBetweenLinked(me.workspaceId)) {
-          // a human linked these two sessions and the workspace allows it: deliver now, and leave a trace on both
-          me.note("message_sent", { to: peer.id, direct: true, text });
-          peer.note("message_received", { from: me.id, direct: true });
-          this.tell(peer, `Message from session "${this.label(me)}" (the two sessions are linked, so it was delivered directly):\n\n${text}`, me.id);
-          return `Delivered to ${this.label(peer)} (your sessions are linked).`;
+        const sameWorkspace = (me.workspaceId ?? "") === (peer.workspaceId ?? "");
+        const hop = turnHop(me.events) + 1;
+        const decision = decideDelivery({
+          mode: stricterMode(this.host.deliveryMode(me.workspaceId), this.host.deliveryMode(peer.workspaceId)),
+          linked: this.isLinked(me, peer),
+          sameWorkspace,
+          hop,
+          sentThisTurn: sentThisTurn(me.events),
+        });
+        const toWorkspace = sameWorkspace ? undefined : this.workspaceOf(peer);
+        const sent = { to: peer.id, toTitle: peer.title || undefined, ...(toWorkspace ? { toWorkspace } : {}), text, hop };
+        if (decision.deliver) {
+          const id = randomUUID().slice(0, 8);
+          me.note("message_sent", { id, ...sent, direct: true });
+          this.deliverMessage(peer, { id, from: me.id, text, hop });
+          return `Delivered to ${this.label(peer)}. Do not wait for an answer; carry on with your work.`;
         }
         this.guardPending(me.id);
-        this.propose({ ...(taskId ? { taskId } : {}), ...(me.workspaceId ? { workspaceId: me.workspaceId } : {}), kind: "message", from: me.id, to: peer.id, text, summary: "" });
-        return `Queued: the human must approve this message before ${this.label(peer)} receives it. Do not wait for it; carry on with your work.`;
+        const id = this.propose({ ...(taskId ? { taskId } : {}), ...(me.workspaceId ? { workspaceId: me.workspaceId } : {}), kind: "message", from: me.id, to: peer.id, text, summary: "" });
+        me.note("message_sent", { id, ...sent, direct: false, held: decision.held });
+        return `Queued: ${HELD_TEXT[decision.held]} The human must approve this message before ${this.label(peer)} receives it. Do not wait for it; carry on with your work.`;
       }
       case "contract_get": {
         const taskId = needTask();
@@ -269,9 +287,32 @@ export class Coordinator implements McpHandler {
     }
   }
 
-  private propose(h: Omit<HandoffInfo, "id" | "status" | "createdAt">): void {
-    this.host.store.coordination.insertHandoff({ ...h, id: randomUUID().slice(0, 8), status: "pending", createdAt: Date.now() });
+  /** Returns the handoff's id (a held message keeps it as its id in the thread). */
+  private propose(h: Omit<HandoffInfo, "id" | "status" | "createdAt">): string {
+    const id = randomUUID().slice(0, 8);
+    this.host.store.coordination.insertHandoff({ ...h, id, status: "pending", createdAt: Date.now() });
     this.host.changed({ handoffs: true });
+    return id;
+  }
+
+  private workspaceOf(s: Session): string | undefined {
+    return (s.workspaceId && this.host.workspaceName(s.workspaceId)) || undefined;
+  }
+
+  /**
+   * A message reaches a session: a trace on its log (what the thread shows) and the text in its inbox. `approvedBy`: a person
+   * let it go, which starts the loop count again (hop 0).
+   */
+  private deliverMessage(to: Session, m: { id: string; from: string; text: string; hop: number; approvedBy?: string }): void {
+    const sender = this.host.session(m.from);
+    const fromWorkspace = sender && (sender.workspaceId ?? "") !== (to.workspaceId ?? "") ? this.workspaceOf(sender) : undefined;
+    const hop = m.approvedBy ? 0 : m.hop;
+    to.note("message_received", {
+      id: m.id, from: m.from, ...(sender?.title ? { fromTitle: sender.title } : {}), ...(fromWorkspace ? { fromWorkspace } : {}),
+      direct: !m.approvedBy, text: m.text, hop, ...(m.approvedBy ? { approvedBy: m.approvedBy } : {}),
+    });
+    const who = sender ? this.label(sender) : m.from;
+    this.tell(to, `Message from session "${who}" (id ${m.from}${m.approvedBy ? ", approved by the human" : ""}). Answer with send_message if it needs one:\n\n${m.text}`, m.from, { messageId: m.id, hop });
   }
 
   // ---------- human decisions ----------
@@ -299,7 +340,7 @@ export class Coordinator implements McpHandler {
       const final = text ?? h.text;
       if (h.kind === "message") {
         const to = h.to && this.host.session(h.to);
-        if (to) this.tell(to, `Message from session "${sender ? this.label(sender) : h.from}" (approved by the human):\n\n${final}`, h.from);
+        if (to) this.deliverMessage(to, { id: h.id, from: h.from, text: final, hop: 0, approvedBy: by ?? "human" });
       } else {
         if (!h.taskId) throw new Error("a contract proposal needs a task");
         const v = this.host.store.coordination.addContractVersion(h.taskId, final, h.from, h.summary);
@@ -334,8 +375,8 @@ export class Coordinator implements McpHandler {
   // ---------- delivery ----------
 
   /** Queue text for a session (persisted) and deliver it as soon as the session can take a prompt. */
-  private tell(s: Session, text: string, source: string): void {
-    this.host.store.coordination.addInbox(randomUUID().slice(0, 8), s.id, text, source);
+  private tell(s: Session, text: string, source: string, peer?: { messageId: string; hop: number }): void {
+    this.host.store.coordination.addInbox(randomUUID().slice(0, 8), s.id, text, source, peer);
     void this.deliver(s);
   }
 
@@ -347,11 +388,16 @@ export class Coordinator implements McpHandler {
     this.delivering.add(s.id);
     try {
       const text = items.length === 1 ? items[0]!.text : items.map((i, n) => `(${n + 1}/${items.length}) ${i.text}`).join("\n\n---\n\n");
+      // messages of other sessions mark the prompt, so the transcript draws a line to the thread and the loop count carries on
+      const peers = items.filter((i) => i.messageId);
+      const origin: PeerOrigin | undefined = peers.length
+        ? { kind: "peer", messages: peers.map((i) => ({ id: i.messageId!, from: i.source })), hop: Math.max(...peers.map((i) => i.hop ?? 0)) }
+        : undefined;
       await s.prompt(text, () => {
         this.delivering.delete(s.id); // the turn is running: later messages wait for the next idle
         this.host.store.coordination.markInboxDelivered(items.map((i) => i.id));
         this.host.changed({ sessions: true });
-      });
+      }, undefined, origin);
     } catch (err) {
       console.error(`[${s.id}] could not deliver inbox:`, err instanceof Error ? err.message : err);
     } finally {

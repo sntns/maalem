@@ -7,6 +7,15 @@ type HandoffRow = {
   base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
 };
 
+export interface InboxItem {
+  id: string;
+  text: string;
+  source: string;
+  /** A message of another session: its id in the shared thread and its hop. */
+  messageId?: string;
+  hop?: number;
+}
+
 export class CoordinationRepo extends Repo {
   // ---- coordination
   contractVersions(taskId: string): ContractVersion[] {
@@ -78,12 +87,18 @@ export class CoordinationRepo extends Repo {
     );
   }
 
-  addInbox(id: string, sessionId: string, text: string, source: string): void {
-    this.db.query("INSERT INTO inbox (id, session_id, text, source, created_at) VALUES ($id, $s, $text, $source, $at)").run({ $id: id, $s: sessionId, $text: text, $source: source, $at: Date.now() });
+  /** `peer`: the item is a message of another session (its id in the thread, its hop for the loop guard). */
+  addInbox(id: string, sessionId: string, text: string, source: string, peer?: { messageId: string; hop: number }): void {
+    this.db
+      .query("INSERT INTO inbox (id, session_id, text, source, created_at, message_id, hop) VALUES ($id, $s, $text, $source, $at, $m, $hop)")
+      .run({ $id: id, $s: sessionId, $text: text, $source: source, $at: Date.now(), $m: peer?.messageId ?? null, $hop: peer?.hop ?? null });
   }
 
-  pendingInbox(sessionId: string): { id: string; text: string; source: string }[] {
-    return this.db.query("SELECT id, text, source FROM inbox WHERE session_id = $s AND delivered_at IS NULL ORDER BY created_at, rowid").all({ $s: sessionId }) as { id: string; text: string; source: string }[];
+  pendingInbox(sessionId: string): InboxItem[] {
+    const rows = this.db.query("SELECT id, text, source, message_id, hop FROM inbox WHERE session_id = $s AND delivered_at IS NULL ORDER BY created_at, rowid").all({ $s: sessionId }) as {
+      id: string; text: string; source: string; message_id: string | null; hop: number | null;
+    }[];
+    return rows.map((r) => ({ id: r.id, text: r.text, source: r.source, ...(r.message_id ? { messageId: r.message_id, hop: r.hop ?? 0 } : {}) }));
   }
 
   markInboxDelivered(ids: string[]): void {

@@ -72,7 +72,7 @@ try {
   await waitFor("B done", () => (events[b.id] ?? []).filter((e) => e.kind === "turn_end").length === 1, 90_000);
 
   log("== phase 2: linked + workspace setting: delivered directly");
-  send({ t: "setting_set", scope: "workspace", workspaceId: w.id, key: "coordination.linkedDirect", value: true });
+  send({ t: "setting_set", scope: "workspace", workspaceId: w.id, key: "coordination.delivery", value: "linked" });
   send({ t: "link_add", workspaceId: w.id, from: { kind: "maalem", id: a.id }, to: { kind: "maalem", id: b.id }, kind: "related" });
   await waitFor("link", () => links.length === 1);
   const before = handoffs.length;

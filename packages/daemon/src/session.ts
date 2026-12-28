@@ -5,7 +5,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldSessionFacts, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -668,8 +668,11 @@ export class Session {
     this.emit("renamed", { from, to: title, by }, { title });
   }
 
-  /** `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). */
-  async prompt(text: string, onAccepted?: () => void, by?: string): Promise<void> {
+  /**
+   * `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). `origin`: the prompt carries
+   * messages of other sessions (the coordinator's inbox), recorded on the `user_prompt`.
+   */
+  async prompt(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin): Promise<void> {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
     if (turnRunning(this.state, this.turnClaimed)) throw new Error("a turn is already running");
@@ -677,7 +680,7 @@ export class Session {
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
     try {
-      await this.startTurn(text, onAccepted, by);
+      await this.startTurn(text, onAccepted, by, origin);
     } catch (err) {
       this.turnClaimed = false; // the turn never started
       throw err;
@@ -696,7 +699,7 @@ export class Session {
   private cancelAsked = false;
 
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
-  private async startTurn(text: string, onAccepted?: () => void, by?: string): Promise<void> {
+  private async startTurn(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
     await this.options.applyPending(); // left over by a turn that failed
@@ -716,7 +719,7 @@ export class Session {
       this.preparing = false;
     }
     if (this.link !== link) throw new Error("the agent stopped before the message was sent");
-    this.emit("user_prompt", by ? { text, by } : { text });
+    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(origin ? { origin } : {}) });
     onAccepted?.();
     this.turnRequest = this.cancelAsked
       ? Promise.resolve({ stopReason: "cancelled" }) // stopped before the agent had it

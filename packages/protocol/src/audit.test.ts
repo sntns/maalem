@@ -118,3 +118,24 @@ describe("foldAudit: decisions and failures", () => {
     expect(out).toEqual(["review.accepted", "review.dismissed", "review.resolved", "delivery.failed", "task.deleted"]);
   });
 });
+
+describe("foldAudit: messages between sessions", () => {
+  const e = (seq: number, kind: string, data: unknown) => ({ seq, ts: seq, kind, data });
+  test("a message sent, held or received is an agent's act; the prompt that carried it is not a person's", () => {
+    const out = foldAudit([
+      e(1, "message_sent", { id: "m1", to: "s2", toTitle: "Toasts", direct: true, text: "hello", hop: 1 }),
+      e(2, "message_sent", { id: "m2", to: "s2", toTitle: "Toasts", direct: false, text: "again", hop: 11, held: "loop" }),
+      e(3, "message_received", { id: "m3", from: "s2", fromTitle: "Toasts", direct: true, text: "hi back", hop: 2 }),
+      e(4, "user_prompt", { text: "Message from session…", origin: { kind: "peer", messages: [{ id: "m3", from: "s2" }], hop: 2 } }),
+    ]);
+    expect(out.map((x) => [x.actor.kind, x.code, x.params.title, x.detail])).toEqual([
+      ["agent", "message.sent", "Toasts", "hello"],
+      ["agent", "message.held", "Toasts", "again"],
+      ["agent", "message.received", "Toasts", "hi back"],
+    ]);
+  });
+  test("a message a person approved names them", () => {
+    const out = foldAudit([e(1, "message_received", { id: "m", from: "s2", fromTitle: "Toasts", direct: false, text: "x", hop: 0, approvedBy: "u1" })], (id) => (id === "u1" ? "Ana" : id));
+    expect(out[0]).toMatchObject({ actor: { kind: "user", id: "u1" }, code: "message.approvedReceived", params: { name: "Ana", title: "Toasts" } });
+  });
+});

@@ -14,7 +14,11 @@ export function appHeight(s: { editing: boolean; layout: number; visible: number
   return s.layout - s.visible > KEYBOARD_MIN ? Math.round(s.visible) : undefined;
 }
 
-const isField = (el: Element | null) => !!el?.matches("input, textarea, select, [contenteditable]:not([contenteditable=false])");
+const isField = (el: Element | null): boolean => {
+  // a frame of another daemon has the focus (lib/frames.ts): its field is what the keyboard is for
+  if (el?.tagName === "IFRAME") return isField((el as HTMLIFrameElement).contentDocument?.activeElement ?? null);
+  return !!el?.matches("input, textarea, select, [contenteditable]:not([contenteditable=false])");
+};
 
 export function followKeyboard(win: Window = window): void {
   const vv = win.visualViewport;

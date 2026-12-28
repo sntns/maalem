@@ -10,6 +10,8 @@ export interface AdoptEnv {
   worker: () => Promise<void>;
   reload: () => void;
   storage: Pick<Storage, "getItem" | "setItem">;
+  /** A frame's page (lib/frames.ts): the worker picks its build by the daemon in its address, so the pin, which is the host's, stays. */
+  framed?: boolean;
   /** The clock, for the "tried recently" rule (tests hand in their own). */
   now?: () => number;
 }
@@ -40,7 +42,8 @@ export async function adoptDaemonUi(o: { mine: string | undefined; daemon?: stri
   if (theirs) await rememberDaemon(o.env, theirs, o.daemon);
   if (!theirs || theirs === o.mine) return "same";
   const now = (o.env.now ?? Date.now)();
-  const [triedBuild, triedAt] = (o.env.storage.getItem("maalem.adopted") ?? "").split("@");
+  const tried = o.env.framed ? `maalem.adopted:${o.daemon}` : "maalem.adopted";
+  const [triedBuild, triedAt] = (o.env.storage.getItem(tried) ?? "").split("@");
   if (triedBuild === theirs && now - Number(triedAt) < RETRY_AFTER_MS) return "failed";
   try {
     const have = await o.env.caches.open(buildCache(theirs));
@@ -51,11 +54,13 @@ export async function adoptDaemonUi(o: { mine: string | undefined; daemon?: stri
       await have.put("/", new Response(index.data as BodyInit, { headers: { "content-type": index.mime } }));
       for (const [p, f] of files) await have.put(p, new Response(f!.data as BodyInit, { headers: { "content-type": f!.mime } }));
     }
-    await (await o.env.caches.open(PIN_CACHE)).put("/pin", new Response(JSON.stringify({ build: theirs, cache: buildCache(theirs), ...(o.daemon ? { daemons: [o.daemon] } : {}) })));
-    const wanted = new Set([theirs, ...Object.values(await readBuilds(await o.env.caches.open(PIN_CACHE)))].map(buildCache));
+    const pins = await o.env.caches.open(PIN_CACHE);
+    if (!o.env.framed) await pins.put("/pin", new Response(JSON.stringify({ build: theirs, cache: buildCache(theirs), ...(o.daemon ? { daemons: [o.daemon] } : {}) })));
+    const pinnedBuild = ((await (await pins.match("/pin"))?.clone().json()) as Pin | undefined)?.build;
+    const wanted = new Set([theirs, ...(pinnedBuild ? [pinnedBuild] : []), ...Object.values(await readBuilds(pins))].map(buildCache));
     for (const k of await o.env.caches.keys()) if (k.startsWith("maalem-ui/") && !wanted.has(k)) await o.env.caches.delete(k);
     await o.env.worker();
-    o.env.storage.setItem("maalem.adopted", `${theirs}@${now}`);
+    o.env.storage.setItem(tried, `${theirs}@${now}`);
     o.env.reload();
     return "adopted";
   } catch (e) {

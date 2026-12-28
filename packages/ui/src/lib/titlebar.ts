@@ -3,11 +3,20 @@
  * style.css) and is what one drags to move the window. In full screen the buttons go, and so does the room.
  */
 interface Overlay extends EventTarget { visible: boolean }
-export function followTitleBar(overlay = (navigator as { windowControlsOverlay?: Overlay }).windowControlsOverlay, root = document.documentElement): void {
+export function followTitleBar(overlay = windowNavigator().windowControlsOverlay, root = document.documentElement): void {
   if (!overlay) return;
   const apply = () => root.classList.toggle("titlebar", overlay.visible);
   overlay.addEventListener("geometrychange", apply);
   apply();
+}
+
+/** A frame (lib/frames.ts) has no window buttons of its own: they are the window's. */
+function windowNavigator(): { windowControlsOverlay?: Overlay } {
+  try {
+    return (window.parent ?? window).navigator as never;
+  } catch {
+    return navigator as never;
+  }
 }
 
 /** The page runs in Maalem's desktop app (Electron names itself in the user agent): only there can it take ⌘N and ⌃Tab, which a browser keeps for itself. */

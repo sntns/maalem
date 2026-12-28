@@ -1,3 +1,4 @@
+import { framed, shown } from "@/lib/frames";
 import type { ClientMessage, HandoffInfo, SessionSummary, SettingValue, TaskInfo, WorkspaceInfo } from "@maalem/protocol";
 import { computed, ref, watch, type Ref } from "vue";
 import { toast } from "vue-sonner";
@@ -44,11 +45,11 @@ export function createAttention(d: {
   const { seenAt, lastVisit, touchVisit, markSeen, turnOffered, markOffered } = createSeen(localStorage);
   addEventListener("blur", touchVisit);
   addEventListener("pagehide", touchVisit);
-  setInterval(() => document.hasFocus() && touchVisit(), 30_000);
+  setInterval(() => shown.value && document.hasFocus() && touchVisit(), 30_000);
   const attention = computed(() => attentionItems({ sessions: wsSessions.value, handoffs: handoffs.value.filter((h) => !h.taskId || tasks.value.some((t) => t.id === h.taskId)), lastTurnEnd, seenAt: seenAt.value, lastVisit: lastVisit.value }));
   // looking at the session that just finished is looking at it
   watch([() => lastTurnEnd[selectedId.value ?? ""], view], () => {
-    if (selectedId.value && view.value.kind === "session" && document.hasFocus()) markSeen(selectedId.value);
+    if (selectedId.value && view.value.kind === "session" && shown.value && document.hasFocus()) markSeen(selectedId.value);
   });
   watch(attention, (items) => {
     document.title = `${items.length ? `(${items.length}) ` : ""}${workspace.value ? `${workspace.value.name} — Maalem` : "Maalem"}`;
@@ -68,6 +69,7 @@ export function createAttention(d: {
       if (elsewhere) watching.send(elsewhere, msg);
       else send(msg);
     } else if (elsewhere) switchDaemon(elsewhere, c.workspace ?? "", c.session);
+    else if (!shown.value) switchDaemon(chosenDaemon()!, c.workspace ?? "", c.session); // this page is under a frame
     else {
       if (c.workspace) openWorkspace(c.workspace);
       notificationOpened.value = { session: c.session };
@@ -131,7 +133,7 @@ export function createAttention(d: {
       // all of them go through the notifier: one that leaves the screen later is not news then
       const show = notifierOf(daemon).pick(items, { enabled, focused: false, selectedId: null, supported }) as typeof items;
       const news = show.filter((i) => !onScreen(daemon, i.workspaceId));
-      if (!news.length) continue;
+      if (!news.length || !shown.value) continue; // the page on screen speaks for every daemon
       const nameOf = (workspaceId?: string) => relay.value?.daemons.find((d) => d.id === daemon)?.name ?? workspaces.value.find((w) => w.id === workspaceId)?.name ?? "";
       void notificationsAllowed().then((ok) => {
         if (ok) for (const i of news) void showNotification(`Maalem · ${nameOf(i.workspaceId)} — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification, { daemon, workspace: i.workspaceId });
@@ -150,7 +152,7 @@ export function createAttention(d: {
       if (m?.t === "notification") onNotification(m);
     });
   }
-  watchNotificationClicks(onNotification);
+  if (!framed) watchNotificationClicks(onNotification); // the app tells one page: the host
   watch(() => setting<boolean>("ui.notifications"), (on) => on && askNativeNotifications(), { immediate: true });
   let asking = new Set<string>();
   watch(everywhere, (items) => {
@@ -161,7 +163,7 @@ export function createAttention(d: {
   watch(everywhere, (items) => {
     const supported = notificationsSupported();
     const show = notifier.pick(items, { enabled: setting<boolean>("ui.notifications") === true, focused: document.visibilityState === "visible" && document.hasFocus(), selectedId: selectedId.value, supported });
-    if (!show.length) return;
+    if (!show.length || !shown.value) return;
     const names = { allow: t("attention.allow"), reject: t("attention.reject") };
     void notificationsAllowed().then((ok) => {
       if (ok) for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);

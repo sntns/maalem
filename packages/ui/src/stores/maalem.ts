@@ -24,6 +24,7 @@ import { markRaw, computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { t } from "@/i18n";
 import { buildTranscript } from "@/lib/transcript";
+import { turnsOf } from "@/lib/turns";
 import { sessionMeta } from "@/lib/sessionmeta";
 import { listWorkspace, pruneDrafts } from "@/lib/composerdraft";
 import * as extensionHost from "@/extensions/host";
@@ -106,7 +107,7 @@ export const useMaalem = defineStore("maalem", () => {
   extensionHost.connect({ send: (ext, type, data) => send({ t: "ext", ext, type, data }), selectedSessionId: () => selectedId.value, setting: (key) => setting(key), workspaceRepos: () => wsRepos.value.map((r) => ({ id: r.id, name: r.name })), showView: (key) => { view.value = { kind: "ext", key }; } });
   const { previews, containerLogs, apiSpecs, dirListing, repoFiles, repoContent, changedFiles, fileContent, fileKey, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, toolImages, loadToolImages, attachmentData, loadAttachment } = createBrowse({ send, selectedId, rpc });
 
-  const { reviewScope, setReviewScope, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments } = createReview({ send, selectedId });
+  const { seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, reviewScope, setReviewScope, sessionComments, openComments, proposedComments, addComment, removeComment, setCommentStatus, startReview, sendReview, setComments } = createReview({ send, selectedId, events, me, turns: () => turns.value });
 
 
   link = createLink({
@@ -138,7 +139,19 @@ export const useMaalem = defineStore("maalem", () => {
   const fetchQuota = () => selectedId.value && send({ t: "quota_status", session: selectedId.value });
   const setConfig = (configId: string, value: string | boolean) => selectedId.value && send({ t: "session_config", session: selectedId.value, configId, value });
   const transcript = computed(() => buildTranscript(log.conversation(selectedId.value ?? "")));
-  const { attention, everywhere, markSeen, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer } = createAttention({ send, relay: relaySlice, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspaces, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon });
+  /**
+   * The selected session's turns, for the turn-by-turn review (lib/turns.ts). Counted over the whole log the page holds: a long
+   * session's first load leaves out only the older conversation's text (`partial`), never its prompts and turns, so the numbers
+   * and what is left to read do not depend on how much of the conversation is drawn (older turns just have no opening sentence).
+   */
+  const turns = computed(() => {
+    const id = selectedId.value ?? "";
+    const whole = log.partial[id] === undefined ? transcript.value : buildTranscript(log.events[id] ?? []);
+    return turnsOf((selected.value?.mounts.length ?? 0) > 1, whole);
+  });
+  const { attention, everywhere, markSeen, turnOffered, markOffered, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer } = createAttention({ send, relay: relaySlice, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspaces, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon });
+  /** The last turn of each session that ended while this page was open. */
+  const liveTurn = ref<Record<string, number>>({});
   /** Prompts of the selected session waiting for the agent (see `foldPromptQueue`). */
   const queue = computed(() => foldPromptQueue(events[selectedId.value ?? ""] ?? []));
   const cancelQueued = (id: string) => selectedId.value && send({ t: "prompt_cancel", session: selectedId.value, id });
@@ -163,6 +176,8 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "event":
         log.add(msg.session, msg.ev);
+        // a turn that ends while the page is open (never one replayed): what may open the Review by itself (lib/turnreview.ts)
+        if (!msg.replay && msg.ev.kind === "turn_changes" && !(msg.ev.data as { outside?: boolean } | null)?.outside) liveTurn.value[msg.session] = msg.ev.seq;
         // live only: a replayed history must not reopen panels
         if (msg.ev.kind === "preview") agentPreview.value = { session: msg.session, ...(msg.ev.data as { panel: string; action: "show" | "hide"; url?: string }) };
         break;
@@ -250,6 +265,7 @@ export const useMaalem = defineStore("maalem", () => {
         break;
       case "me":
         me.value = msg.user;
+        turnsSeenFrom.value = msg.turnsSeenFrom ?? 0;
         break;
       case "users":
         users.value = msg.list;
@@ -491,5 +507,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (selectedId.value) send({ t: "cancel", session: selectedId.value });
   }
 
-  return { drafting, startDraft, partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, attachmentData, loadAttachment, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, elsewhereCount, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume };
+  return { liveTurn, turnOffered, markOffered, turns, seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, partial, older, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, checkAgent, cloneRepo, search, showUsage, wsRecipes, addRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, elsewhereCount, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume, drafting, startDraft, attachmentData, loadAttachment };
 });

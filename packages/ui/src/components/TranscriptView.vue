@@ -15,7 +15,8 @@ import { copyText, openMenu } from "@/lib/contextmenu";
 import { sessionFileOf, type FileLink } from "@/lib/filelink";
 import { ago } from "@/lib/sessionmeta";
 import { groupTools } from "@/lib/toolview";
-import { tailStart } from "@/lib/transcripttail";
+import { tailStart, turnsToShow } from "@/lib/transcripttail";
+import { reviewedTurn } from "@/lib/sessionviews";
 import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 import { toast } from "vue-sonner";
@@ -129,6 +130,37 @@ onMounted(() => {
   }
 });
 onActivated(() => pinned.value && toEnd());
+// the turn the Review goes to (‹ ›, the row of turns, opening by itself) comes into view here, drawn first if it was
+// among the older turns; the Transcript only moves when its card is out of sight, and then stops following the agent
+const inReview = computed(reviewedTurn);
+// also when the Transcript comes back from behind a maximized pane (it had no height to scroll then)
+watch([inReview, () => editor.view.maximized], ([seq, maximized]) => reveal(seq, maximized));
+// a turn older than the conversation loaded so far: the older part is asked for, and the card shown once it is there
+const waitingFor = ref<number>();
+watch(() => store.partial[store.selectedId ?? ""], (from) => {
+  if (from === undefined && waitingFor.value !== undefined && waitingFor.value === inReview.value) void reveal(waitingFor.value, editor.view.maximized);
+});
+watch(() => store.selectedId, () => (waitingFor.value = undefined));
+async function reveal(seq: number | undefined, maximized: boolean) {
+  waitingFor.value = undefined;
+  if (seq === undefined || maximized) return;
+  const i = allBlocks.value.findIndex((b) => b.kind === "item" && b.item.kind === "changes" && b.item.seq === seq);
+  if (i < 0) {
+    if (store.partial[store.selectedId ?? ""] !== undefined) {
+      waitingFor.value = seq;
+      store.loadEarlier();
+    }
+    return;
+  }
+  shownTurns.value = Math.max(shownTurns.value, turnsToShow(allBlocks.value, i));
+  await nextTick();
+  const el = box.value, card = el?.querySelector<HTMLElement>(`[data-turn="${seq}"]`);
+  if (!el || !card || !el.clientHeight) return;
+  const a = el.getBoundingClientRect(), b = card.getBoundingClientRect();
+  if (b.top >= a.top && b.bottom <= a.bottom) return;
+  pinned.value = false;
+  el.scrollTop += b.top - a.top - Math.max(0, (el.clientHeight - b.height) / 3);
+}
 onBeforeUnmount(() => watcher?.disconnect());
 const loadingLabel = computed(() => {
   const load = store.loading;

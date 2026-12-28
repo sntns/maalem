@@ -1,4 +1,4 @@
-import { forbidden, notFound } from "@maalem/protocol";
+import { foldTurnsSeen, forbidden, invalid, notFound } from "@maalem/protocol";
 import { randomUUID } from "node:crypto";
 import type { ClientMessage, CommentStatus, ReviewComment, UserInfo } from "@maalem/protocol";
 import { can } from "./auth.js";
@@ -10,8 +10,10 @@ export interface ReviewTarget {
   title: string;
   state: string;
   reviewOf?: string | undefined;
+  /** The session's log (read only). */
+  events: readonly { seq: number; kind: string; data: unknown }[];
   diff(): Promise<{ mount: string; diff: string }[]>;
-  note(kind: "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested", data: Record<string, unknown>): void;
+  note(kind: "review_comment" | "review_comment_deleted" | "review_comment_status" | "review_requested" | "turns_seen", data: Record<string, unknown>): void;
   prompt(text: string, onAccepted?: () => void, by?: string): Promise<void>;
 }
 
@@ -42,6 +44,9 @@ export interface ReviewDeps<S extends ReviewTarget, R extends Reviewer> {
   newId?(): string;
 }
 
+/** From when a person's turns count as unread: not before the turn-by-turn review began, nor before the account. */
+export const turnsSeenFrom = (began: number, user: { createdAt: number }) => Math.max(began, user.createdAt);
+
 const busy = (s: { state: string }) => s.state === "working" || s.state === "waiting-approval";
 
 /**
@@ -52,13 +57,28 @@ const busy = (s: { state: string }) => s.state === "working" || s.state === "wai
 export class ReviewService<S extends ReviewTarget, R extends Reviewer> {
   constructor(private readonly d: ReviewDeps<S, R>) {}
 
+  /**
+   * The person read these turns (`seen`), or wants to read them again. Only turns of this session that answered a prompt
+   * count (`turn_changes` not `outside`), and only those whose state changes for this person: nothing changing writes nothing.
+   */
+  markTurnsSeen(s: S, me: UserInfo, seqs: number[], seen: boolean): void {
+    if (s.reviewOf) throw forbidden("a reviewer agent's session has no turns to read");
+    const turns = new Set(s.events.filter((e) => e.kind === "turn_changes" && !(e.data as { outside?: boolean } | null)?.outside).map((e) => e.seq));
+    const already = foldTurnsSeen(s.events, me.id);
+    const changed = [...new Set(seqs)].filter((q) => turns.has(q) && already.has(q) !== seen);
+    if (!changed.length) return;
+    s.note("turns_seen", { seqs: changed, by: me.id, ...(seen ? {} : { seen: false }) });
+  }
+
   add(s: S, me: UserInfo, m: Extract<ClientMessage, { t: "comment_add" }>): void {
+    if (m.turn !== undefined && !s.events.some((e) => e.seq === m.turn && e.kind === "turn_changes")) throw invalid("not a turn of this session");
+    const turn = m.turn !== undefined ? { turn: m.turn } : {};
     this.d.comments.insert({
       id: (this.d.newId ?? randomUUID)(), session: s.id, path: m.path, side: m.side, line: m.line, lineText: m.lineText,
-      text: m.text, status: "open", createdAt: (this.d.now ?? Date.now)(), author: me.id,
+      text: m.text, status: "open", createdAt: (this.d.now ?? Date.now)(), author: me.id, ...turn,
     });
     this.d.commentsChanged(s.id);
-    s.note("review_comment", { path: m.path, line: m.line, side: m.side, text: m.text.slice(0, 500), by: me.id });
+    s.note("review_comment", { path: m.path, line: m.line, side: m.side, text: m.text.slice(0, 500), by: me.id, ...turn });
   }
 
   remove(s: S, me: UserInfo, id: string): void {
@@ -88,7 +108,7 @@ export class ReviewService<S extends ReviewTarget, R extends Reviewer> {
     if (!open.length && !general?.trim()) throw new Error("no open review comment to send");
     if (busy(s)) throw new Error("the agent is busy: send the review when the turn ends");
     const ids = open.map((c) => c.id);
-    return s.prompt(formatReview(open, general), () => {
+    return s.prompt(formatReview(open, general, turnRequests(s.events)), () => {
       this.d.comments.setStatus(s.id, ids, "sent");
       this.d.commentsChanged(s.id);
     }, me.id);
@@ -112,4 +132,16 @@ export class ReviewService<S extends ReviewTarget, R extends Reviewer> {
     await reviewer.prompt(formatReviewerPrompt(parts, s.title), undefined, me.id);
     return reviewer;
   }
+}
+
+/** For each turn (`turn_changes` seq), the request it answered: the last prompt before it (a deleted line is named by it). */
+export function turnRequests(events: ReviewTarget["events"]): Map<number, string> {
+  const out = new Map<number, string>();
+  let last: string | undefined;
+  for (const e of events) {
+    if (e.kind === "user_prompt") last = (e.data as { text?: unknown } | null)?.text as string | undefined;
+    // a change outside a prompt answered none: its deleted lines are "of the previous version"
+    else if (e.kind === "turn_changes" && typeof last === "string" && !(e.data as { outside?: boolean } | null)?.outside) out.set(e.seq, last);
+  }
+  return out;
 }

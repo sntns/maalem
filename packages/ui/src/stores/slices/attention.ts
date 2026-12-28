@@ -40,7 +40,8 @@ export function createAttention(d: {
   const { send, auth, connected, currentDaemon, sessions, wsSessions, handoffs, tasks, workspaces, workspace, selectedId, view, lastTurnEnd, setting, openWorkspace, switchDaemon } = d;
   const { relay, chosen: chosenDaemon, refreshDaemons } = d.relay;
   // Attention inbox: a view of session state (lib/attention.ts). What the human has looked at is remembered per browser.
-  const { seenAt, lastVisit, touchVisit, markSeen } = createSeen(localStorage);
+  // also what the Review was offered for (lib/turnreview.ts): the same per-browser memory
+  const { seenAt, lastVisit, touchVisit, markSeen, turnOffered, markOffered } = createSeen(localStorage);
   addEventListener("blur", touchVisit);
   addEventListener("pagehide", touchVisit);
   setInterval(() => document.hasFocus() && touchVisit(), 30_000);
@@ -166,5 +167,5 @@ export function createAttention(d: {
       if (ok) for (const i of show) void showNotification(`Maalem — ${i.title}`, i, ATTENTION_LABEL[i.kind], names, onNotification);
     });
   });
-  return { attention, everywhere, markSeen, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer };
+  return { attention, everywhere, markSeen, turnOffered, markOffered, notificationOpened, elsewhereCount, elsewhere, openElsewhere, answer };
 }

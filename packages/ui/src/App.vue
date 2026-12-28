@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { dark, setTheme, type ThemeChoice } from "@/lib/theme";
-import { ChevronsUpDown, GitBranch, ShieldCheck } from "@lucide/vue";
 import { ChevronLeft } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 
@@ -9,16 +8,17 @@ import RelayDaemons from "@/components/RelayDaemons.vue";
 import PageContent from "@/components/PageContent.vue";
 import WorkspaceGate from "@/components/WorkspaceGate.vue";
 import { gated } from "@/lib/gate";
-import RenameField from "@/components/RenameField.vue";
 import SessionSidebar from "@/components/SessionSidebar.vue";
 import SessionLinks from "@/components/SessionLinks.vue";
 import SessionMessages from "@/components/SessionMessages.vue";
-import StateBadge from "@/components/StateBadge.vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import ContextMenu from "@/components/ContextMenu.vue";
 import { Toaster } from "@/components/ui/sonner";
-import EditorNode from "@/components/EditorNode.vue";
+import SessionHeader from "@/components/SessionHeader.vue";
+import SessionPane from "@/components/SessionPane.vue";
+import SessionPalette from "@/components/SessionPalette.vue";
+import SessionPanel from "@/components/SessionPanel.vue";
 import ActivityBar from "@/components/ActivityBar.vue";
 import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
@@ -26,11 +26,13 @@ import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useAppBackLayers } from "@/lib/backlayers";
 import { lightbox } from "@/lib/lightbox";
-import { activate, visibleItems } from "@/lib/activity";
-import { panelFits, sidebarOpen } from "@/lib/layout";
-import { showSessions, watchAgentOptions } from "@/lib/newsession";
+import { activate, showSidePanel, sidePanelShown, visibleItems } from "@/lib/activity";
+import { columnWidth, escapeRestoresPane, panelFits, sidebarOpen } from "@/lib/layout";
+import { watchAgentOptions } from "@/lib/newsession";
 import { watchPreviewEntries } from "@/lib/preview";
-import { sessionActions } from "@/lib/sessionactions";
+import { watchTurnReview } from "@/lib/turnreview";
+import { askNewSession } from "@/lib/newsession";
+import { inDesktopApp, isMac } from "@/lib/titlebar";
 import { wizardDismissed, wizardOpen } from "@/lib/onboarding";
 import { useEditor } from "@/stores/editor";
 import { setLocale } from "@/i18n";
@@ -40,6 +42,7 @@ import { useI18n } from "vue-i18n";
 const store = useMaalem();
 watchPreviewEntries();
 watchAgentOptions();
+watchTurnReview();
 const { t } = useI18n();
 const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
@@ -52,7 +55,7 @@ watch(
   () => store.notificationOpened,
   (n) => {
     if (!n) return;
-    editor.openPanel("transcript"); // where the question and its answers are
+    editor.showTranscript(); // where the question and its answers are
     store.openAttention(n.session);
   },
 );
@@ -66,7 +69,7 @@ watch(
   { immediate: true },
 );
 const startOpen = sidebarOpen.value; // a bar left hidden starts hidden
-const panelShown = computed(() => sidebarOpen.value && panelFits(store.view.kind));
+const panelShown = computed(() => sidePanelShown()); // a maximized pane folds it without forgetting it was docked
 function syncPanel() {
   // already in that state when the panel itself was dragged shut or open
   try {
@@ -78,6 +81,72 @@ function syncPanel() {
 }
 watch(panelShown, syncPanel);
 watch(side, (p) => p && void nextTick(syncPanel)); // drawn again (a phone's width and back, another daemon): it starts from its first size
+// the pane at the right of the Transcript: its width is the person's (only what they drag is remembered), shut when it has nothing to show
+const paneWidth = columnWidth("pane", 560);
+// only a width the person settles on is remembered: the one at the end of a drag, unless that drag folded the Transcript (maximized)
+let lastPanePx = 0;
+// the splitter also folds and sizes panels on its own (before the page is measured): only a drag of the handle is the person's
+const handleDragging = ref(false);
+function paneDrag(on: boolean) {
+  const ended = handleDragging.value && !on;
+  handleDragging.value = on;
+  if (ended && lastPanePx && !editor.view.maximized) paneWidth.value = Math.round(lastPanePx);
+}
+// a drag always ends with the pointer going up, even when the splitter does not say so (or the handle was redrawn meanwhile)
+const dragOver = () => setTimeout(() => paneDrag(false));
+const pane = ref<{ collapse: () => void; expand: () => void; resize: (size: number) => void; isCollapsed: boolean }>();
+const paneShown = computed(() => !!store.selected && editor.view.open);
+function syncPane() {
+  try {
+    if (!paneShown.value) pane.value?.collapse();
+    else if (pane.value?.isCollapsed !== false) pane.value?.resize(paneWidth.value); // back at the width the person gave it
+  } catch {
+    /* nothing to do */
+  }
+}
+watch(paneShown, syncPane);
+watch(pane, (p) => p && void nextTick(syncPane));
+// the person's width, or less when the window leaves the Transcript less than its minimum (a quarter of the row)
+const TRANSCRIPT_MIN = 0.25;
+function paneRoom() {
+  const row = document.getElementById("pane")?.parentElement?.getBoundingClientRect().width ?? 0;
+  return row ? Math.max(320, Math.min(paneWidth.value, Math.floor(row * (1 - TRANSCRIPT_MIN)) - 2)) : paneWidth.value;
+}
+// maximized, the pane takes the Transcript's place (and the side panel's, see panelShown); dragging the Transcript shut does the same
+const transcript = ref<{ collapse: () => void; expand: () => void }>();
+function syncMaximized() {
+  try {
+    if (editor.view.maximized) transcript.value?.collapse();
+    else {
+      // the pane first: a Transcript folded by a drag has no size to go back to, the room the pane gives back is it
+      pane.value?.resize(paneRoom());
+      transcript.value?.expand();
+    }
+  } catch {
+    /* nothing to do */
+  }
+}
+watch(() => editor.view.maximized, syncMaximized);
+watch(transcript, (p) => p && void nextTick(syncMaximized));
+// Escape gives the Transcript back, unless it is for a field or for something on top (an open menu stops it before it gets here)
+function onEscape(e: KeyboardEvent) {
+  if (e.key !== "Escape") return;
+  const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']");
+  const overlay = !!lightbox.value || !!document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']");
+  if (escapeRestoresPane({ maximized: editor.view.maximized, inField, overlay })) editor.setMaximized(false);
+}
+// a narrower window squeezes the pane; a wider one gives it back the width the person chose
+// (after the splitter has laid itself out for the new width, which it does on its own resize observer)
+let regainTimer: ReturnType<typeof setTimeout> | undefined;
+const regainPaneWidth = () => {
+  clearTimeout(regainTimer);
+  regainTimer = setTimeout(() => {
+    if (!paneShown.value) return;
+    if (editor.view.maximized) return;
+    pane.value?.resize(paneRoom());
+    transcript.value?.expand(); // a narrow window may have folded it
+  }, 150);
+};
 const onKey = (e: KeyboardEvent) => {
   // ⌘/Ctrl + 1…9: the n-th icon of the activity bar
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
@@ -93,9 +162,17 @@ const onKey = (e: KeyboardEvent) => {
     store.showSettings();
     return;
   }
+  // ⌘/Ctrl + N: a new session; only in the desktop app, a browser keeps it for a new window
+  if (inDesktopApp && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "n") {
+    e.preventDefault();
+    askNewSession();
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
-    if (panelFits(store.view.kind)) sidebarOpen.value = !sidebarOpen.value; // the other pages have no side panel
+    if (!panelFits(store.view.kind)) return; // the other pages have no side panel
+    if (editor.view.maximized) showSidePanel(); // it was only folded for the pane
+    else sidebarOpen.value = !sidebarOpen.value;
   }
 };
 watch(() => store.setting<ThemeChoice>("ui.theme"), (choice) => choice && setTheme(choice), { immediate: true });
@@ -113,8 +190,16 @@ watch(
 onMounted(() => {
   store.init();
   addEventListener("keydown", onKey);
+  addEventListener("resize", regainPaneWidth);
+  document.addEventListener("keydown", onEscape, true);
+  addEventListener("pointerup", dragOver);
 });
-onBeforeUnmount(() => removeEventListener("keydown", onKey));
+onBeforeUnmount(() => {
+  removeEventListener("keydown", onKey);
+  removeEventListener("resize", regainPaneWidth);
+  document.removeEventListener("keydown", onEscape, true);
+  removeEventListener("pointerup", dragOver);
+});
 </script>
 
 <template>
@@ -127,6 +212,7 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
       <Button size="sm" variant="secondary" @click="reloadPage">{{ t("app.reload") }}</Button>
     </div>
     <ContextMenu />
+    <SessionPalette v-if="store.workspace" />
     <div v-if="store.auth === 'checking'" class="grid h-full place-items-center text-sm text-muted-foreground">{{ store.unreachable ? t("app.unreachable") : "…" }}</div>
     <RelayDaemons v-else-if="store.auth === 'daemons'" />
     <LoginView v-else-if="store.auth === 'anonymous'" />
@@ -160,27 +246,15 @@ onBeforeUnmount(() => removeEventListener("keydown", onKey));
         <PageContent v-if="store.view.kind !== 'session'" />
         <WorkspaceGate v-else-if="gated(store)" />
         <main v-else class="flex h-full min-h-0 flex-col">
-          <header v-if="store.selected" class="window-bar flex min-w-0 items-center gap-2 border-b px-3 py-1 text-xs">
-            <RenameField v-if="store.renaming === store.selected.id" :key="store.selected.id" />
-            <span v-else data-no-drag class="min-w-0 truncate text-sm font-semibold" :title="t('app.renameTitle', { title: store.selected.title })" @dblclick="store.renaming = store.selected.id">{{ store.selected.title }}</span>
-            <!-- the list is the side panel: hidden, this brings it back -->
-            <Button v-if="!panelShown" size="sm" variant="ghost" class="size-6 shrink-0 p-0" :title="t('activityBar.changeSessionShort')" :aria-label="t('activityBar.changeSessionShort')" @click="showSessions"><ChevronsUpDown class="size-3.5" /></Button>
-            <span v-if="store.selected.createdBy && store.selected.createdBy !== store.me?.id" class="hidden truncate text-muted-foreground xl:inline">{{ t("app.by", { name: store.userName(store.selected.createdBy) }) }}</span>
-            <!-- everything on the right gives way before it can overlap the title -->
-            <div class="ml-auto flex min-w-0 items-center justify-end gap-2 overflow-hidden">
-              <StateBadge :state="store.selected.state" class="shrink-0" />
-              <span class="flex min-w-0 items-center gap-1 font-mono" :title="store.selected.cwd">
-                <GitBranch class="size-3 shrink-0" /><span class="truncate">{{ store.selected.mounts[0]?.branch }}</span>
-                <span v-if="store.selected.mounts.length > 1" class="hidden truncate 2xl:inline"> · {{ store.selected.mounts.map((m) => m.name).join(" + ") }}</span>
-              </span>
-              <span v-if="store.meta.confinement?.mode === 'files'" class="flex shrink-0 items-center gap-1 text-emerald-500" :title="t('app.confinedTitle', { writable: store.meta.confinement.writable?.join(', ') ?? '', denyRead: store.meta.confinement.denyRead?.join(', ') ?? '' })"><ShieldCheck class="size-3.5" />{{ t("app.confined") }}</span>
-              <Button v-for="a in sessionActions(store, store.selected)" :key="a.key" size="sm" :variant="a.strong ? 'outline' : 'ghost'" :class="a.strong ? 'h-6 shrink-0' : 'h-6 shrink-0 px-2'" :title="a.title" :aria-pressed="a.pressed" @click="a.run()"><component :is="a.icon" class="size-3.5" /> {{ a.label }}<span v-if="a.count" class="tabular-nums">· {{ a.count }}</span></Button>
-            </div>
-          </header>
+          <SessionHeader v-if="store.selected" />
           <div v-else class="window-empty" /><!-- no title to show: the bar goes on, and keeps the window's buttons off the tabs -->
           <SessionLinks />
           <SessionMessages />
-          <div class="min-h-0 flex-1"><EditorNode :node="editor.state.root" /></div>
+          <ResizablePanelGroup direction="horizontal" class="min-h-0 flex-1">
+            <ResizablePanel id="transcript" ref="transcript" :order="1" :min-size="TRANSCRIPT_MIN * 100" collapsible :collapsed-size="0" class="flex min-w-0 flex-col" @collapse="!editor.view.maximized && (handleDragging ? editor.setMaximized(true) : regainPaneWidth())" @expand="handleDragging && editor.view.maximized && editor.setMaximized(false)"><SessionPanel panel="transcript" /></ResizablePanel>
+            <ResizableHandle id="pane-handle" :with-handle="paneShown && !editor.view.maximized" :disabled="!paneShown || editor.view.maximized" :class="paneShown && !editor.view.maximized ? 'hover:bg-primary/60' : 'invisible w-0'" @dragging="paneDrag" />
+            <ResizablePanel id="pane" ref="pane" :order="2" size-unit="px" collapsible :collapsed-size="0" :default-size="paneShown ? paneWidth : 0" :min-size="320" :max-size="100000" class="flex min-w-0 flex-col" @resize="(px: number) => (lastPanePx = px)" @collapse="paneShown && editor.closePane()"><SessionPane /></ResizablePanel>
+          </ResizablePanelGroup>
         </main>
       </ResizablePanel>
     </ResizablePanelGroup>

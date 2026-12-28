@@ -123,6 +123,8 @@ export interface ReviewComment {
   line: number;
   /** The code line as it was when commented, so the comment can be re-anchored if lines move. */
   lineText: string;
+  /** Written on one turn's diff: the `seq` of that turn's `turn_changes` (its line numbers are that turn's). */
+  turn?: number;
   text: string;
   status: CommentStatus;
   createdAt: number;

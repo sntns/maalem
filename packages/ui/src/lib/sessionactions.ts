@@ -6,8 +6,8 @@ import { linksOpen } from "@/lib/history";
 import type { useMaalem } from "@/stores/maalem";
 
 /**
- * What can be done with a session from its own page. The desktop header draws these as buttons and the phone as a menu:
- * one list, so that an action added to one is on the other too.
+ * What can be done with a session from its own page, listed in its "⋯" menu on the desktop and on a phone alike
+ * (`sessionMenu`, lib/sessionmenu.ts): one list, so that an action added to one is on the other too.
  */
 export interface SessionAction {
   key: "race" | "links" | "history" | "continue" | "resume";

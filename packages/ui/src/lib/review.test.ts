@@ -49,3 +49,17 @@ describe("anchorComments", () => {
     expect(orphans).toHaveLength(1);
   });
 });
+
+describe("a deleted line commented on a turn", () => {
+  const onTurn = c({ id: "t", side: "old", line: 2, lineText: "const old = 2;", turn: 9 });
+  it("is placed on that turn's diff", () => {
+    expect(anchorComments(files, [onTurn], 9).at.get(lineKey("src/a.ts", idx("const old = 2;", "del")))?.[0]?.comment.id).toBe("t");
+  });
+  it("is not placed on another turn's diff or the session's, even on the same text", () => {
+    expect(anchorComments(files, [onTurn], 4).orphans.map((x) => x.id)).toEqual(["t"]);
+    expect(anchorComments(files, [onTurn]).orphans.map((x) => x.id)).toEqual(["t"]);
+  });
+  it("an added line commented on a turn still follows the code elsewhere", () => {
+    expect(anchorComments(files, [c({ turn: 9 })]).orphans).toEqual([]);
+  });
+});

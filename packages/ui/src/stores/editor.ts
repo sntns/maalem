@@ -1,23 +1,28 @@
 import { defineStore } from "pinia";
-import { ref, watch } from "vue";
-import { mobileDetail } from "@/lib/mobile";
+import { computed, ref, watch } from "vue";
+import { isMobile, mobileDetail } from "@/lib/mobile";
 import * as L from "@/lib/editorlayout";
 import { useMaalem } from "@/stores/maalem";
 
-/** The editor area of this window: tab groups and splits, remembered per workspace. */
+/** The session pane of this window (Review, the Aperçu, files beside the Transcript), remembered per workspace. */
 export const useEditor = defineStore("editor", () => {
   const maalem = useMaalem();
-  const state = ref<L.EditorState>(L.defaultState());
-  /** id of the tab being dragged, so every group can show where it would land */
-  const dragging = ref<string | null>(null);
+  const state = ref<L.PaneState>(L.defaultPane());
   const keyOf = (ws: string | undefined) => `maalem.layout.${ws ?? "none"}`;
 
-  // each workspace has its own arrangement
+  // each workspace has its own pane; layouts stored before the pane are migrated by `restorePane`
   watch(
     () => maalem.workspace?.id,
     (ws) => {
       const saved = localStorage.getItem(keyOf(ws));
-      state.value = saved ? L.restore(JSON.parse(saved)) : L.defaultState();
+      let stored: unknown = null;
+      try {
+        stored = saved ? JSON.parse(saved) : null;
+      } catch {
+        /* a damaged entry: start from an empty pane rather than fail to open the page */
+      }
+      state.value = stored ? L.restorePane(stored) : L.defaultPane();
+      if (isMobile.value) L.closePane(state.value); // a phone opens a session on its Transcript, whatever a desktop left open
     },
     { immediate: true },
   );
@@ -30,13 +35,24 @@ export const useEditor = defineStore("editor", () => {
     { deep: true },
   );
 
-  /** Any open from the outside brings the editor back in front of the other pages (team, task…). */
+  /** What the pane draws for the selected session (never open with nothing to show). */
+  const view = computed(() => L.paneView(state.value, maalem.selectedId));
+  /** The tab on screen in the pane, if the pane is. */
+  const shownTab = computed(() => (view.value.open ? view.value.tabs.find((t) => t.id === view.value.active) : undefined));
+
+  /** Any open from the outside brings the session page back in front of the other pages (team, task…). */
   const front = () => (maalem.view = { kind: "session" });
-  const open = (spec: L.TabSpec, groupId?: string) => {
+  const open = (spec: L.PaneSpec) => {
     front();
-    return L.openTab(state.value, spec, groupId);
+    return L.openInPane(state.value, spec);
   };
-  const openPanel = (panel: L.Panel, groupId?: string) => open({ kind: "panel", panel }, groupId);
+  /** The Transcript is the page itself: showing it only takes away what covers it (a phone shows one thing at a time). */
+  const showTranscript = () => {
+    front();
+    if (isMobile.value) L.closePane(state.value);
+    else L.setMaximized(state.value, false);
+  };
+  const openPanel = (panel: L.Panel) => (panel === "transcript" ? showTranscript() : open({ kind: "panel", panel }));
   /** A line to bring into view in a file tab (from a search hit). `n` makes asking twice for the same line work. */
   const reveal = ref<{ scope: "repo" | "session"; owner: string; path: string; line: number; n: number } | null>(null);
   let revealCount = 0;
@@ -67,27 +83,20 @@ export const useEditor = defineStore("editor", () => {
 
   return {
     state,
-    dragging,
+    view,
+    shownTab,
     open,
     openPanel,
+    showTranscript,
     reveal,
     openRepoFile,
     openSessionFile,
     reading,
     openDocument,
-    activate: (g: string, t: string) => L.activate(state.value, g, t),
-    close: (t: string) => L.closeTab(state.value, t),
-    closeOthers: (t: string) => L.closeOthers(state.value, t),
-    move: (t: string, g: string, i?: number) => L.moveTab(state.value, t, g, i),
-    split: (g: string, side: L.Side, t: string) => L.splitTab(state.value, g, side, t),
-    /** Show a view (or file) in a new group next to `g`: opens it first when it is not open anywhere. */
-    openBeside: (g: string, side: L.Side, spec: L.TabSpec) => {
-      const tab = L.openTab(state.value, spec, g);
-      L.splitTab(state.value, g, side, tab.id);
-    },
-    /** Close every tab of a group, which removes the group when it is not the last one. */
-    closeGroup: (g: string) => L.closeGroup(state.value, g),
-    groupCount: () => L.groups(state.value.root).length,
-    reset: () => (state.value = L.defaultState()),
+    activate: (t: string) => L.activatePaneTab(state.value, t),
+    close: (t: string) => L.closePaneTab(state.value, t, maalem.selectedId),
+    closeOthers: (t: string) => L.closeOtherPaneTabs(state.value, t, maalem.selectedId),
+    closePane: () => L.closePane(state.value),
+    setMaximized: (on: boolean) => L.setMaximized(state.value, on),
   };
 });

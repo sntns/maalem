@@ -27,7 +27,6 @@ export const coreFr = {
     review: "Review",
     preview: "Aperçu",
     files: "Fichiers",
-    branch: "Branche : {branch}",
   },
   composer: {
     busy: "L’agent travaille… votre message sera mis en file d'attente",

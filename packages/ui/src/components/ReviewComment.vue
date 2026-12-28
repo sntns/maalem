@@ -29,6 +29,8 @@ const action = "flex shrink-0 items-center gap-1 self-start whitespace-nowrap ro
       <p v-if="orphan" class="truncate font-mono text-muted-foreground">{{ c.path }}:{{ c.line }} · {{ c.lineText.trim() }}</p>
       <p v-if="c.author" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(c.author) }}</p>
       <p :class="cn('whitespace-pre-wrap break-words', orphan && 'text-sm')">{{ c.text }}</p>
+      <!-- more about it, e.g. the turn a deleted line belongs to -->
+      <slot />
       <p v-if="moved" class="mt-0.5 text-[0.6875rem] text-muted-foreground">{{ t("diffView.lineMoved", { line: c.line }) }}</p>
     </div>
     <Badge variant="outline" class="h-5 text-[0.625rem]">{{ t(look[2]) }}</Badge>

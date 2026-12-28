@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { MIGRATIONS, type MountRow, type SessionRow, Store } from "./store.js";
@@ -83,6 +83,41 @@ describe("migration v17", () => {
     const store = new Store(dir);
     expect(store.governance.listRules().map((r) => r.id)).toEqual(["kept"]);
     expect(() => store.governance.addRule(rule("z", "gone"))).toThrow();
+    store.close();
+  });
+});
+
+describe("when the turn-by-turn review began", () => {
+  test("is recorded once, when the data first gets this version, and kept across restarts", () => {
+    const dir = tmp();
+    const before = Date.now();
+    const first = new Store(dir);
+    const at = first.settings.turnsSeenFrom();
+    first.close();
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
+    const again = new Store(dir);
+    expect(again.settings.turnsSeenFrom()).toBe(at);
+    again.close();
+  });
+});
+
+describe("migration v19", () => {
+  test("data from before gets its copy kept and the time the turn-by-turn review began", () => {
+    const dir = tmp();
+    const old = new Database(path.join(dir, "maalem.db"), { create: true });
+    old.exec("PRAGMA foreign_keys = ON;");
+    for (let v = 0; v < 18; v++) {
+      const m = MIGRATIONS[v]!;
+      if (typeof m === "string") old.exec(m);
+      else m(old);
+    }
+    old.exec("PRAGMA user_version = 18");
+    old.close();
+    const before = Date.now();
+    const store = new Store(dir);
+    expect(existsSync(path.join(dir, "maalem.db.before-v18"))).toBe(true);
+    expect(store.settings.turnsSeenFrom()).toBeGreaterThanOrEqual(before);
     store.close();
   });
 });

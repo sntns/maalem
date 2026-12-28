@@ -43,8 +43,8 @@ export type TranscriptItem =
       reason?: string;
     }
   | { kind: "plan"; key: string; entries: { content: string; status: string }[] }
-  /** The files a turn changed, or what changed outside one (`outside`); `seq` is the log entry's, to ask for its diff. */
-  | { kind: "changes"; key: string; seq: number; parts: TurnPart[]; outside: boolean }
+  /** The files a turn changed, or what changed outside one (`outside`); `seq` is the log entry's, to ask for its diff; `ts` is when the picture was taken. */
+  | { kind: "changes"; key: string; seq: number; ts: number; parts: TurnPart[]; outside: boolean }
   | { kind: "note"; key: string; text: string; tone?: "error" | "warn"; /** a button the reader can press on this note */ action?: "continue" | "login"; /** the logins the agent offers (action "login") */ logins?: { id: string; name: string }[]; /** where a login stands (the notes `auth_login` writes) */ login?: "started" | "output" | "done" | "failed" }
   /** Something the agent runtime says about itself (not the model): shown small and dismissible. */
   | { kind: "notice"; key: string; title: string; url?: string };
@@ -250,7 +250,7 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       }
       case "turn_changes":
         if (!d.outside) streaming = null;
-        out.push({ kind: "changes", key, seq: ev.seq, parts: (d.parts ?? []) as TurnPart[], outside: !!d.outside });
+        out.push({ kind: "changes", key, seq: ev.seq, ts: ev.ts, parts: (d.parts ?? []) as TurnPart[], outside: !!d.outside });
         break;
       case "turn_end":
         streaming = null;

@@ -1,5 +1,6 @@
 import { forbidden, notFound, validateSetting } from "@maalem/protocol";
 import { can } from "../auth.js";
+import { turnsSeenFrom } from "../review-service.js";
 import type { Handlers } from "./types.js";
 
 /** People, settings, and the hand-over to extensions. */
@@ -12,7 +13,8 @@ export const teamHandlers: Handlers<"user_create" | "user_update" | "user_rotate
   user_update(m, { app, me }) {
     app.team.update(me, m.id, { name: m.name, email: m.email, role: m.role });
     app.pushUsers();
-    for (const [w, u] of app.who) if (u.id === m.id) app.send(w, { t: "me", user: app.store.users.getUser(m.id)! });
+    const user = app.store.users.getUser(m.id)!;
+    for (const [w, u] of app.who) if (u.id === m.id) app.send(w, { t: "me", user, turnsSeenFrom: turnsSeenFrom(app.store.settings.turnsSeenFrom(), user) });
   },
   user_rotate(m, { app, me, ws, reply }) {
     const token = app.team.rotate(me, m.id);

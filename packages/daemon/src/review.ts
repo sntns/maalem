@@ -3,7 +3,8 @@ import type { ReviewComment } from "@maalem/protocol";
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 
 /** Turn comments (and an optional general remark) into one prompt for the agent. */
-export function formatReview(comments: ReviewComment[], general = ""): string {
+/** `requests`: for a turn's seq, the prompt it answered (a line deleted in that turn is named by it; the agent knows no turn numbers). */
+export function formatReview(comments: ReviewComment[], general = "", requests: ReadonlyMap<number, string> = new Map()): string {
   const out: string[] = ["Code review of your changes. Address each comment below, then tell me what you changed.", ""];
   if (general.trim()) out.push(general.trim(), "");
   const byFile = new Map<string, ReviewComment[]>();
@@ -11,7 +12,10 @@ export function formatReview(comments: ReviewComment[], general = ""): string {
   for (const [path, list] of [...byFile].sort(([a], [b]) => a.localeCompare(b))) {
     out.push(`## ${path}`, "");
     for (const c of [...list].sort((a, b) => a.line - b.line)) {
-      const where = c.side === "old" ? `line ${c.line} of the previous version (deleted line)` : `line ${c.line}`;
+      const asked = c.turn !== undefined ? requests.get(c.turn) : undefined;
+      const where = c.side !== "old" ? `line ${c.line}`
+        : asked !== undefined ? `line ${c.line} of the version before you answered "${oneLine(asked)}" (a line you deleted then)`
+        : `line ${c.line} of the previous version (deleted line)`;
       const f = fence(c.lineText);
       out.push(`- ${where}:`, `  ${f}`, `  ${c.lineText}`, `  ${f}`, `  → ${c.text.trim().replace(/\n/g, "\n    ")}`, "");
     }
@@ -49,4 +53,10 @@ export function formatReviewerPrompt(parts: { mount: string; diff: string }[], t
     "",
     blocks.length ? blocks.join("\n\n") : "(the diff is empty: there is nothing to review)",
   ].join("\n");
+}
+
+/** A request quoted on one line, cut short. */
+function oneLine(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > 80 ? `${t.slice(0, 79)}…` : t;
 }

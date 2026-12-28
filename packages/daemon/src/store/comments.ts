@@ -6,20 +6,20 @@ export class CommentRepo extends Repo {
   insertComment(c: ReviewComment): void {
     this.db
       .query(
-        `INSERT INTO comments (id, session_id, path, side, line, line_text, text, status, created_at, sent_at, author)
-         VALUES ($id, $session, $path, $side, $line, $lineText, $text, $status, $createdAt, $sentAt, $author)`,
+        `INSERT INTO comments (id, session_id, path, side, line, line_text, text, status, created_at, sent_at, author, turn_seq)
+         VALUES ($id, $session, $path, $side, $line, $lineText, $text, $status, $createdAt, $sentAt, $author, $turn)`,
       )
-      .run(toParams({ sentAt: null, author: null, ...c }));
+      .run(toParams({ sentAt: null, author: null, turn: null, ...c }));
   }
 
   listComments(sessionId: string): ReviewComment[] {
     const rows = this.db.query("SELECT * FROM comments WHERE session_id = $s ORDER BY created_at, rowid").all({ $s: sessionId }) as {
       id: string; session_id: string; path: string; side: "old" | "new"; line: number; line_text: string; text: string;
-      status: CommentStatus; created_at: number; sent_at: number | null; author: string | null;
+      status: CommentStatus; created_at: number; sent_at: number | null; author: string | null; turn_seq: number | null;
     }[];
     return rows.map((r) => ({
       id: r.id, session: r.session_id, path: r.path, side: r.side, line: r.line, lineText: r.line_text, text: r.text,
-      status: r.status, createdAt: r.created_at, ...(r.sent_at != null ? { sentAt: r.sent_at } : {}), ...(r.author ? { author: r.author } : {}),
+      status: r.status, createdAt: r.created_at, ...(r.sent_at != null ? { sentAt: r.sent_at } : {}), ...(r.author ? { author: r.author } : {}), ...(r.turn_seq != null ? { turn: r.turn_seq } : {}),
     }));
   }
 

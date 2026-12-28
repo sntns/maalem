@@ -20,4 +20,10 @@ export class SettingsRepo extends Repo {
     if (value === null) this.db.query("DELETE FROM settings WHERE scope = ? AND owner = ? AND key = ?").run(scope, owner, key);
     else this.db.query("INSERT INTO settings (scope, owner, key, value) VALUES (?, ?, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value").run(scope, owner, key, JSON.stringify(value));
   }
+
+  /** When the turn-by-turn review began on this data (written by the migration that brought it): older turns count as read. */
+  turnsSeenFrom(): number {
+    const row = this.db.query("SELECT value FROM daemon_meta WHERE key = 'turns_seen_from'").get() as { value: string } | null;
+    return row ? Number(JSON.parse(row.value)) || 0 : 0;
+  }
 }

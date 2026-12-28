@@ -1,5 +1,5 @@
 import { t } from "@/i18n";
-import type { HandoffInfo, PendingAsk, SessionSummary } from "@maalem/protocol";
+import type { HandoffInfo, PendingAsk, SessionState, SessionSummary } from "@maalem/protocol";
 
 /** Why a session needs the human, most urgent first. */
 export type AttentionKind = "approval" | "error" | "handoff" | "done";
@@ -105,3 +105,60 @@ export const ATTENTION_LABEL: Record<AttentionKind, string> = {
     return t("attention.done");
   },
 };
+
+/** The colour a session is drawn with (rail pastilles, palette): what it is doing, or what it waits on. */
+export type SessionTone = "waiting" | "error" | "working" | "done" | "idle";
+
+/** The tone of a state alone (the state badge): what the session waits on is not in it. */
+export function stateTone(state: SessionState): SessionTone {
+  if (state === "waiting-approval") return "waiting";
+  if (state === "failed") return "error";
+  if (state === "working" || state === "starting") return "working";
+  return "idle";
+}
+
+/** A session's tone; `item` is its entry in `attentionItems`, if it has one. */
+export function sessionTone(s: SessionSummary, item?: AttentionItem): SessionTone {
+  if (item?.kind === "approval" || item?.kind === "handoff" || s.state === "waiting-approval" || s.pendingApprovals > 0) return "waiting";
+  if (item?.kind === "error") return "error";
+  const tone = stateTone(s.state);
+  return tone === "idle" && item?.kind === "done" ? "done" : tone;
+}
+
+/** How each tone is drawn, the only place its colours are chosen: a dot (`dot`) or an icon (`text`). */
+export const TONE_CLASS: Record<SessionTone, { dot: string; text: string }> = {
+  waiting: { dot: "bg-amber-400", text: "text-amber-300" },
+  error: { dot: "bg-red-500", text: "text-red-400" },
+  working: { dot: "bg-sky-400", text: "text-sky-400" },
+  done: { dot: "bg-emerald-500", text: "text-emerald-400" },
+  idle: { dot: "bg-muted-foreground/50", text: "text-muted-foreground" },
+};
+
+/** The sessions of the rail (the side panel hidden): the open ones but reviewers, in the order given; the selected one always. */
+export function railSessions(sessions: SessionSummary[], selectedId = ""): SessionSummary[] {
+  return sessions.filter((s) => s.id === selectedId || (s.state !== "closed" && !s.reviewOf));
+}
+
+export type PaletteSection = { key: "attention" | "running" | "others"; sessions: SessionSummary[] };
+
+/** Lower case, without accents: "Échap" matches "echap". */
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/**
+ * The session palette: what waits on the person first (in the inbox's order), then the sessions at work,
+ * then the others in the order given. Closed sessions are left out; `query` filters titles. Empty sections are dropped.
+ */
+export function paletteSections(sessions: SessionSummary[], items: AttentionItem[], query = ""): PaletteSection[] {
+  const q = fold(query.trim());
+  const listed = sessions.filter((s) => s.state !== "closed" && fold(s.title).includes(q));
+  const byId = new Map(listed.map((s) => [s.id, s]));
+  const attention = items.map((i) => byId.get(i.sessionId)).filter((s): s is SessionSummary => !!s);
+  const rest = listed.filter((s) => !attention.includes(s));
+  const running = rest.filter((s) => s.state === "working" || s.state === "starting");
+  const sections: PaletteSection[] = [
+    { key: "attention", sessions: attention },
+    { key: "running", sessions: running },
+    { key: "others", sessions: rest.filter((s) => !running.includes(s)) },
+  ];
+  return sections.filter((x) => x.sessions.length);
+}

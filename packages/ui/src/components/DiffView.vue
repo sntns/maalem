@@ -1,25 +1,31 @@
 <script setup lang="ts">
 import { DEFAULT_AGENT } from "@maalem/protocol";
-import AgentSelect from "./AgentSelect.vue";
-import { Bot, ChevronDown, FileDiff, GitMerge, MessageSquarePlus, Send } from "@lucide/vue";
-import { computed, nextTick, reactive, ref, shallowReactive, watch } from "vue";
+import { Bot, ChevronDown, MessageSquarePlus, Send } from "@lucide/vue";
+import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
 import DeliveryPanel from "./DeliveryPanel.vue";
-import ReviewScopeBar from "./ReviewScopeBar.vue";
+import ReviewBar from "./ReviewBar.vue";
 import ReviewTree from "./ReviewTree.vue";
+import TurnStrip from "./TurnStrip.vue";
 import SideColumn from "./SideColumn.vue";
 import DiffLines from "./DiffLines.vue";
 import WhenNear from "./WhenNear.vue";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type DiffFile, type DiffLine, parseDiff } from "@/lib/diff";
+import { type DiffFile, type DiffLine, parseDiff, STATUS_LETTER, statusColour } from "@/lib/diff";
 import { highlightDiffFile, type ThemedToken } from "@/lib/highlight";
 import { anchorComments, lineKey } from "@/lib/review";
 import ReviewComment from "./ReviewComment.vue";
+import { createDiffLoader } from "@/lib/diffloader";
+import { openTurn } from "@/lib/sessionviews";
+import { turnsByFile } from "@/lib/turns";
 import { isMobile } from "@/lib/mobile";
+import { cn } from "@/lib/utils";
+import { formatTag } from "@/i18n";
 import AgentIcon from "./AgentIcon.vue";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 const { t } = useI18n();
@@ -32,21 +38,27 @@ const seq = computed(() => (scope.value === "turn" ? store.reviewScope.seq ?? tu
 type Narrow = Awaited<ReturnType<typeof store.reviewDiff>> & { key: string };
 const narrow = ref<Narrow | null>(null);
 const narrowKey = computed(() => `${store.selectedId}:${scope.value}:${seq.value ?? ""}`);
-let asked = 0;
 // what was delivered changes what "not on the default branch yet" holds, with the worktree's diff unchanged
 const landed = computed(() => (store.selectedId ? (store.sessionDelivery[store.selectedId] ?? []).map((i) => i.state).join() : ""));
-watch(
-  [narrowKey, whole, landed],
-  async () => {
-    const id = store.selectedId;
-    if (!id || (scope.value === "turn" && !seq.value)) return void (narrow.value = null);
-    const key = narrowKey.value;
-    const mine = ++asked;
-    const got = await store.reviewDiff(id, scope.value, seq.value);
-    if (mine === asked) narrow.value = { ...got, key };
+// what is asked and when (lib/diffloader.ts): a turn once, nothing while closed, a late answer never shown for another key
+const loader = createDiffLoader<Awaited<ReturnType<typeof store.reviewDiff>>>({
+  fetch: (key) => {
+    const [id, sc, sq] = key.split(":");
+    return store.reviewDiff(id!, sc as typeof scope.value, sq ? Number(sq) : undefined);
   },
-  { immediate: true },
-);
+  immutable: (key) => key.split(":")[1] === "turn",
+  show: (key, a) => void (narrow.value = a ? { ...a, key } : null),
+});
+const wantedKey = computed(() => (!store.selectedId || (scope.value === "turn" && !seq.value) ? null : narrowKey.value));
+watch(wantedKey, (k) => loader.want(k), { immediate: true });
+watch([whole, landed], () => loader.moved());
+onDeactivated(() => loader.deactivate());
+// what it opened on stays while it is read (also for a pane restored open, or another session shown in it)
+onActivated(() => {
+  store.pinReviewScope();
+  loader.activate();
+});
+watch(() => store.selectedId, () => store.pinReviewScope());
 const answer = computed(() => (narrow.value?.key === narrowKey.value ? narrow.value : null));
 const commits = computed(() => answer.value?.commits ?? []);
 const state = computed(() => (scope.value === "all" ? whole.value : scope.value === "turn" && !seq.value ? [] : answer.value?.parts));
@@ -55,7 +67,9 @@ const files = computed(() => {
   const parts = state.value ?? [];
   return parts.flatMap((p) => parseDiff(p.diff).map((f) => (parts.length > 1 ? { ...f, path: `${p.mount}/${f.path}` } : f)));
 });
-const totals = computed(() => ({ adds: files.value.reduce((n, f) => n + f.adds, 0), dels: files.value.reduce((n, f) => n + f.dels, 0) }));
+// beside the Transcript the pane is narrow: a list of the files instead of the tree, which comes back when the pane takes the whole width
+const editor = useEditor();
+const wide = computed(() => editor.view.maximized);
 
 // Syntax colours arrive after the plain diff is shown (progressive enhancement).
 // Cache key = path + content hash, so an edit that keeps the same +/- counts is still re-highlighted.
@@ -99,15 +113,23 @@ const delivering = ref(false);
 watch(() => store.selectedId, () => (delivering.value = false));
 const showResolved = ref(false);
 const visible = computed(() => store.sessionComments.filter((c) => showResolved.value || c.status !== "resolved"));
-const anchored = computed(() => anchorComments(files.value, visible.value));
+// on a turn, its own deleted lines' comments are placed (lib/review.ts); elsewhere they are listed with their turn
+const anchored = computed(() => anchorComments(files.value, visible.value, seq.value));
 // a comment on a line that another scope shows is not an orphan: only the whole session's diff can say a line is gone
-const orphans = computed(() => anchorComments((whole.value ?? []).flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: (whole.value?.length ?? 0) > 1 ? `${p.mount}/${f.path}` : f.path }))), visible.value).orphans);
+// (a deleted line of a turn is only placed on its turn: listed here elsewhere, with a way to it)
+const placedHere = computed(() => new Set([...anchored.value.at.values()].flat().map((x) => x.comment.id)));
+const orphans = computed(() => anchorComments((whole.value ?? []).flatMap((p) => parseDiff(p.diff).map((f) => ({ ...f, path: (whole.value?.length ?? 0) > 1 ? `${p.mount}/${f.path}` : f.path }))), visible.value).orphans.filter((c) => !placedHere.value.has(c.id)));
+const turnNo = (s?: number) => (s === undefined ? undefined : store.turns.find((x) => x.seq === s)?.n);
 const commentsAt = (path: string, i: number) => anchored.value.at.get(lineKey(path, i)) ?? [];
 // reviewer agents: another session reads this diff and proposes comments for a person to triage
 const reviewers = computed(() => store.sessions.filter((s) => s.reviewOf === store.selectedId));
 const reviewAgent = ref("");
 const usableAgents = computed(() => store.agents.filter((a) => a.available));
 watch(usableAgents, (l) => { if (!l.some((a) => a.id === reviewAgent.value)) reviewAgent.value = l.find((a) => a.id === store.setting<string>("sessions.defaultAgent"))?.id ?? l.find((a) => a.id === DEFAULT_AGENT)?.id ?? l[0]?.id ?? ""; }, { immediate: true });
+const showChecks = ref(false);
+const showCommits = ref(false);
+const failingChecks = computed(() => store.checkResults.filter((r) => r.status !== "running" && r.status !== "passed" && !r.stale).length);
+const shownTurn = computed(() => store.turns.find((x) => x.seq === seq.value));
 const reviewing = computed(() => reviewers.value.some((s) => s.state === "working" || s.state === "starting"));
 const canReview = computed(() => !!store.selected && !store.selected.reviewOf && (store.selected.state === "idle" || store.selected.state === "suspended") && !reviewing.value);
 const acceptAll = () => store.proposedComments.forEach((c) => store.setCommentStatus(c.id, "open"));
@@ -119,7 +141,7 @@ function startDraft(a: Anchor) {
 }
 function saveDraft() {
   if (!draft.value || !draftText.value.trim()) return;
-  store.addComment({ ...draft.value, text: draftText.value.trim() });
+  store.addComment({ ...draft.value, text: draftText.value.trim(), ...(seq.value !== undefined ? { turn: seq.value } : {}) });
   draft.value = null;
 }
 // The agent can't take a new prompt while it works or waits on an approval.
@@ -131,8 +153,17 @@ function sendReview() {
 // Switching session drops an unsaved draft: it would point at another worktree.
 watch(() => store.selectedId, () => (draft.value = null));
 
+/** The file last gone to from the tree: the turn strip underlines the turns that touched it. */
+const lookedAt = ref<string>();
+watch(() => store.selectedId, () => (lookedAt.value = undefined));
+const byFile = computed(() => turnsByFile(store.turns));
+const goToTurn = (n: number) => {
+  const target = store.turns.find((x) => x.n === n);
+  if (target) openTurn(target.seq);
+};
 // the tree jumps to a file's diff
 async function goto(path: string) {
+  lookedAt.value = path;
   near.add(path);
   await nextTick();
   // at once: a smooth scroll would go past, and draw, every file on the way
@@ -181,35 +212,45 @@ watch(
 <template>
   <div class="flex h-full min-h-0">
   <SideColumn name="review">
-  <template v-if="files.length && !isMobile" #side><ReviewTree :files="files" @goto="goto" /></template>
+  <template v-if="files.length && !isMobile && wide" #side><ReviewTree :files="files" :touched-by="byFile.byFile" :capped="byFile.capped" :turn="scope === 'turn' ? shownTurn?.n : undefined" @goto="goto" @turn="goToTurn" /></template>
   <div data-scroller class="min-h-0 min-w-0 flex-1 overflow-y-auto">
-    <div v-if="store.wsChecks.length" class="px-4 pt-3"><ChecksPanel /></div>
-    <div v-if="store.selected && !store.selected.reviewOf" class="px-4 pt-3">
-      <Button size="sm" variant="outline" class="h-8" :aria-expanded="delivering" @click="delivering = !delivering"><GitMerge class="size-4" /> {{ t("delivery.title") }}</Button>
-      <DeliveryPanel v-if="delivering" class="mt-2" :session="store.selected.id" :task-title="store.selected.title" />
+    <ReviewBar :scope="scope" :seq="seq" :commits="commits" :can-review="canReview" :reviewing="reviewing" :failing-checks="failingChecks" class="sticky top-0 z-30 bg-background" @toggle="(w) => (w === 'checks' ? (showChecks = !showChecks) : w === 'delivery' ? (delivering = !delivering) : (showCommits = !showCommits))" @review="store.startReview(reviewAgent)" />
+    <TurnStrip v-if="wide && !isMobile && scope === 'turn' && store.turns.some((x) => x.n !== undefined)" :seq="seq" :file="lookedAt" :touched-by="byFile.byFile" />
+    <div v-if="showChecks && store.wsChecks.length" class="border-b px-4 py-3"><ChecksPanel /></div>
+    <DeliveryPanel v-if="delivering && store.selected && !store.selected.reviewOf" class="border-b px-4 py-3" :session="store.selected.id" :task-title="store.selected.title" />
+    <ul v-if="showCommits && commits.length" class="max-h-56 overflow-auto border-b px-4 py-2 text-xs">
+      <li v-for="c in commits" :key="c.mount + c.hash" class="flex items-center gap-2 py-0.5" :class="c.onMain && 'text-muted-foreground'">
+        <span class="shrink-0 font-mono text-muted-foreground">{{ c.hash.slice(0, 7) }}</span>
+        <span class="min-w-0 truncate">{{ c.subject }}</span>
+        <span v-if="c.onMain" class="shrink-0 rounded border px-1 text-[0.625rem]">{{ t("reviewBar.onMain") }}</span>
+        <span class="ml-auto shrink-0 tabular-nums text-muted-foreground">{{ new Date(c.at).toLocaleDateString(formatTag) }}</span>
+      </li>
+    </ul>
+    <div v-if="scope === 'turn' && shownTurn && (shownTurn.opening || shownTurn.outside)" class="border-b bg-muted/20 px-4 py-2 text-xs">
+      <template v-if="shownTurn.outside"><span class="text-muted-foreground">{{ t("reviewBar.outsideWhat") }}</span></template>
+      <template v-else><span class="block text-[0.6875rem] text-muted-foreground">{{ t("reviewBar.opening") }}</span>« {{ shownTurn.opening }} »</template>
     </div>
-    <ReviewScopeBar :scope="scope" :seq="seq" :turns="turns" :commits="commits" />
     <p v-if="!state" class="p-4 text-sm text-muted-foreground">{{ t("diffView.loading") }}</p>
     <p v-else-if="answer?.error && scope !== 'all'" class="p-4 text-sm text-red-400">{{ answer.error }}</p>
     <div v-else-if="!files.length && !store.sessionComments.length" class="grid place-items-center p-10 text-center text-sm text-muted-foreground">
-      {{ scope === "turn" && !turns.length ? t("reviewScope.noTurn") : scope === "pending" && commits.length ? t("reviewScope.noPending") : t("diffView.noChanges") }}
+      {{ scope === "turn" && !turns.length ? t("reviewBar.noTurn") : scope === "pending" && commits.length ? t("reviewBar.noPending") : t("diffView.noChanges") }}
     </div>
     <div v-else class="flex flex-col">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-xs text-muted-foreground">
-        <FileDiff class="size-4" /> {{ t("diffView.files", { count: files.length }) }}
-        <span class="font-mono text-emerald-400">+{{ totals.adds }}</span>
-        <span class="font-mono text-red-400">−{{ totals.dels }}</span>
-        <div v-if="!store.selected?.reviewOf" class="ml-auto flex items-center gap-1.5">
-          <AgentSelect v-if="usableAgents.length > 1" v-model="reviewAgent" :agents="usableAgents" :title="t('diffView.reviewerAgent')" class="!h-7 w-44" />
-          <Button size="sm" variant="outline" class="h-7" :disabled="!canReview" :title="reviewing ? t('diffView.reviewRunningTitle') : t('diffView.reviewByAgentTitle')" @click="store.startReview(reviewAgent)"><Bot class="size-4" /> {{ reviewing ? t("diffView.reviewRunning") : t("diffView.reviewByAgent") }}</Button>
-        </div>
-        <span v-else class="ml-auto text-xs">{{ t("diffView.reviewerSession") }}</span>
-      </div>
+      <p v-if="store.selected?.reviewOf" class="px-4 py-2 text-xs text-muted-foreground">{{ t("diffView.reviewerSession") }}</p>
+      <ul v-if="!wide && !isMobile" class="mb-2 border-y py-1 font-mono text-xs" :aria-label="t('reviewTree.changed')">
+        <li v-for="f in files" :key="f.path">
+          <button type="button" class="flex w-full items-center gap-2 px-4 py-0.5 text-left hover:bg-accent/50" :title="f.path" @click="goto(f.path)">
+            <span :class="cn('w-3 shrink-0 font-semibold', statusColour(f.status))">{{ STATUS_LETTER[f.status] }}</span>
+            <span class="min-w-0 truncate">{{ f.path }}</span>
+            <span class="ml-auto shrink-0 tabular-nums"><span class="text-emerald-400">+{{ f.adds }}</span> <span class="text-red-400">−{{ f.dels }}</span></span>
+          </button>
+        </li>
+      </ul>
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
       </div>
-      <div v-if="store.sessionComments.length" class="sticky top-2 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+      <div v-if="store.sessionComments.length" class="sticky top-11 z-20 mx-4 mb-3 flex flex-col gap-2 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquarePlus class="size-4 text-amber-400" />
           <span v-if="store.proposedComments.length" class="flex items-center gap-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-300"><Bot class="size-3.5" /> {{ t("diffView.proposedByAgent", { count: store.proposedComments.length }) }} <button type="button" class="underline" @click="acceptAll">{{ t("diffView.acceptAll") }}</button></span>
@@ -228,11 +269,13 @@ watch(
         </template>
         <div v-if="orphans.length" class="flex flex-col gap-1.5 border-t pt-2">
           <p class="text-xs text-muted-foreground">{{ t("diffView.orphans") }}</p>
-          <ReviewComment v-for="c in orphans" :key="c.id" :comment="c" orphan />
+          <ReviewComment v-for="c in orphans" :key="c.id" :comment="c" orphan>
+            <button v-if="c.side === 'old' && turnNo(c.turn)" type="button" class="text-[0.6875rem] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" @click="openTurn(c.turn)">{{ t("diffView.deletedInTurn", { n: turnNo(c.turn) }) }}</button>
+          </ReviewComment>
         </div>
       </div>
       <Collapsible v-for="f in files" :id="`diff-${f.path}`" :key="`${narrowKey}:${f.path}`" :default-open="!isMobile || files.length === 1" class="border-t">
-        <CollapsibleTrigger class="group/file sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
+        <CollapsibleTrigger class="group/file sticky top-9 z-10 flex h-8 w-full items-center gap-2 bg-background/95 px-4 text-left font-mono text-xs backdrop-blur hover:bg-accent">
           <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]/file:-rotate-90" />
           <span class="min-w-0 truncate">{{ f.path }}</span>
           <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>

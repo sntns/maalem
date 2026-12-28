@@ -41,13 +41,14 @@ class FakeAgent {
   client!: ClientSide;
   opts!: LaunchOptions;
   exit!: (code: number | null, signal: string | null) => void;
-  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
+  constructor(private o: { resume?: boolean; load?: boolean; resumeFails?: boolean; initFails?: boolean; sessionId?: string; options?: { id: string; currentValue: string }[]; refusesWhenBusy?: boolean; modes?: acp.SessionModeState; authMethods?: unknown[] } = {}) {}
 
   private running = false;
 
   link: AgentLink = {
     initialize: async (p) => {
       this.calls.push("initialize");
+      if (this.o.initFails) throw new Error("the agent did not start");
       this.initParams = p;
       return { protocolVersion: 1, agentCapabilities: { sessionCapabilities: this.o.resume ? { resume: {} } : {}, loadSession: !!this.o.load, mcpCapabilities: { http: false, sse: false } }, agentInfo: { name: "fake", version: "0" }, authMethods: this.o.authMethods ?? [] } as acp.InitializeResponse;
     },
@@ -58,7 +59,7 @@ class FakeAgent {
     resumeSession: async (p) => {
       this.calls.push(`resume:${p.sessionId}`);
       if (this.o.resumeFails) throw new Error("transcript purged");
-      return (this.o.options ? { configOptions: this.o.options } : {}) as acp.ResumeSessionResponse;
+      return { ...(this.o.options ? { configOptions: this.o.options } : {}), ...(this.o.modes ? { modes: this.o.modes } : {}) } as acp.ResumeSessionResponse;
     },
     loadSession: async (p) => {
       this.calls.push(`load:${p.sessionId}`);
@@ -453,6 +454,71 @@ describe("Session against an in-memory agent", () => {
     open.push(back);
     await back.resume();
     expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:effort", "config:mode"]);
+  });
+
+  describe("an adopted session goes on with the model and mode it last ran with", () => {
+    // as Claude's adapter reports a resumed session that ran on Opus 5.6 in auto mode: the alias `opus` runs it
+    const options = [
+      { id: "model", type: "select", currentValue: "opus", options: [{ value: "default", name: "Default" }, { value: "opus", name: "Opus 5.6" }, { value: "claude-opus-5-5", name: "Opus 5.5" }] },
+      { id: "mode", type: "select", currentValue: "auto" },
+    ];
+    const modes = { currentModeId: "auto", availableModes: [{ id: "default", name: "d" }, { id: "auto", name: "a" }] };
+    const adopt = async (unattended: boolean, ranWith: { model?: string; mode?: string } = { model: "claude-opus-5-6", mode: "auto" }, make = () => new FakeAgent({ resume: true, options, modes })) => {
+      setup(make);
+      const plain = services.agentFor;
+      services.agentFor = (id) => ({ ...plain(id)!, history: { list: async () => [], digest: async () => "", prepare: async () => "acp-copy", lastOptions: async () => ranWith } });
+      const s = await Session.create([{ id: "r1", name: "app", path: repo, createdAt: 1 }], store, services, undefined, "tester", undefined, "fake", undefined, undefined, { id: "ext-1", unattended });
+      open.push(s);
+      return { s, saved: JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config ?? "{}") as Record<string, unknown> };
+    };
+
+    test("an admin's: the model the agent resumed it on is kept as the session's choice, and its unattended mode too", async () => {
+      const { s, saved } = await adopt(true);
+      // the agent took both up from its record: the model is not set again, the mode only to tell the page (as for every resume)
+      expect(agents[0]!.calls).toEqual(["initialize", "resume:acp-copy", "config:mode"]);
+      expect(saved).toEqual({ model: "opus", mode: "auto" });
+      expect(s.events.find((e) => e.kind === "adopted")!.data).toMatchObject({ externalId: "ext-1", ranWith: { model: "claude-opus-5-6", mode: "auto" } });
+      expect(s.events.filter((e) => e.kind === "mode").at(-1)!.data).toEqual({ mode: "auto" });
+    });
+    test("for whoever may not use an unattended mode, it starts in the default one", async () => {
+      const { saved } = await adopt(false);
+      expect(agents[0]!.calls).toContain("mode:default");
+      expect(saved).toEqual({ model: "opus", mode: "default" });
+    });
+    test("a choice made afterwards (a recipe's, a person's) beats the adopted one, also after a restart", async () => {
+      const { s } = await adopt(true);
+      await s.setConfigOption("model", "claude-opus-5-5"); // what kickOff does with a recipe's model
+      await s.setConfigOption("mode", "default");
+      await s.suspend();
+      const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+      open.push(back);
+      await back.resume();
+      expect(JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config!)).toEqual({ model: "claude-opus-5-5", mode: "default" });
+      // the agent reports the session on `opus` again (from its record): Maalem puts the choice back
+      expect(agents[1]!.calls.filter((c) => c.startsWith("config:"))).toEqual(["config:model", "config:mode"]);
+      expect(agents[1]!.calls).toContain("mode:default");
+    });
+    test("a start that failed keeps what the original ran with for the next one, across a restart", async () => {
+      let n = 0;
+      const { s, saved } = await adopt(true, undefined, () => new FakeAgent({ resume: true, options, modes, initFails: n++ === 0 }));
+      expect(s.state).toBe("failed");
+      expect(saved).toEqual({});
+      const back = Session.restore(store.sessions.listSessions().find((r) => r.id === s.id)!, store, services);
+      open.push(back);
+      await back.resume();
+      expect(agents[1]!.calls).toContain("resume:acp-copy");
+      expect(JSON.parse(store.sessions.listSessions().find((r) => r.id === s.id)!.config!)).toEqual({ model: "opus", mode: "auto" });
+    });
+    test("names too long to be a model or a mode, whatever the extension read, are not taken", async () => {
+      const { s, saved } = await adopt(true, { model: "m".repeat(201), mode: "a".repeat(201) });
+      expect((s.events.find((e) => e.kind === "adopted")!.data as { ranWith?: unknown }).ranWith).toBeUndefined();
+      expect(saved).toEqual({ mode: "default" });
+    });
+    test("a record that names no model or mode leaves the agent's and Maalem's defaults", async () => {
+      const { saved } = await adopt(true, {});
+      expect(agents[0]!.calls).toContain("mode:default");
+      expect(saved).toEqual({ mode: "default" });
+    });
   });
 
   test("a new session starts in the mode the settings ask for, and keeps it when the setting changes", async () => {

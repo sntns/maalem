@@ -32,8 +32,12 @@ export interface RuleNote {
  */
 export interface EventPayloads {
   // ---- the agent process and the session itself
-  /** `reviewFrom`: by repository, the commit its review starts at when the branch already held work. `carried`: how many uncommitted files came along, when that was asked. */
-  adopted: { agent: string; externalId: string; by?: string; reviewFrom?: Record<string, string>; carried?: number };
+  /**
+   * `reviewFrom`: by repository, the commit its review starts at when the branch already held work. `carried`: how many uncommitted files came along, when that was asked.
+   * `ranWith`: the model and permission mode the session last ran with, as the agent's own record says (what it goes on with, when it may).
+   * `unattended`: whoever adopted it may use the modes that stop asking (so a start that failed can still go on in such a mode after a restart).
+   */
+  adopted: { agent: string; externalId: string; by?: string; reviewFrom?: Record<string, string>; carried?: number; ranWith?: { model?: string; mode?: string }; unattended?: boolean };
   /** The conversation an adopted session had before, for people to read. One event that wraps it, so that no other reader (usage, audit, queue…) takes it for what happened here. */
   imported: { entries: SessionEvent[]; earlier: number };
   worktree: { cwd: string; mounts: { name: string; dir: string; branch: string; base: string }[] };

@@ -53,7 +53,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
         store.tasks.deleteTask(id);
         app.pushTasks();
       },
-      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt ? { id: o.adopt, carry: o.carry } : undefined),
+      create: (o) => Session.create(o.repos, store, app.sessionServices, o.taskId, me.id, o.workspaceId, o.agent, o.raceId, undefined, o.adopt ? { id: o.adopt, carry: o.carry, unattended: can.manageRepos(me) } : undefined),
       track: (s) => app.track(s),
       forget: (s) => app.sessions.delete(s.id),
     }).catch((err) => {

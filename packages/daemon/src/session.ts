@@ -34,6 +34,8 @@ export interface Adoption {
   id: string;
   /** Copy what the checkout it used has not committed. */
   carry?: boolean | undefined;
+  /** Whoever adopts it may use the modes that stop asking: the session then goes on in such a mode if it last ran in one. */
+  unattended?: boolean | undefined;
 }
 
 /** What a session needs from the daemon around it. The app builds one and hands it to every session; tests hand in a fake. */
@@ -165,6 +167,8 @@ export class Session {
     const adopted = this.events.find((e) => e.kind === "adopted")?.data as Partial<EventData<"adopted">> | undefined;
     this.adoptedId = adopted?.externalId;
     this.readFrom(adopted?.reviewFrom);
+    // an adoption whose agent session never opened (a failed start, then a restart): it still goes on with what the original ran with
+    if (adopted?.ranWith && !this.events.some((e) => e.kind === "session_resumed" || e.kind === "session_created")) this.options.adopt(adopted.ranWith, adopted.unattended === true);
   }
 
   /**
@@ -188,6 +192,8 @@ export class Session {
       if (adopt.carry) throw e;
       console.warn(`[${id}] the past conversation could not be read: ${errMsg(e)}`);
     }));
+    // the model and mode it last ran with: without them it goes on with the agent's defaults, as before
+    const ranWith = adopt && (await history!.lastOptions?.(adopt.id, kept).catch((e) => void console.warn(`[${id}] what the session ran with could not be read: ${errMsg(e)}`)));
     if (adopt?.carry && !past) throw new Error(`the agent "${agentId}" does not tell where its session worked: its uncommitted work cannot be taken along`);
     const starts = adopt ? await startPoints(repos, past || undefined, !!adopt.carry) : undefined;
     const from = adopt?.carry ? [...starts!.values()].flatMap((p) => p.checkout ?? []) : [];
@@ -259,7 +265,12 @@ export class Session {
     const s = new Session(store, services, { row, events: [] });
     if (adopt) {
       s.adoptedId = adopt.id;
-      s.emit("adopted", { agent: agentId, externalId: adopt.id, ...(createdBy ? { by: createdBy } : {}), ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}), ...(adopt.carry ? { carried } : {}) });
+      // what an extension read from a record the agent wrote: only plain, short names
+      const name = (v: unknown) => (typeof v === "string" && v && v.length <= 200 ? v : undefined);
+      const [model, mode] = [name(ranWith && ranWith.model), name(ranWith && ranWith.mode)];
+      const said = model || mode ? { ...(model ? { model } : {}), ...(mode ? { mode } : {}) } : undefined;
+      s.emit("adopted", { agent: agentId, externalId: adopt.id, ...(createdBy ? { by: createdBy } : {}), ...(Object.keys(reviewFrom).length ? { reviewFrom } : {}), ...(adopt.carry ? { carried } : {}), ...(said ? { ranWith: said, unattended: !!adopt.unattended } : {}) });
+      if (said) s.options.adopt(said, !!adopt.unattended);
       s.readFrom(reviewFrom);
       if (past?.events.length) s.emit("imported", { entries: past.events, earlier: past.earlier });
       if (past?.title) s.setTitle(past.title, "agent");
@@ -538,7 +549,7 @@ export class Session {
           throw new Error("agent cannot resume sessions");
         }
         await this.options.applyMode(modes);
-        await this.options.restore(configOptions);
+        await this.options.restore(configOptions, true);
         // first in line: it goes out as soon as the agent is idle (at once after a daemon restart)
         if (lost && !this.queued.some((q) => q.text === BACKGROUND_LOST_NOTICE)) this.emit("prompt_queued", { id: randomUUID(), text: BACKGROUND_LOST_NOTICE, front: true });
         return;

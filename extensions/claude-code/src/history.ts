@@ -298,6 +298,80 @@ async function follow(from: string, to: string): Promise<void> {
   await utimes(to, mtime, mtime);
 }
 
+/** How far back `lastOptions` reads at most: the end of a transcript holds what it needs, and a transcript can be huge. */
+const TAIL_LIMIT = 32 * 1024 * 1024;
+
+/** Longer than any model id or mode name: such a value read from a transcript (written by the agent) is not taken. */
+const OPTION_MAX = 200;
+/** A short, non-empty string, trimmed. */
+const short = (v: unknown) => {
+  const s = typeof v === "string" ? v.trim() : "";
+  return s && s.length <= OPTION_MAX ? s : undefined;
+};
+/** A model name Claude Code can run again: not missing, not a placeholder such as `<synthetic>`. */
+const concreteModel = (v: unknown) => {
+  const name = short(v);
+  return name && !/^<[^>]+>$/.test(name) ? name : undefined;
+};
+
+/**
+ * The model and permission mode a transcript last ran with, read from its end (as Claude Code's ACP adapter does when it resumes one):
+ * the model of the last real answer of the main thread, and the latest mode recorded, on a prompt or on a line of its own
+ * (`permission-mode`, written when the mode is changed). A `plan` mode left since (`plan_mode_exit`, which records no new mode) is no
+ * mode. A human prompt without a mode means prompts do not record modes: older prompts are not read for one, `permission-mode` lines still are.
+ */
+export async function lastOptions(file: string): Promise<{ model?: string; mode?: string }> {
+  const out: { model?: string; mode?: string } = {};
+  let modeDone = false;
+  let planExited = false;
+  let promptsSilent = false;
+  const visit = (line: string): boolean => {
+    let parsed: Record<string, unknown> | null | undefined;
+    const record = (marker: string) => {
+      if (!line.includes(marker)) return undefined;
+      if (parsed === undefined) {
+        try { parsed = JSON.parse(line) as Record<string, unknown>; } catch { parsed = null; }
+        if (parsed && (typeof parsed !== "object" || parsed.isSidechain === true)) parsed = null; // a subagent's line says nothing of the session
+      }
+      return parsed ?? undefined;
+    };
+    if (out.model === undefined) {
+      const r = record('"assistant"');
+      if (r?.type === "assistant") out.model = concreteModel((r.message as { model?: unknown } | undefined)?.model);
+    }
+    if (!modeDone) {
+      const r = record('"permissionMode"');
+      const mode = r && (r.type === "permission-mode" || (r.type === "user" && !promptsSilent)) ? short(r.permissionMode) : undefined;
+      if (mode) {
+        modeDone = true;
+        if (!(planExited && mode === "plan")) out.mode = mode;
+      } else if ((record('"plan_mode_exit"')?.attachment as { type?: string } | undefined)?.type === "plan_mode_exit") planExited = true;
+      else {
+        const h = record('"human"');
+        if (h?.type === "user" && (h.origin as { kind?: string } | undefined)?.kind === "human") promptsSilent = true;
+      }
+    }
+    return out.model !== undefined && modeDone;
+  };
+  const end = await completeSize(file);
+  const stop = Math.max(0, end - TAIL_LIMIT);
+  let pending: Buffer[] = [];
+  for (let at = end; at > stop; ) {
+    const from = Math.max(stop, at - EDGE);
+    let chunk = await bytes(file, from, at - from);
+    at = from;
+    for (let nl = chunk.lastIndexOf(10); nl >= 0; nl = chunk.lastIndexOf(10)) {
+      const line = Buffer.concat([chunk.subarray(nl + 1), ...pending]).toString("utf8");
+      pending = [];
+      if (line && visit(line)) return out;
+      chunk = chunk.subarray(0, nl);
+    }
+    pending.unshift(chunk);
+  }
+  if (stop === 0 && pending.length) visit(Buffer.concat(pending).toString("utf8")); // the first line
+  return out;
+}
+
 const GONE = "that Claude Code session no longer exists on this machine";
 
 /**
@@ -353,6 +427,12 @@ export function claudeHistory(root: () => string = claudeDir) {
         throw e;
       });
       return copy;
+    },
+
+    async lastOptions(id: string, kept?: string): Promise<{ model?: string; mode?: string }> {
+      const from = await find(root(), id, kept);
+      if (!from) throw new Error(GONE);
+      return lastOptions(from.file);
     },
 
     async discard(id: string, cwd: string): Promise<void> {

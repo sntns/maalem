@@ -67,6 +67,11 @@ export interface AgentProvider {
      * better one of its own: under the same one an agent may go on writing in the original. Must not touch the original.
      */
     prepare(id: string, cwd: string, kept?: string): Promise<string>;
+    /**
+     * What session `id` last ran with, as the agent's own record says: `model` as the agent named it there (not necessarily one of the
+     * values of its `model` option), `mode` its permission mode. Either is left out when the record does not tell. Never touches the session.
+     */
+    lastOptions?(id: string, kept?: string): Promise<{ model?: string; mode?: string }>;
     /** Take back what `prepare` put for `cwd` (`id`: the one it returned): the new session could not be started. Called while `cwd` still exists; never touches the original. */
     discard?(id: string, cwd: string): Promise<void>;
     /**

@@ -153,6 +153,8 @@ interface Assessment {
 interface Pin {
   headSha: string;
   green: boolean;
+  /** Maalem's own question: what the person was told kept it from going alone. */
+  why?: string[];
 }
 const FACTS_CHANGED = "facts changed since the human was asked (the head or the checks): ask again";
 const busy = (t: Session) => t.state === "working" || t.state === "waiting-approval";
@@ -407,7 +409,9 @@ export class AgentControl {
     const a: ActionArgs = { action: "pr_merge", target: s.id, mount: m.name, method: MERGE_METHODS.find((x) => allowed.includes(x)) ?? "merge", followed: o.url };
     const facts = await this.assess(s, a, owner);
     if (facts.pin?.headSha !== o.sha) throw new ActionRefused("its branch moved");
-    if (s.busy) throw new ActionRefused("the session is working");
+    if (s.busy || s.state === "closed") throw new ActionRefused(`the session is ${s.state}`);
+    const same = this.host.store.coordination.pendingHandoffs().some((h) => h.from === s.id && ((f) => f?.url === o.url && f.headSha === o.sha)(followedBy(h)));
+    if (same) return { did: "asked" };
     if (!facts.alone) {
       this.hold(s, a, owner, facts);
       return { did: "asked" };
@@ -425,7 +429,7 @@ export class AgentControl {
     const old = this.host.store.coordination.pendingHandoffs().filter((h) => h.from === s.id && ((f) => f?.url === url && f.headSha !== sha)(followedBy(h)));
     for (const h of old) {
       if (!this.host.store.coordination.decideHandoff(h.id, "rejected", undefined, "the pull request moved on")) continue;
-      s.note("agent_action", { id: h.id, action: "pr_merge", target: s.id, by: `agent:${s.id}`, onBehalfOf: s.createdBy ?? "", failed: true, message: "the pull request moved on" });
+      s.note("agent_action", { id: h.id, action: "pr_merge", target: s.id, by: `agent:${s.id}`, onBehalfOf: s.createdBy ?? "", failed: true, withdrawn: true, url, message: "the pull request moved on" });
     }
     if (old.length) this.host.changed();
   }
@@ -448,12 +452,13 @@ export class AgentControl {
       await this.assess(caller, a, approver);
     } catch (e) {
       // refused before it ran: recorded on the caller too, so the waiting row of its transcript ends
-      caller.note("agent_action", { id: h.id, action: a ? ACTION_OF[a.action] : "create", ...(a && "target" in a ? { target: a.target } : {}), by: `agent:${caller.id}`, onBehalfOf: caller.createdBy ?? approver.id, approvedBy: approver.id, failed: true, message: msg(e).slice(0, 300) });
+      caller.note("agent_action", { id: h.id, action: a ? ACTION_OF[a.action] : "create", ...(a && "target" in a ? { target: a.target } : {}), ...urlOf(a), by: `agent:${caller.id}`, onBehalfOf: caller.createdBy ?? approver.id, approvedBy: approver.id, failed: true, message: msg(e).slice(0, 300) });
       return finish("failed", msg(e));
     }
     try {
       const stored = JSON.parse(h.text) as Partial<Pin>;
-      const pin = isMerge(a) ? { headSha: typeof stored.headSha === "string" ? stored.headSha : "", green: stored.green === true } : undefined;
+      const why = a.action === "pr_merge" && a.followed ? { why: Array.isArray(stored.why) ? stored.why : [] } : {};
+      const pin = isMerge(a) ? { headSha: typeof stored.headSha === "string" ? stored.headSha : "", green: stored.green === true, ...why } : undefined;
       return finish("executed", await this.execute(caller, a, approver, h.id, approver.id, pin));
     } catch (e) {
       return finish("failed", msg(e)); // execute() recorded it
@@ -471,7 +476,7 @@ export class AgentControl {
   private async execute(caller: Session, a: ActionArgs, me: UserInfo, id: string, approvedBy?: string, pin?: Pin): Promise<string> {
     const owner = caller.createdBy ?? me.id;
     const audit = (extra: { failed?: boolean; message?: string }) =>
-      caller.note("agent_action", { id, action: ACTION_OF[a.action], ...("target" in a ? { target: a.target } : {}), by: `agent:${caller.id}`, onBehalfOf: owner, ...(approvedBy ? { approvedBy } : {}), ...extra });
+      caller.note("agent_action", { id, action: ACTION_OF[a.action], ...("target" in a ? { target: a.target } : {}), ...urlOf(a), by: `agent:${caller.id}`, onBehalfOf: owner, ...(approvedBy ? { approvedBy } : {}), ...extra });
     try {
       const text = await this.step(caller, a, me, pin);
       audit({ message: text.slice(0, 300) });
@@ -486,12 +491,14 @@ export class AgentControl {
    * Right before a merge, the facts read again. Alone (no pin): every condition must still hold. Approved: the head and the verdict
    * must be those the person saw; anything else is a new decision to ask for.
    */
-  private recheck(pin: Pin | undefined, now: { head: string; blockers: string[] }): void {
+  private recheck(pin: Pin | undefined, now: { head: string; blockers: string[]; /** Every check of the pull request is over, and none failed. */ settled?: boolean }): void {
     if (!pin) {
       if (now.blockers.length) throw new ActionRefused(`It cannot merge without the human now: ${now.blockers.join("; ")}`);
       return;
     }
     if (!pin.headSha || pin.headSha !== now.head || pin.green !== !now.blockers.length) throw new ActionRefused(FACTS_CHANGED);
+    // the question said "its CI passed": a yes to it is not a yes to anything that came up since
+    if (pin.why && (!now.settled || blockerCodes(now.blockers).some((c) => !pin.why!.includes(c)))) throw new ActionRefused(FACTS_CHANGED);
   }
 
   /**
@@ -598,7 +605,7 @@ export class AgentControl {
         const f = await this.prMerge(t, m, a.target === caller.id ? a.followed : undefined);
         const { forge, number, access, status } = f;
         if (status.state !== "open") throw new Error(`pull request #${number} is ${status.state}`);
-        this.recheck(pin, { head: status.headSha ?? "", blockers: f.blockers });
+        this.recheck(pin, { head: status.headSha ?? "", blockers: f.blockers, settled: status.checks.every((c) => c.status !== "failure" && c.status !== "pending") });
         // the same gate and audit as the forge panel; no override; pinned to the head that was checked
         this.host.checksPolicy.admitForgeLanding(t, m.name);
         await recorded(t, "merge", m.name, me.id, { forge, message: `#${number} (${a.method})`, viaAgent }, () => access.merge(m.repoRoot, number, a.method, status.headSha || undefined));
@@ -608,6 +615,7 @@ export class AgentControl {
   }
 }
 
+const urlOf = (a: ActionArgs | undefined) => (a?.action === "pr_merge" && a.followed ? { url: a.followed } : {});
 const isMerge = (a: ActionArgs) => a.action === "pr_merge" || (a.action === "deliver" && a.step === "merge");
 
 const TOOL_OF: Record<ActionArgs["action"], string> = { create: "session_create", prompt: "session_prompt", stop: "session_stop", close: "session_close", deliver: "session_deliver", pr_merge: "pr_merge" };

@@ -189,7 +189,7 @@ export const miscEn: typeof miscFr = {
       follow: {
         label: "Pull request follow-up",
         description: "What Maalem does when a session's CI is over.",
-        details: "Failed: the error is sent to the agent, which fixes it; at the third failure in a row, Maalem stops and tells you. Passed: merged by itself if the session is in a mode that acts without asking, otherwise Maalem asks you. A pull request that touches the CI, or work not pushed yet, always waits for you. A draft is never merged.",
+        details: "Failed: the error is sent to the agent, which fixes it; at the third failure in a row, Maalem stops and tells you. Passed: merged by itself if the session is in a mode that acts without asking, otherwise Maalem asks you. A pull request that touches the CI, or work not pushed yet, always waits for you. A draft is never merged. GitHub only for now.",
         options: { merge: "Fix and merge", fix: "Fix only", off: "Do nothing" },
       },
     },

@@ -14,10 +14,11 @@ import { isMobile } from "@/lib/mobile";
 import { sessionMenu } from "@/lib/sessionmenu";
 import { doing, lastAsked, sessionLine } from "@/lib/sessionnow";
 import { parentOf, sessionTree } from "@/lib/sessiontree";
-import { requestSaid } from "@/lib/requests";
+import { mergeAsked, requestSaid } from "@/lib/requests";
 import { currentPull, pullSaid } from "@/lib/pullrequests";
 import { checksSaid } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
+import { useEditor } from "@/stores/editor";
 import { useMaalem } from "@/stores/maalem";
 
 /**
@@ -34,6 +35,15 @@ const besides = computed(() => heldBesides(store.pendingHandoffs, store.attentio
 const answers = (i: AttentionItem) => (i.kind === "approval" ? quickAnswers(i.ask) : {});
 const handoffOf = (i: AttentionItem) => (i.kind === "handoff" ? store.pendingHandoffs.find((h) => waitsUnder(h) === i.sessionId) : undefined);
 const proposal = (i: AttentionItem) => ((h) => (h ? requestSaid(h) : ""))(handoffOf(i));
+
+/** Where it is dealt with: a pull request in its tab, the rest where the store says. */
+function see(i: AttentionItem) {
+  if (i.kind !== "pull" && !mergeOf(i)) return store.openAttention(i.sessionId);
+  store.select(i.sessionId);
+  useEditor().openPanel("delivery");
+}
+/** Maalem's question about a green pull request says it all: answered here. What an agent asks is read first, in its conversation. */
+const mergeOf = (i: AttentionItem) => ((h) => (h && mergeAsked(h) ? h : undefined))(handoffOf(i));
 
 // ---- the agents
 // what a call says it does changes many times a minute: read from the log on a beat, not at every event
@@ -87,12 +97,12 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
       <div v-for="i in waiting" :key="i.sessionId" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
         <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', i.kind === 'error' ? TONE_CLASS.error.dot : TONE_CLASS.waiting.dot)" aria-hidden="true" />
         <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="i.ask?.title ?? proposal(i)">
-          <b class="font-semibold">{{ i.title }}</b> {{ t(`overview.waits.${i.kind}`, { count: i.count }, i.count) }}
-          <code v-if="i.ask?.title" class="ml-1 font-mono text-xs">{{ i.ask.title }}</code><span v-else-if="proposal(i)" class="ml-1 text-muted-foreground">{{ proposal(i) }}</span>
+          <b class="font-semibold">{{ i.title }}</b> <template v-if="!mergeOf(i)">{{ t(`overview.waits.${i.kind}`, { count: i.count }, i.count) }}</template>
+          <code v-if="i.ask?.title" class="ml-1 font-mono text-xs">{{ i.ask.title }}</code><span v-else-if="proposal(i)" :class="mergeOf(i) ? '' : 'ml-1 text-muted-foreground'">{{ proposal(i) }}</span>
         </p>
         <span class="flex shrink-0 gap-2 max-md:ml-auto">
-          <Button size="sm" variant="outline" @click="store.openAttention(i.sessionId)">{{ t("overview.see") }}</Button>
-          <RequestAnswer v-if="handoffOf(i)?.kind === 'action'" :request="handoffOf(i)!" />
+          <Button size="sm" variant="outline" @click="see(i)">{{ t("overview.see") }}</Button>
+          <RequestAnswer v-if="mergeOf(i)" :request="mergeOf(i)!" />
           <Button v-if="answers(i).reject" size="sm" variant="outline" @click="store.answer(i, answers(i).reject!)">{{ t("attention.reject") }}</Button>
           <Button v-if="answers(i).allow" size="sm" @click="store.answer(i, answers(i).allow!)">{{ t("attention.allow") }}</Button>
         </span>
@@ -100,7 +110,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
       <div v-for="h in besides" :key="h.id" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
         <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', TONE_CLASS.waiting.dot)" aria-hidden="true" />
         <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="requestSaid(h)"><b class="font-semibold">{{ store.sessions.find((s) => s.id === waitsUnder(h))?.title ?? h.from }}</b> {{ t("overview.waits.handoff", { count: 1 }, 1) }} <span class="ml-1 text-muted-foreground">{{ requestSaid(h) }}</span></p>
-        <span class="flex shrink-0 gap-2 max-md:ml-auto"><Button size="sm" variant="outline" @click="store.openHandoff(h)">{{ t("overview.see") }}</Button><RequestAnswer v-if="h.kind === 'action'" :request="h" /></span>
+        <span class="flex shrink-0 gap-2 max-md:ml-auto"><Button size="sm" variant="outline" @click="store.openHandoff(h)">{{ t("overview.see") }}</Button><RequestAnswer v-if="mergeAsked(h)" :request="h" /></span>
       </div>
     </PageSection>
 

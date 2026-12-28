@@ -8,7 +8,7 @@ function fake() {
   const events: SessionEvent[] = [];
   const add = (kind: string, data: object) => void events.push({ seq: events.length + 1, ts: it.now, kind, data });
   const it = {
-    now: 1_000_000, mode: "merge" as FollowMode, state: "idle", busy: false, hasNext: false, over: false, told: [] as string[], landed: 0, withdrawn: [] as (string | undefined)[], logs: [] as string[],
+    now: 1_000_000, mode: "merge" as FollowMode, state: "idle", busy: false, hasNext: false, over: false, own: true, told: [] as string[], landed: 0, withdrawn: [] as (string | undefined)[], logs: [] as string[],
     land: async (): Promise<{ did: "merged" | "asked" | "refused"; message?: string }> => ({ did: "merged" }),
     failure: async (): ReturnType<FollowDeps["failure"]> => [{ name: "ci", step: "Test", log: "boom" }],
   };
@@ -16,6 +16,7 @@ function fake() {
     session: () => ({ id: "s", events, state: it.state, busy: it.busy, hasNext: it.hasNext, submit: async (text, accepted) => { it.told.push(text); add("user_prompt", { text }); accepted(); }, note: (d) => add("ci_followed", d) }),
     mode: () => it.mode,
     overBudget: () => it.over,
+    own: async () => it.own,
     failure: () => it.failure(),
     land: async () => (it.landed++, it.land()),
     withdraw: (_id, _url, sha) => void it.withdrawn.push(sha),
@@ -24,7 +25,7 @@ function fake() {
   });
   add("turn_end", {});
   const pr = (o: Partial<SessionPullRequest> = {}): SessionPullRequest => ({ number: 7, url: URL1, state: "open", ci: "failed", ...o });
-  const look = (o: Partial<Look> = {}): Look => ({ dir: "/r", head: "b", sha: "aaaaaaa1", pending: false, landable: true, failed: ["ci"], ...o });
+  const look = (o: Partial<Look> = {}): Look => ({ dir: "/r", head: "b", sha: "aaaaaaa1", pending: false, landable: true, blocked: false, failed: ["ci"], ...o });
   /** The same answer twice, far enough apart to be believed. */
   const settle = async (p: Partial<SessionPullRequest>, l: Partial<Look> = {}) => {
     await f.see("s", pr(p), look(l));
@@ -100,7 +101,31 @@ test("a failure the person already sent is not sent twice", async () => {
   expect(it.told).toEqual([]);
 });
 
-test("a pass is landed once; a draft, a conflict or a rule to meet waits", async () => {
+test("a pull request that is not the session's own work is left alone", async () => {
+  const { it, settle, did } = fake();
+  it.own = false;
+  await settle({});
+  await settle({ ci: "passed" });
+  expect([it.told.length, it.landed, did()]).toEqual([0, 0, []]);
+});
+
+test("a pass the forge holds back is shown to the person once per commit, and lands when it can", async () => {
+  const { it, f, pr, settle, did, add, events } = fake();
+  const held = { landable: false, blocked: true };
+  await settle({ ci: "passed", draft: true }, held);
+  expect(did()).toEqual([]);
+  await settle({ ci: "passed" }, held);
+  await settle({ ci: "passed" }, held);
+  expect(did()).toEqual(["blocked"]);
+  expect(f.stopped({ id: "s", events }, pr({ ci: "passed" }))).toBe("rules");
+  add("user_prompt", { text: "ok", by: "ana" });
+  await settle({ ci: "passed" }, held);
+  expect(did()).toEqual(["blocked"]);
+  await settle({ ci: "passed" });
+  expect([it.landed, did()]).toEqual([1, ["blocked", "merged"]]);
+});
+
+test("a pass is landed once; a draft, or an answer not worked out yet, waits", async () => {
   const { it, settle, did } = fake();
   await settle({ ci: "passed", draft: true });
   await settle({ ci: "passed" }, { landable: false });
@@ -123,14 +148,15 @@ test("what could not be decided is tried again and said once; a refusal is shown
   expect(f.stopped({ id: "s", events }, pr({ ci: "passed" }))).toBe("merge");
 });
 
-test("an approved merge that could not run may be asked again", async () => {
+test("a question taken back, or an approved merge that could not run, may be asked again; another pull request's changes nothing", async () => {
   const { it, settle, did, add } = fake();
   it.land = async () => ({ did: "asked" });
   await settle({ ci: "passed" });
-  add("agent_action", { id: "h", action: "pr_merge", failed: true }); // taken back: not a person's answer
+  add("agent_action", { id: "x", action: "pr_merge", failed: true, approvedBy: "ana" });
+  add("agent_action", { id: "y", action: "pr_merge", failed: true, url: `${URL1}8` });
   await settle({ ci: "passed" });
   expect(did()).toEqual(["asked"]);
-  add("agent_action", { id: "h", action: "pr_merge", failed: true, approvedBy: "ana" });
+  add("agent_action", { id: "h", action: "pr_merge", failed: true, withdrawn: true, url: URL1 });
   await settle({ ci: "passed" });
   expect(did()).toEqual(["asked", "asked"]);
 });
@@ -147,11 +173,13 @@ test("old sessions, and workspaces that turned it off, are left alone", async ()
   expect([...did(), ...off.did()]).toEqual([]);
 });
 
-test("the question is taken back when the branch moves or the pull request is closed", async () => {
+test("the question stands only for the commit that passed", async () => {
   const { it, f, pr, look } = fake();
-  await f.see("s", pr({ ci: "running" }), look({ sha: "zzz", pending: true }));
+  await f.see("s", pr({ ci: "passed" }), look({ sha: "zzz" }));
+  await f.see("s", pr({ ci: "running" }), look({ sha: "zzz", pending: true })); // started again on the same commit
+  await f.see("s", pr(), look({ sha: "zzz" }));
   await f.see("s", pr({ state: "merged" }));
-  expect(it.withdrawn).toEqual(["zzz", undefined]);
+  expect(it.withdrawn).toEqual(["zzz", undefined, undefined, undefined]);
 });
 
 test("a log cannot close the block it is quoted in", () => {

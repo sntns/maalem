@@ -28,6 +28,7 @@ export interface PullRequestDeps {
 
 /** GitHub's words for a merge it would accept; the others are a rule still to meet, or an answer not worked out yet. */
 const LANDABLE = ["clean", "unstable", "has_hooks"];
+const BLOCKED = ["blocked", "behind", "dirty"];
 
 /** What a pull request's checks come to: one failure is a failure, whatever still runs. */
 export function ciOf(checks: PullRequestGlance["checks"]): SessionPullRequest["ci"] {
@@ -139,7 +140,7 @@ export class PullRequests {
         const pr: SessionPullRequest = { number: g.number, url: g.url, state: g.state, ci: ciOf(g.checks), ...(g.draft ? { draft: true } : {}), ...(g.state === "open" && g.mergeable === false ? { conflict: true } : {}) };
         if (!g.headSha) return { pr };
         const named = (status: string) => g.checks.filter((c) => c.status === status).map((c) => c.name);
-        return { pr, look: { dir, head: g.head, sha: g.headSha, pending: named("pending").length > 0, failed: named("failure"), landable: g.mergeable === true && (g.mergeState === undefined || LANDABLE.includes(g.mergeState)) } };
+        return { pr, look: { dir, head: g.head, sha: g.headSha, pending: named("pending").length > 0, failed: named("failure"), landable: g.mergeable === true && (g.mergeState === undefined || LANDABLE.includes(g.mergeState)), blocked: g.mergeable === false || BLOCKED.includes(g.mergeState ?? "") } };
       } catch (e) {
         error = e;
       }

@@ -439,6 +439,7 @@ export const shellEn: typeof shellFr = {
     stopped: {
       ci: "The CI of pull request #{number} failed three times in a row. Maalem stopped there: write to the agent to go on.",
       merge: "The forge refused to merge pull request #{number}. The reason is in the conversation.",
+      rules: "The CI of pull request #{number} passed, but the forge waits for something else before it merges: a review, an up-to-date branch or a conflict to solve. Maalem goes on after that.",
     },
   },
   pulls: {

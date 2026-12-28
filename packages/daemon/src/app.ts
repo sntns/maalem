@@ -15,7 +15,7 @@ import { BUILTIN, DEFAULT_AGENT } from "./builtin.js";
 import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
-import { setHookGuard, repoRootOf } from "./git.js";
+import { git, setHookGuard, repoRootOf } from "./git.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -242,6 +242,11 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       };
     },
     mode: (id) => workspaceSetting<FollowMode>(sessions.get(id)?.workspaceId, "ci.follow") ?? "off",
+    own: async (id, look) => {
+      if (sessions.get(id)?.mounts.some((m) => m.branch === look.head)) return true;
+      // a branch the agent made itself: its work was pushed from here
+      return (await git(look.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${look.head}`]).catch(() => "")).trim() === look.sha;
+    },
     overBudget: (id) => !!budgets.block(sessions.get(id)!),
     failure: async (_id, pr, look) => {
       const at = { dirs: [look.dir], number: pr.number, url: pr.url };

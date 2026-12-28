@@ -36,3 +36,7 @@ describe("reactionsTo", () => {
     expect(reactionsTo({ seq: 1, ts: 1, kind: "update", data: "x" })).toEqual([]);
   });
 });
+
+test("what was done about a pull request's CI refreshes the list of sessions: a person may have to look", () => {
+  expect(reactionsTo({ seq: 1, ts: 1, kind: "ci_followed", data: { did: "stopped" } })).toEqual([{ do: "refresh_sessions" }]);
+});

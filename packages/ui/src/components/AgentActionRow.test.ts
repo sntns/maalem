@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import AgentActionRow from "./AgentActionRow.vue";
 import { render } from "./render";
 
-vi.mock("@/stores/maalem", () => ({ useMaalem: () => ({ selectedId: "me", decideHandoff: vi.fn(), pendingHandoffs: [
+vi.mock("@/stores/maalem", () => ({ useMaalem: () => ({ selectedId: "me", decideHandoff: vi.fn(), contracts: {}, pendingHandoffs: [
   { id: "h1", kind: "action", from: "me", text: JSON.stringify({ action: "pr_merge", followed: "u", number: 7, why: ["branch"] }), summary: "English", status: "pending", createdAt: 1 },
   { id: "h2", kind: "action", from: "me", text: "{}", summary: "English", status: "pending", createdAt: 1 },
 ], sessions: [{ id: "c1" }], sessionLabel: (id: string) => `Session ${id}`, userName: (id: string) => `name of ${id}`, select: vi.fn() }) }));

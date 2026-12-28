@@ -490,6 +490,42 @@ describe("pull requests", () => {
       expect(pendingOf(s)).toEqual([]);
     });
 
+    test("a yes to the question is not a yes to a check that failed since, nor to work that came up since", async () => {
+      const files = [".github/workflows/ci.yml"];
+      const red = await own({ files }, "bypassPermissions");
+      await red.land();
+      setPr(red.s, red.n, { files, checks: [{ name: "ci", status: "failure" }] });
+      const left = await own({ files }, "bypassPermissions");
+      await left.land();
+      writeFileSync(path.join(left.m.dir, "late.txt"), "x");
+      for (const { s } of [red, left]) {
+        const h = pendingOf(s).at(-1)!;
+        await admin.ask({ t: "handoff_decide", id: h.id, decision: "approve" });
+        await waitFor(() => handoff(h.id).outcome !== undefined);
+        expect(handoff(h.id)).toMatchObject({ outcome: "failed", result: expect.stringContaining("facts changed") });
+      }
+      expect(forge.merged).toEqual([]);
+    });
+
+    test("the same question is asked once, and never for a session archived meanwhile", async () => {
+      const { s, land } = await own();
+      await land();
+      await land();
+      expect(pendingOf(s)).toHaveLength(1);
+      const gone = await own();
+      const found = app.extHost.pullRequest;
+      app.extHost.pullRequest = (url) => {
+        const p = found(url)!;
+        return { ...p, access: { ...p.access, status: async (d, n) => ((gone.s as { state: string }).state = "closed", p.access.status(d, n)) } };
+      };
+      try {
+        await expect(gone.land()).rejects.toThrow("the session is closed");
+      } finally {
+        (gone.s as { state: string }).state = "idle";
+      }
+      expect(pendingOf(gone.s)).toEqual([]);
+    });
+
     test("an agent cannot ask it for itself, whatever it adds to its call", async () => {
       const { s, n, m } = await own({}, "bypassPermissions");
       await expect(call(s, "pr_merge", { id: s.id, mount: m.name, followed: URL_OF(n) })).rejects.toThrow("cannot act on itself");

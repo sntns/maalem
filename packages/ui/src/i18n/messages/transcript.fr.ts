@@ -257,6 +257,7 @@ export const transcriptFr = {
     approved: "Approuvé par {name} : {what}",
     failed: "N'a pas pu {what} : {message}",
     refused: "Refusé : {what}",
+    withdrawn: "Plus d'actualité : {what}",
     open: "Ouvrir",
     action: {
       create: "démarrer une sous-session",

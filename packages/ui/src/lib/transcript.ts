@@ -12,7 +12,7 @@ export type TranscriptItem =
    * What an agent did to another session through Maalem's tools (`agent_action`, `session_spawned`), or, on a sub-session, who started
    * it (`spawned`). `session`: the other session; `role`: waiting for a person, done, failed, a sub-session started, started by.
    */
-  | { kind: "agentAction"; key: string; role: "held" | "done" | "failed" | "refused" | "spawned" | "spawnedBy"; id?: string; action?: AgentAction; session?: string; approvedBy?: string; onBehalfOf?: string; message?: string }
+  | { kind: "agentAction"; key: string; role: "held" | "done" | "failed" | "refused" | "withdrawn" | "spawned" | "spawnedBy"; id?: string; action?: AgentAction; session?: string; approvedBy?: string; onBehalfOf?: string; message?: string }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -198,7 +198,7 @@ export function buildTranscript(events: SessionEvent[], { foreign = false, whole
       case "agent_action": {
         const action = typeof d.action === "string" ? (d.action as AgentAction) : undefined;
         const session = typeof d.target === "string" ? d.target : undefined;
-        const role: "held" | "failed" | "done" = d.held ? "held" : d.failed ? "failed" : "done";
+        const role: "held" | "withdrawn" | "failed" | "done" = d.held ? "held" : d.withdrawn ? "withdrawn" : d.failed ? "failed" : "done";
         const id = typeof d.id === "string" ? d.id : undefined;
         const item = { kind: "agentAction" as const, key, role, ...(id ? { id } : {}), ...(action ? { action } : {}), ...(session ? { session } : {}), ...(typeof d.approvedBy === "string" ? { approvedBy: d.approvedBy } : {}), ...(role === "failed" && typeof d.message === "string" ? { message: d.message } : {}) };
         const at = id && role !== "held" ? heldAt.get(id) : undefined;

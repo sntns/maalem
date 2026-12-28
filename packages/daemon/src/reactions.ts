@@ -23,6 +23,7 @@ export function reactionsTo(ev: SessionEvent): Reaction[] {
   const out: Reaction[] = [];
   if (ev.kind.startsWith("prompt_")) out.push({ do: "refresh_sessions" }); // the queue length is part of the summary
   if (ev.kind === "permission" || ev.kind === "permission_resolved") out.push({ do: "refresh_sessions" }); // the pending question is part of the summary
+  if (ev.kind === "ci_followed") out.push({ do: "refresh_sessions" }); // whether a person has to look at the pull request is too
   const over = endsTurn(ev);
   if (ev.kind === "fs_write" || over) out.push({ do: "refresh_diff", delay: DIFF_DELAY });
   const update = eventAs(ev, "update")?.data;

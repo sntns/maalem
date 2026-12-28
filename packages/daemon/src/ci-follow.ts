@@ -26,6 +26,8 @@ export interface Look {
   pending: boolean;
   /** The forge would merge it now, as far as it tells. */
   landable: boolean;
+  /** The forge says that something else than its checks is missing. */
+  blocked: boolean;
   /** The names of the checks that failed. */
   failed: string[];
 }
@@ -33,9 +35,9 @@ export interface Look {
 interface PullFacts {
   /** Failures in a row since a person last wrote. */
   fails: number;
-  /** "<sha> <verdict>" already acted on. */
+  /** "<sha> <verdict>" already acted on ("<sha> blocked": already shown to the person). */
   done: Set<string>;
-  stopped?: "ci" | "merge";
+  stopped?: "ci" | "merge" | "rules";
 }
 
 /** What a session's log says of its pull requests, read as it grows (it can hold tens of thousands of events). */
@@ -61,10 +63,11 @@ export class FollowFacts {
       if (f) {
         const p = this.of(f.url);
         delete p.stopped;
-        if (f.did !== "left") p.done.add(`${f.sha} ${f.verdict}`);
+        if (f.did !== "left") p.done.add(`${f.sha} ${f.did === "blocked" ? "blocked" : f.verdict}`);
         p.fails = f.verdict === "failed" ? p.fails + 1 : 0;
         if (f.did === "stopped") p.stopped = "ci";
         if (f.did === "refused") p.stopped = "merge";
+        if (f.did === "blocked") p.stopped = "rules";
         continue;
       }
       const by = eventAs(e, "user_prompt")?.data.by;
@@ -75,22 +78,23 @@ export class FollowFacts {
           delete p.stopped;
         }
       }
-      // a merge a person approved and that could not run may be asked again
+      // the question was taken back, or the merge a person approved could not run: it may be asked again
       const a = eventAs(e, "agent_action")?.data;
-      if (a?.action === "pr_merge" && a.failed && a.approvedBy) for (const p of this.pulls.values()) for (const d of p.done) if (d.endsWith(" passed")) p.done.delete(d);
+      if (a?.failed && a.url) for (const d of this.of(a.url).done) if (d.endsWith(" passed")) this.of(a.url).done.delete(d);
     }
     return this;
   }
 }
 
 /** What to do about a CI that is over (undefined: nothing). `left`: it passed and only the count of failures starts again. */
-export function followStep(i: { mode: FollowMode; verdict: "failed" | "passed"; facts: PullFacts; asked: string; sha: string; draft: boolean; landable: boolean }): "tell" | "stop" | "land" | "left" | undefined {
+export function followStep(i: { mode: FollowMode; verdict: "failed" | "passed"; facts: PullFacts; asked: string; sha: string; draft: boolean; landable: boolean; blocked: boolean }): "tell" | "stop" | "land" | "blocked" | "left" | undefined {
   if (i.mode === "off" || i.facts.done.has(`${i.sha} ${i.verdict}`)) return undefined;
   if (i.verdict === "failed") {
     if (i.asked.includes(i.sha.slice(0, 7))) return undefined;
     return i.facts.fails + 1 >= CI_TRIES ? "stop" : "tell";
   }
   if (i.mode === "merge" && !i.draft && i.landable) return "land";
+  if (i.mode === "merge" && !i.draft && i.blocked && !i.facts.done.has(`${i.sha} blocked`)) return "blocked";
   return i.facts.fails ? "left" : undefined;
 }
 
@@ -119,6 +123,8 @@ export interface FollowDeps {
   session(id: string): FollowedSession | undefined;
   mode(id: string): FollowMode;
   overBudget(id: string): boolean;
+  /** The pull request holds the session's own work: an agent can print the address of anybody's. */
+  own(id: string, look: Look): Promise<boolean>;
   /** The failed jobs, with the end of their logs. */
   failure(id: string, pr: SessionPullRequest, look: Look): Promise<Parameters<typeof ciFailureData>[0]>;
   /** Merges it when the session may act alone, else asks a person. Throws when it could not be told yet (asked again at the next look). */
@@ -154,9 +160,9 @@ export class CiFollow {
   }
 
   /** Why a person has to look at this pull request. */
-  stopped(s: Pick<FollowedSession, "id" | "events">, pr: SessionPullRequest): "ci" | "merge" | undefined {
+  stopped(s: Pick<FollowedSession, "id" | "events">, pr: SessionPullRequest): PullFacts["stopped"] {
     const why = this.factsOf(s).of(pr.url).stopped;
-    return pr.state === "open" && (why === "merge" || pr.ci === "failed") ? why : undefined;
+    return pr.state === "open" && (why === "ci" ? pr.ci === "failed" : pr.ci === "passed") ? why : undefined;
   }
 
   /** The agent is free, and nothing will wake it up. */
@@ -172,8 +178,8 @@ export class CiFollow {
       return;
     }
     if (!look) return;
-    this.d.withdraw(id, pr.url, look.sha);
     const verdict = look.pending ? undefined : pr.ci === "failed" || pr.ci === "passed" ? pr.ci : undefined;
+    this.d.withdraw(id, pr.url, verdict === "passed" ? look.sha : undefined); // its checks may run again on the same commit
     if (!verdict) return void this.seen.delete(pr.url);
     const key = `${look.sha} ${verdict}`;
     const was = this.seen.get(pr.url);
@@ -199,15 +205,17 @@ export class CiFollow {
       if (!s || !this.free(s) || !this.follows(id)) return undefined;
       const all = this.factsOf(s);
       const facts = all.of(pr.url);
-      const step = followStep({ mode: this.d.mode(id), verdict, facts, asked: all.asked, sha: look.sha, draft: !!pr.draft, landable: look.landable });
+      const step = followStep({ mode: this.d.mode(id), verdict, facts, asked: all.asked, sha: look.sha, draft: !!pr.draft, landable: look.landable, blocked: look.blocked });
       return step && { s, step, nth: facts.fails + 1 };
     };
+    if (!plan() || !(await this.d.own(id, look))) return;
     const p = plan();
     if (!p) return;
     const note = (did: EventData<"ci_followed">["did"], message?: string) => p.s.note({ url: pr.url, number: pr.number, sha: look.sha, verdict, did, ...(message ? { message: message.slice(0, 300) } : {}) });
     switch (p.step) {
       case "left":
-        return note("left");
+      case "blocked":
+        return note(p.step);
       case "stop":
         return note("stopped", look.failed.join(", "));
       case "land": {

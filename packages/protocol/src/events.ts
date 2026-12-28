@@ -117,9 +117,9 @@ export interface EventPayloads {
   /**
    * What Maalem did about the CI of the session's pull request, once it was over on that commit. `told`: the agent got the failure;
    * `stopped`: it failed too many times in a row; `merged`; `asked`: a person decides; `refused`: the forge would not merge; `left`:
-   * it passed, nothing to do.
+   * it passed, nothing to do; `blocked`: it passed, and the forge waits for something else before it lets anyone merge.
    */
-  ci_followed: { url: string; number: number; sha: string; verdict: "failed" | "passed"; did: "told" | "stopped" | "merged" | "asked" | "refused" | "left"; message?: string };
+  ci_followed: { url: string; number: number; sha: string; verdict: "failed" | "passed"; did: "told" | "stopped" | "merged" | "asked" | "refused" | "left" | "blocked"; message?: string };
   race_kept: { by: string; discarded: { id: string; agent: string; title: string }[] };
   handoff_decided: { handoffId: string; kind: string; to?: string; decision: "approve" | "reject"; summary: string; by: string; reason?: string };
   /** On the sender. `id` (the handoff's when it waits), titles and `hop` since the shared thread; `held`: it waits for a person, and why. */
@@ -129,7 +129,7 @@ export interface EventPayloads {
    * On the session whose agent acted on another session (`target`) through Maalem's tools. `held`: the handoff it waits on; `approvedBy`:
    * the person who let it run; `failed` with `message`: it was refused or did not work.
    */
-  agent_action: { id: string; action: AgentAction; target?: string; by: string; onBehalfOf: string; held?: string; approvedBy?: string; failed?: boolean; message?: string };
+  agent_action: { id: string; action: AgentAction; target?: string; by: string; onBehalfOf: string; held?: string; approvedBy?: string; failed?: boolean; message?: string; /** The pull request, when Maalem itself asked to merge it. */ url?: string; /** The request no longer stands: nobody has to answer. */ withdrawn?: boolean };
   message_sent: { id?: string; to: string; toTitle?: string; toWorkspace?: string; direct: boolean; text: string; hop?: number; held?: HeldReason };
   /** The session's agent showed or hid a Preview panel (tool `preview`). */
   preview: { panel: string; action: "show" | "hide"; url?: string };

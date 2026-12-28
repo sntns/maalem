@@ -259,6 +259,7 @@ export const transcriptEn: typeof transcriptFr = {
     approved: "Approved by {name}: {what}",
     failed: "Could not {what}: {message}",
     refused: "Refused: {what}",
+    withdrawn: "No longer relevant: {what}",
     open: "Open",
     action: {
       create: "start a sub-session",

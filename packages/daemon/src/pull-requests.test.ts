@@ -119,5 +119,5 @@ test("tells what it takes to act on a pull request, when the forge gave its comm
   it.now += PR_POLL_MS;
   it.answer = () => glance({ headSha: "abc", mergeState: "blocked", checks: [{ name: "a", status: "failure" }, { name: "b", status: "pending" }] });
   await prs.tick();
-  expect(seen).toEqual([["s", "running", undefined], ["s", "failed", { dir: "/app", head: "b", sha: "abc", pending: true, failed: ["a"], landable: false }]]);
+  expect(seen).toEqual([["s", "running", undefined], ["s", "failed", { dir: "/app", head: "b", sha: "abc", pending: true, failed: ["a"], landable: false, blocked: true }]]);
 });

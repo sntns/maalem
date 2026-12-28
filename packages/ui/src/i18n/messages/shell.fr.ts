@@ -437,6 +437,7 @@ export const shellFr = {
     stopped: {
       ci: "La CI de la pull request #{number} a échoué trois fois de suite. Maalem n'insiste plus : écrivez à l'agent pour qu'il reprenne.",
       merge: "La forge a refusé de fusionner la pull request #{number}. La raison est dans la conversation.",
+      rules: "La CI de la pull request #{number} est réussie, mais la forge attend autre chose avant de la fusionner : une relecture, une branche à jour ou un conflit à régler. Maalem reprendra ensuite.",
     },
   },
   pulls: {

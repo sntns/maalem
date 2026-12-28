@@ -24,9 +24,12 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
 
 <template>
   <div class="text-[0.8125rem]">
-    <button type="button" :class="cn('flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left', hasDetails ? 'hover:bg-accent/50' : 'cursor-default')" :aria-expanded="shown" @click="hasDetails && (open = !shown)">
-      <ChevronRight :class="cn('size-3 shrink-0 text-muted-foreground transition-transform', shown && 'rotate-90', !hasDetails && 'opacity-0')" />
-      <component :is="icon" class="size-3.5 shrink-0 text-muted-foreground" />
+    <button type="button" :class="cn('group/tool flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left', hasDetails ? 'hover:bg-accent/50' : 'cursor-default')" :aria-expanded="shown" @click="hasDetails && (open = !shown)">
+      <!-- one mark per row: what the tool is, or the chevron once the row is pointed at or open ("›" next to the terminal's ">_" read as a stutter) -->
+      <span class="grid size-3.5 shrink-0 place-items-center text-muted-foreground" aria-hidden="true">
+        <component :is="icon" :class="cn('size-3.5', hasDetails && (shown ? 'hidden' : 'group-hover/tool:hidden group-focus-visible/tool:hidden'))" />
+        <ChevronRight v-if="hasDetails" :class="cn('size-3.5', shown ? 'rotate-90' : 'hidden group-hover/tool:block group-focus-visible/tool:block')" />
+      </span>
       <span v-if="label.verb" class="shrink-0 text-muted-foreground">{{ label.verb }}</span>
       <span :class="cn('min-w-0 flex-1 truncate', label.said ? 'text-muted-foreground' : 'font-mono text-xs')" :title="label.said ? command : label.target">{{ label.target }}</span>
       <!-- still: the one thing that moves while the agent works is the line at the end of the transcript -->

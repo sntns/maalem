@@ -11,7 +11,7 @@ import { useMaalem } from "@/stores/maalem";
 
 /**
  * What one can do with a session: one list for its line in the session list (`list`, which opens it first) and for the "⋯" of its
- * page (`page`: it first tells what the header leaves out, the state, who started it and what the agent can reach; the header shows Resume already, unless `resume` asks for it, as a phone's page does; a phone's page has no links strip).
+ * page (`page`: it first tells what the header leaves out, the state, who started it and what the agent can reach; the header shows Resume already, unless `resume` asks for it, as a phone's page does).
  */
 export function sessionMenu(s: SessionSummary, o: { where: "list" | "page"; resume?: boolean; picked?: (id: string) => void }): (MenuItem | false | undefined)[] {
   const store = useMaalem();
@@ -35,8 +35,8 @@ export function sessionMenu(s: SessionSummary, o: { where: "list" | "page"; resu
     (s.state === "working" || s.state === "waiting-approval" || !!s.ownTurn) && { label: t("sessionPicker.interrupt"), icon: Square, action: () => (store.select(s.id), store.cancel()) },
     { separator: true },
     page && { label: t("sessionHeader.changes"), icon: GitCompareArrows, action: openChanges },
-    // what the page offers (lib/sessionactions.ts): Resume and "continue outside" have their own places here; a phone's page has no links strip
-    ...(page ? sessionActions(store, s).filter((a) => a.key !== "resume" && a.key !== "continue" && !(a.key === "links" && isMobile.value)) : []).map((a) => ({
+    // what the page offers (lib/sessionactions.ts): Resume and "continue outside" have their own places here
+    ...(page ? sessionActions(store, s).filter((a) => a.key !== "resume" && a.key !== "continue") : []).map((a) => ({
       label: a.count ? `${a.label} · ${a.count}` : a.label, icon: a.icon, ...(a.title ? { hint: a.title } : {}), action: a.run,
     })),
     page && { separator: true },

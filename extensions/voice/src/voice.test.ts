@@ -142,12 +142,38 @@ describe("what one person says in one go", () => {
   test("no sentence end for long: cut where nothing is said, its made-up full stop dropped, nothing lost", async () => {
     const { take, read } = make("one.", "two.", "three.");
     const all = new Int16Array(45 * rate).fill(9);
-    all.fill(0, 14 * rate, 15 * rate);
+    all.fill(0, 14.6 * rate, 14.9 * rate);
     take.push(all);
     expect(await take.all()).toBe("one two three.");
     expect(read.reduce((a, b) => a + b)).toBe(all.length);
-    expect(read[0]! / rate).toBeWithin(14, 15.01);
+    expect(read[0]! / rate).toBeWithin(14.5, 15.01);
     expect(read.every((n) => n <= 20 * rate)).toBe(true);
+  });
+  test("a silence settles a question at once, a full stop only when it lasts", async () => {
+    // reads what is said (one word per second of sound): the mark at its end goes as soon as something follows, as with the real engine
+    const said = (...bits: (string | number)[]) => {
+      const sound: number[] = [], words: [number, string][] = [];
+      for (const b of bits) {
+        if (typeof b === "string") words.push([sound.length + rate, b]);
+        sound.push(...Array.from({ length: typeof b === "string" ? rate : b * rate }, () => (typeof b === "string" ? 900 + words.length : 0)));
+      }
+      const take = new Take(rate, async (s) => {
+        const heard = words.filter((_, i) => s.lastIndexOf(901 + i) - s.indexOf(901 + i) > 0.9 * rate && s.includes(901 + i)).map(([, w]) => w);
+        return { text: heard.map((w, i) => (i < heard.length - 1 ? w.replace(/[?.]$/, "") : w)).join(" "), ends: [] };
+      });
+      return { take, sound: new Int16Array(sound) };
+    };
+    const all = async (...bits: (string | number)[]) => {
+      const { take, sound } = said(...bits);
+      for (let at = 0; at < sound.length; at += rate / 2) (take.push(sound.slice(at, at + rate / 2)), await take.soFar());
+      return take.all();
+    };
+    expect(await all("Ready?", 0.4, "It", "works.")).toBe("Ready? It works.");
+    expect(await all("Ready?", 0.9, "for", "it?")).toBe("Ready for it?"); // goes on in lower case: a hesitation
+    expect(await all("ready?", 0.2, "it", "works.")).toBe("ready it works."); // no silence: the engine decides
+    expect(await all("we", "could.", 0.8, "wait.")).toBe("we could wait."); // looking for a word
+    expect(await all("Done.", 1.5, "Next", "one.")).toBe("Done. Next one.");
+    expect(await all("done?", 3)).toBe("done?"); // the silence left at the end is not read
   });
   test("next to no sound never reaches the engine, which would abort", async () => {
     const { take, read, say } = make("never");

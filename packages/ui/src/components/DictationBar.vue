@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, RotateCcw, X } from "@lucide/vue";
+import { ArrowUp, Check, RotateCcw, X } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { TONE_CLASS } from "@/lib/attention";
@@ -9,8 +9,11 @@ import { cn } from "@/lib/utils";
 import { dictation } from "@/lib/voice";
 import { useMaalem } from "@/stores/maalem";
 
-/** Under the text of the composer while one dictates, or while the speech model is not there yet (`offer`). */
-defineProps<{ offer: boolean }>();
+/**
+ * `active`: one dictates here, and this line stands in place of the composer's own (same height, its last button still sends). Otherwise a
+ * line above it: a recording that could not be written down, or the speech model that is not there yet (`offer`).
+ */
+defineProps<{ offer: boolean; active: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
 const store = useMaalem();
@@ -29,29 +32,32 @@ function onKey(e: KeyboardEvent) {
   if (!act) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  dictation[act]();
+  if (act === "send") dictation.finish(true);
+  else dictation.cancel();
 }
 onMounted(() => window.addEventListener("keydown", onKey, true));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
+/** The voice, as bars that all follow its level: the middle ones more. */
+const BARS = [0.45, 0.8, 1, 0.7, 0.4];
+const ICON = "grid size-6 shrink-0 place-items-center rounded-md disabled:pointer-events-none disabled:opacity-40 max-md:size-8";
 const BUTTON = "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 hover:bg-accent hover:text-foreground max-md:h-8";
 </script>
 
 <template>
-  <div ref="bar" class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 px-1 py-0.5 text-[0.75rem] text-muted-foreground" data-dictation>
-    <template v-if="phase === 'listening' || phase === 'asking'">
-      <span class="grid size-4 shrink-0 place-items-center" aria-hidden="true"><span class="size-2.5 rounded-full bg-red-400 transition-transform duration-100 motion-reduce:transition-none" :style="{ transform: `scale(${phase === 'asking' ? 0.6 : 0.6 + level})` }" /></span>
-      <span role="status" :class="cn(mute && TONE_CLASS.error.text)">{{ t(phase === "asking" ? "dictation.asking" : mute ? "dictation.mute" : "dictation.listening") }}</span>
-      <span v-if="phase === 'listening'" class="tabular-nums" aria-hidden="true">{{ time }}</span>
-      <span class="ml-auto flex gap-1.5">
-        <button type="button" :class="BUTTON" :title="t('dictation.cancelKey')" @click="dictation.cancel()"><X class="size-3" />{{ t("dictation.cancel") }}</button>
-        <button type="button" :class="cn(BUTTON, 'border-transparent bg-foreground text-background hover:bg-foreground hover:text-background hover:opacity-90')" :title="t('dictation.finishKey')" @click="dictation.finish()"><Check class="size-3" />{{ t("dictation.finish") }}</button>
-      </span>
-    </template>
-    <template v-else-if="phase === 'writing'">
-      <span role="status">{{ t("dictation.writing") }}</span>
-      <button type="button" :class="cn(BUTTON, 'ml-auto')" :title="t('dictation.cancelKey')" @click="dictation.cancel()"><X class="size-3" />{{ t("dictation.cancel") }}</button>
-    </template>
-    <template v-else-if="phase === 'failed'">
+  <div v-if="active" ref="bar" class="flex min-w-0 items-center gap-2 text-[0.75rem] text-muted-foreground" data-dictation>
+    <button type="button" :class="cn(ICON, 'hover:bg-accent hover:text-foreground')" :title="t('dictation.cancelKey')" :aria-label="t('dictation.cancel')" data-cancel @click="dictation.cancel()"><X class="size-3.5" /></button>
+    <span v-if="phase === 'listening' && !mute" class="flex h-4 shrink-0 items-center gap-0.5" aria-hidden="true">
+      <span v-for="(b, i) in BARS" :key="i" class="h-full w-0.5 rounded-full bg-red-400 transition-transform duration-100 motion-reduce:transition-none" :style="{ transform: `scaleY(${0.2 + 0.8 * Math.min(1, level * b * 1.4)})` }" />
+    </span>
+    <span v-if="phase === 'listening' && !mute" class="tabular-nums" aria-hidden="true">{{ time }}</span>
+    <span role="status" :class="cn('min-w-0 truncate', phase === 'listening' && (mute ? TONE_CLASS.error.text : 'sr-only'))">{{ t(phase === "asking" ? "dictation.asking" : phase === "writing" ? "dictation.writing" : mute ? "dictation.mute" : "dictation.listening") }}</span>
+    <div class="ml-auto flex shrink-0 items-center gap-1">
+      <button type="button" :class="cn(ICON, 'hover:bg-accent hover:text-foreground')" :disabled="phase !== 'listening'" :title="t('dictation.keep')" :aria-label="t('dictation.keep')" data-keep @click="dictation.finish()"><Check class="size-3.5" /></button>
+      <button type="button" :class="cn(ICON, 'bg-primary text-primary-foreground')" :disabled="phase !== 'listening'" :title="t('dictation.sendKey')" :aria-label="t('dictation.sendKey')" data-send @click="dictation.finish(true)"><ArrowUp class="size-3.5" /></button>
+    </div>
+  </div>
+  <div v-else ref="bar" class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 px-1 py-0.5 text-[0.75rem] text-muted-foreground" data-dictation>
+    <template v-if="phase === 'failed'">
       <span role="alert" :class="cn('min-w-0 break-words', TONE_CLASS.error.text)">{{ t("dictation.failed", { reason: error }) }}</span>
       <span class="ml-auto flex gap-1.5">
         <button type="button" :class="BUTTON" @click="dictation.cancel()">{{ t("dictation.drop") }}</button>

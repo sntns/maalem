@@ -37,6 +37,27 @@ describe("dictating", () => {
     await settle();
     expect([m.said, m.d.phase.value, m.counts().stopped]).toEqual([["Hello."], "off", 1]);
   });
+  test("finished by sending says so, once: never by itself, nor after a failure tried again", async () => {
+    const m = make({ answers: [{ text: "a" }, { text: "b" }, { error: "no" }, { text: "c" }, { text: "d" }] });
+    const got: [string, boolean][] = [];
+    const speak = async (send?: boolean) => {
+      void m.d.start((text, now) => void got.push([text, now]));
+      await m.grant();
+      m.d.finish(send);
+      await settle();
+    };
+    await speak(true);
+    await speak();
+    await speak(true);
+    expect(m.d.phase.value).toBe("failed");
+    m.d.retry();
+    await settle();
+    void m.d.start((text, now) => void got.push([text, now]));
+    await m.grant();
+    m.lost(); // the microphone is unplugged
+    await settle();
+    expect(got).toEqual([["a", true], ["b", false], ["c", false], ["d", false]]);
+  });
   test("cancelled at any moment, nothing is written and the microphone is let go", async () => {
     const m = make();
     void m.d.start(m.put);
@@ -147,7 +168,7 @@ test("what was said is set apart from what is around it", () => {
 
 test("Enter and Escape are the dictation's only when they are meant for it", () => {
   const free = { here: true, covered: false };
-  expect(dictationKey("Enter", "listening", free)).toBe("finish");
+  expect(dictationKey("Enter", "listening", free)).toBe("send");
   expect(dictationKey("Escape", "listening", free)).toBe("cancel");
   expect(dictationKey("Escape", "writing", free)).toBe("cancel");
   expect(dictationKey("Enter", "writing", free)).toBeUndefined();

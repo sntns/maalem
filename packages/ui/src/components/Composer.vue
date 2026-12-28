@@ -84,6 +84,7 @@ const stoppable = computed(() => busy.value || !!store.selected?.ownTurn);
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
+  if (midSpeech.value) return dictation.phase.value === "listening" ? t("dictation.listening") : "";
   if (props.draft) return props.placeholder ?? t("composer.ask");
   if (busy.value) return t("composer.busy");
   if (suggestion.value) return ""; // drawn over the field instead
@@ -371,7 +372,7 @@ function onDrop(e: DragEvent) {
   void addFiles([...(e.dataTransfer?.files ?? [])]);
 }
 
-// ---- dictation (lib/dictation.ts): the text comes into the field, the person sends it
+// ---- dictation (lib/dictation.ts): the text comes into the field, and is sent at once when the person ended by sending
 const speaking = dictation.phase;
 const offerSpeech = ref(false); // the speech model is not on the daemon's machine yet: said when the microphone is asked for
 const hears = canRecord();
@@ -400,12 +401,15 @@ watch([live, text], async () => {
   if (box && end) box.scrollTop = end.offsetTop + end.offsetHeight - box.clientHeight; // the last words stay in sight
 }, { flush: "post" });
 function dictate() {
-  if (speaking.value === "listening" || speaking.value === "asking") return dictation.finish();
+  if (speaking.value === "listening" || speaking.value === "asking") return void (midSpeech.value && dictation.finish());
   if (store.speech?.is !== "ready") return void (offerSpeech.value = !offerSpeech.value);
   offerSpeech.value = false;
   const k = key.value;
   dictatedFor.value = k;
-  void dictation.start((said) => putSpoken(k, said));
+  void dictation.start((said, send) => {
+    putSpoken(k, said);
+    if (send && k === key.value) submit();
+  });
 }
 // a tap starts it and another ends it; held, it ends when let go
 const HELD_MS = 500;
@@ -415,9 +419,14 @@ function pressMic(e: PointerEvent) {
   const was = speaking.value;
   dictate();
   pressed = (was === "off" || was === "failed") && (speaking.value as string) === "asking" ? Date.now() : 0;
-  if (pressed) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  if (!pressed) return;
+  // on the page: the button is not there any more while one speaks
+  window.addEventListener("pointerup", releaseMic, { once: true });
+  window.addEventListener("pointercancel", releaseMic, { once: true });
 }
 function releaseMic() {
+  window.removeEventListener("pointerup", releaseMic);
+  window.removeEventListener("pointercancel", releaseMic);
   if (pressed && Date.now() - pressed > HELD_MS) dictation.finish();
   pressed = 0;
 }
@@ -434,7 +443,7 @@ watch(key, leaveMic);
 onMounted(() => window.addEventListener("keydown", speechKey));
 onActivated(() => void (onScreen = true));
 onDeactivated(() => (leaveMic(), void (onScreen = false)));
-onBeforeUnmount(() => (leaveMic(), window.removeEventListener("keydown", speechKey)));
+onBeforeUnmount(() => (leaveMic(), releaseMic(), window.removeEventListener("keydown", speechKey)));
 
 // ---- large pastes stay one token in the field (lib/pastefold.ts)
 function onPaste(e: ClipboardEvent) {
@@ -543,7 +552,7 @@ function removePaste(p: Paste) {
       <!-- what is being said, as it is written down: over the field, whose own text shows through this copy -->
       <div v-if="live" ref="liveBox" class="pointer-events-none relative max-h-56 overflow-hidden whitespace-pre-wrap break-words px-1.5 py-0.5 text-[0.8125rem] leading-5 [grid-area:1/1]" aria-hidden="true">{{ liveAround.before }}<span data-live class="text-foreground/60">{{ spoken(liveAround.before, live, liveAround.after) }}</span>{{ liveAround.after }}</div>
       <!-- the suggestion is drawn over the empty field; a touch screen gets a button right after the text -->
-      <div v-if="suggestion && !text && !live" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
+      <div v-if="suggestion && !text && !midSpeech" class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 px-1.5 py-0.5 text-[0.8125rem] leading-5">
         <span class="min-w-0 truncate text-foreground/60">{{ suggestion }}</span>
         <button v-if="touch" type="button" class="pointer-events-auto grid h-6 w-9 shrink-0 place-items-center rounded-full border text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('composer.takeSuggestion')" :aria-label="t('composer.takeSuggestion')" @click="takeAndFocus"><ChevronRight class="size-3.5" /></button>
       </div>
@@ -579,9 +588,9 @@ function removePaste(p: Paste) {
           <button type="button" class="rounded-full p-0.5 hover:bg-accent hover:text-foreground" :title="t('composer.removePaste')" :aria-label="t('composer.removePaste')" @click="removePaste(p)"><X class="size-3" /></button>
         </li>
       </ul>
-      <DictationBar v-if="speaking !== 'off' || (offerSpeech && canSpeak)" :offer="offerSpeech" @close="offerSpeech = false" />
+      <DictationBar v-if="midSpeech || speaking === 'failed' || (offerSpeech && canSpeak)" :active="midSpeech" :offer="offerSpeech" @close="offerSpeech = false" />
       <!-- beside a wide pane there is not room for everything on one line: the right part goes under, nothing is cut -->
-      <div class="flex min-w-0 items-center gap-0.5 md:flex-wrap">
+      <div v-show="!midSpeech" class="flex min-w-0 items-center gap-0.5 md:flex-wrap">
         <button
           type="button"
           :class="cn('grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none', !(can.images || can.files) && 'opacity-40')"
@@ -594,23 +603,6 @@ function removePaste(p: Paste) {
           <Paperclip class="size-3.5" />
         </button>
         <input ref="picker" type="file" multiple class="hidden" :accept="accept" @change="pick" />
-        <button
-          v-if="store.speech && store.speech.is !== 'unsupported'"
-          type="button"
-          :class="cn('grid size-6 shrink-0 touch-none select-none place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40', (speaking === 'listening' || speaking === 'asking') && 'text-red-400 hover:text-red-400')"
-          :disabled="!canSpeak || speaking === 'writing'"
-          :title="hears ? t('dictation.title', { keys: isMac ? '⇧⌘D' : 'Ctrl+Shift+D' }) : t('dictation.insecure')"
-          :aria-label="hears ? t('dictation.label') : t('dictation.insecure')"
-          :aria-pressed="speaking === 'listening' || speaking === 'asking'"
-          data-mic
-          @pointerdown="pressMic"
-          @pointerup="releaseMic"
-          @pointercancel="releaseMic"
-          @contextmenu.prevent
-          @click="$event.detail === 0 && dictate()"
-        >
-          <Mic class="size-3.5" />
-        </button>
         <kbd v-if="suggestion && !text && !touch" class="mr-1 rounded border px-1 text-[0.625rem] leading-4 text-muted-foreground">{{ t("composer.tabToAccept") }}</kbd>
         <slot name="left">
           <SessionOptions v-if="store.selected" part="left" />
@@ -621,6 +613,20 @@ function removePaste(p: Paste) {
             <SessionOptions v-if="store.selected" ref="modes" part="right" />
             <UsageChip v-if="store.selected" />
           </slot>
+          <button
+            v-if="store.speech && store.speech.is !== 'unsupported'"
+            type="button"
+            class="ml-1 grid size-6 shrink-0 touch-none select-none place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+            :disabled="!canSpeak || (speaking !== 'off' && speaking !== 'failed')"
+            :title="hears ? t('dictation.title', { keys: isMac ? '⇧⌘D' : 'Ctrl+Shift+D' }) : t('dictation.insecure')"
+            :aria-label="hears ? t('dictation.label') : t('dictation.insecure')"
+            data-mic
+            @pointerdown="pressMic"
+            @contextmenu.prevent
+            @click="$event.detail === 0 && dictate()"
+          >
+            <Mic class="size-3.5" />
+          </button>
           <button
             v-if="stoppable && !draft"
             type="button"
@@ -635,7 +641,7 @@ function removePaste(p: Paste) {
             type="button"
             :class="cn('ml-1 grid size-6 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity', !sendable && 'opacity-40')"
             :disabled="!sendable"
-            :title="midSpeech ? t('dictation.first') : isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
+            :title="isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
             :aria-label="isMobile || touch ? t('composer.sendPhone') : t('composer.send')"
             @click="submit"
           >

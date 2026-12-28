@@ -4,7 +4,8 @@ import type { Recording } from "./recorder";
 
 /**
  * Dictating a message: from the microphone to the text, one at a time for the page. It knows nothing of the composer: whoever starts it
- * says where the text goes (`put`), and it goes there even if the person looks at something else by then. Nothing is sent to the agent.
+ * says where the text goes (`put`), and it goes there even if the person looks at something else by then. `send`: the person finished by
+ * asking for the message to go at once, rather than to read it first.
  *
  * `asking`: the browser asks for the microphone. `writing`: the daemon writes it down. `failed`: it could not, and the recording is kept.
  */
@@ -45,7 +46,8 @@ export function createDictation(d: {
   let turn = 0; // what came of an earlier one is dropped
   let recording: Recording | undefined;
   let writing: WritingDown | undefined;
-  let put: (text: string) => void = () => {};
+  let put: (text: string, send: boolean) => void = () => {};
+  let sends = false;
   let clock: ReturnType<typeof setInterval> | undefined;
   /** Finished before the microphone was there (a button held for an instant). */
   let hasty = false;
@@ -61,12 +63,12 @@ export function createDictation(d: {
   // every unfinished sentence comes with a full stop of its own, that the next words take away
   const follow = (mine: number) => (writing = d.write(recording!, (text) => { if (mine === turn) live.value = text.trim().replace(/\.$/, ""); }));
 
-  async function start(where: (text: string) => void) {
+  async function start(where: (text: string, send: boolean) => void) {
     if (phase.value !== "off" && phase.value !== "failed") return;
     rest();
     const mine = ++turn;
     put = where;
-    hasty = false;
+    hasty = sends = false;
     phase.value = "asking";
     let got: Recording, sound = false;
     try {
@@ -95,10 +97,11 @@ export function createDictation(d: {
     }, 250);
   }
 
-  function finish() {
+  function finish(send = false) {
     if (phase.value === "asking") return void (hasty = true);
     if (phase.value !== "listening" || !recording) return;
     clearInterval(clock);
+    sends = send;
     recording.stop();
     if (recording.length() < SHORTEST) {
       cancel();
@@ -113,13 +116,14 @@ export function createDictation(d: {
     const a = await writing!.end();
     if (mine !== turn) return;
     if (a.text === undefined) {
+      sends = false; // tried again later: the person reads it first
       error.value = a.error ?? "";
       phase.value = "failed";
       return;
     }
     const text = a.text.trim();
     rest();
-    if (text) put(text);
+    if (text) put(text, sends);
     else d.trouble("nothing");
   }
   /** The recording is kept after a failure: it is sent again, from its start. */
@@ -144,10 +148,10 @@ export function createDictation(d: {
  * microphone or nothing at all; `covered` = a menu, a dialog or a picture is on top. A recording kept after a failure is never dropped
  * by a key: it has its own buttons.
  */
-export function dictationKey(key: string, phase: DictationPhase, o: { here: boolean; covered: boolean }): "finish" | "cancel" | undefined {
+export function dictationKey(key: string, phase: DictationPhase, o: { here: boolean; covered: boolean }): "send" | "cancel" | undefined {
   if (!o.here || o.covered || phase === "off" || phase === "failed") return undefined;
   if (key === "Escape") return "cancel";
-  return key === "Enter" && phase !== "writing" ? "finish" : undefined;
+  return key === "Enter" && phase !== "writing" ? "send" : undefined;
 }
 
 /** What was said, set apart from what is written around it. */

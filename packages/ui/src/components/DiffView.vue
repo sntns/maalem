@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DEFAULT_AGENT } from "@maalem/protocol";
-import { Bot, ChevronDown, MessageSquarePlus, Send } from "@lucide/vue";
+import { Bot, ChevronDown, Eye, FileDiff, MessageSquarePlus, Send } from "@lucide/vue";
 import { computed, nextTick, onActivated, onDeactivated, reactive, ref, shallowReactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChecksPanel from "./ChecksPanel.vue";
@@ -297,7 +297,7 @@ watch(
             <span v-if="f.status !== 'modified'" class="shrink-0 font-sans text-muted-foreground">{{ t(`diffView.status.${f.status}`) }}</span>
             <span class="ml-auto shrink-0 tabular-nums text-muted-foreground"><span v-if="f.adds" class="text-emerald-400/80">+{{ f.adds }}</span> <span v-if="f.dels" class="text-red-400/80">−{{ f.dels }}</span></span>
           </CollapsibleTrigger>
-          <button v-if="open && canPreview(f)" type="button" class="mr-2 h-full shrink-0 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" :aria-pressed="previewing.has(key(f.path))" @click="togglePreview(f.path)">{{ previewing.has(key(f.path)) ? t("diffLines.onlyChanges") : t("artifacts.preview") }}</button>
+          <button v-if="open && canPreview(f)" type="button" class="mr-2 grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="previewing.has(key(f.path)) ? t('diffLines.onlyChanges') : t('artifacts.preview')" :aria-label="previewing.has(key(f.path)) ? t('diffLines.onlyChanges') : t('artifacts.preview')" @click="togglePreview(f.path)"><FileDiff v-if="previewing.has(key(f.path))" class="size-3.5" /><Eye v-else class="size-3.5" /></button>
         </div>
         <CollapsibleContent>
           <div v-if="previewing.has(key(f.path))" class="px-4 py-3">

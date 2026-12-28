@@ -48,7 +48,7 @@ onActivated(() => pinned.value && toEnd());
       </div>
       <template v-for="(b, i) in blocks" :key="b.kind === 'item' ? b.item.key : b.key">
         <ToolGroup v-if="b.kind === 'tools'" :tools="b.tools" :roots="roots" :live="live && i === blocks.length - 1" />
-        <div v-else-if="b.item.kind === 'user'" class="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed">{{ b.item.text }}</div>
+        <div v-else-if="b.item.kind === 'user'" class="min-w-0 max-w-[85%] self-end rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed"><Markdown bubble :text="b.item.text" /></div>
         <div v-else-if="b.item.kind === 'agent'">
           <Markdown :text="b.item.text" />
           <p v-if="ago(b.item.ts)" class="mt-0.5 text-[0.6875rem] text-muted-foreground/70" :title="new Date(b.item.ts).toLocaleString(formatTag)">{{ ago(b.item.ts) }}</p>

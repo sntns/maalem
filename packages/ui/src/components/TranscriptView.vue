@@ -181,7 +181,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
         <template v-else>
           <div v-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
             <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
-            <div class="rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words">{{ b.item.text }}</div>
+            <div class="min-w-0 max-w-full rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed"><Markdown bubble :text="b.item.text" @file="openLinked" /></div>
           </div>
           <div v-else-if="b.item.kind === 'agent'" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'reply')">
             <Markdown :text="b.item.text" @file="openLinked" />

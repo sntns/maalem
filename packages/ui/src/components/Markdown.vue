@@ -27,8 +27,10 @@ const cache = new Map<string, string>();
 const nameOf = (lang: string | undefined) => (lang ?? "").split(/\s+/)[0]!.toLowerCase();
 const keyOf = (lang: string | undefined, code: string) => `${nameOf(lang)}\0${code}`;
 
-const md = new Marked({
+// one engine, configured twice: a person's message (`bubble`) keeps its single line breaks (Shift+Enter), an agent's text follows plain Markdown
+const engine = (breaks: boolean) => new Marked({
   gfm: true,
+  breaks,
   renderer: {
     // before the sanitizer, which takes "main.ts:12" for an unknown scheme and drops it
     link({ href, title, tokens }: Tokens.Link) {
@@ -41,12 +43,14 @@ const md = new Marked({
     },
   },
 });
+const md = engine(false);
+const mdBubble = engine(true);
 </script>
 
 <script setup lang="ts">
 import { getCurrentInstance, ref, watch } from "vue";
 
-const props = defineProps<{ text: string }>();
+const props = defineProps<{ text: string; bubble?: boolean }>();
 const emit = defineEmits<{ file: [link: FileLink] }>();
 
 // nobody to open it (a pull request, a conversation only read): it is text then, not a link that does nothing
@@ -63,8 +67,9 @@ let version = 0;
 
 async function render(text: string) {
   const v = ++version;
-  const tokens = md.lexer(text);
-  html.value = DOMPurify.sanitize(md.parser(tokens)); // immediate, plain code blocks
+  const eng = props.bubble ? mdBubble : md;
+  const tokens = eng.lexer(text);
+  html.value = DOMPurify.sanitize(eng.parser(tokens)); // immediate, plain code blocks
   const fences = tokens.filter((t): t is Tokens.Code => t.type === "code");
   let upgraded = false;
   await Promise.all(
@@ -79,16 +84,16 @@ async function render(text: string) {
       }
     }),
   );
-  if (upgraded && v === version) html.value = DOMPurify.sanitize(md.parser(tokens));
+  if (upgraded && v === version) html.value = DOMPurify.sanitize(eng.parser(tokens));
 }
 
-watch(() => props.text, render, { immediate: true });
+watch(() => [props.text, props.bubble] as const, ([text]) => render(text), { immediate: true });
 </script>
 
 <template>
   <div
     class="prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-p:leading-[1.55] prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-li:leading-[1.5] prose-headings:mb-1 prose-headings:mt-3 prose-hr:my-3 prose-blockquote:my-2 prose-code:before:content-none prose-code:after:content-none prose-pre:p-0 prose-pre:bg-transparent prose-pre:text-foreground [&_.md-code]:my-2 [&_.md-code_pre]:overflow-x-auto [&_.md-code_pre]:rounded-md [&_.md-code_pre]:border [&_.md-code_pre]:p-3 [&_.md-code_pre]:text-xs [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.85em]"
-    :class="opens ? '[&_a[data-file]]:cursor-pointer' : '[&_a[data-file]]:no-underline'"
+    :class="[opens ? '[&_a[data-file]]:cursor-pointer' : '[&_a[data-file]]:no-underline', bubble && 'prose-p:my-1 prose-headings:my-1 prose-headings:text-[0.8125rem] prose-headings:font-semibold prose-pre:m-0 prose-table:my-1 prose-table:text-xs prose-img:my-1 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_.md-code]:my-1 [&_.md-code_pre]:max-w-full [&_table]:block [&_table]:overflow-x-auto break-words']"
     v-html="html"
     @click="follow"
     @keydown.enter="follow"

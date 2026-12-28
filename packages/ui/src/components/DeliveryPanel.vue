@@ -2,13 +2,14 @@
 import { OVERRIDE_REASON_MIN, type DeliveryItem } from "@maalem/protocol";
 import { describeGate, prBody } from "@/lib/protocolText";
 import { ArrowDown, ArrowUp, GitMerge, History, GitPullRequest, RefreshCw, Upload } from "@lucide/vue";
-import { computed, onActivated, onDeactivated, onMounted, reactive, watch } from "vue";
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import CiRun from "./CiRun.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { pullSaid } from "@/lib/pullrequests";
+import { currentPull, pullSaid } from "@/lib/pullrequests";
 import { TAB_TONE } from "@/lib/sessionviews";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -20,6 +21,10 @@ const store = useMaalem();
 const items = computed(() => (props.session ? store.sessionDelivery[props.session] : store.delivery[props.taskId!]) ?? []);
 /** The pull requests of the session shown, the last one first: those its agent opened in a shell too. */
 const pulls = computed(() => [...(store.sessions.find((s) => s.id === props.session)?.pullRequests ?? [])].reverse());
+/** The one to follow; a line like the others when its forge does not tell what it runs. */
+const untold = ref(new Set<string>());
+const live = computed(() => { const p = currentPull(store.sessions.find((s) => s.id === props.session)); return p?.state === "open" && p.ci !== "none" && !untold.value.has(p.url) ? p : undefined; });
+const others = computed(() => pulls.value.filter((p) => p !== live.value));
 const sessionIds = computed(() => [...new Set(items.value.map((i) => i.session))]);
 const key = (i: DeliveryItem) => `${i.session}/${i.mount}`;
 const form = reactive<Record<string, { message: string; title: string; body: string; ignoreOrder: boolean; open: string; override: string }>>({});
@@ -87,14 +92,16 @@ const toggle = (i: DeliveryItem, what: string) => {
 
 <template>
   <section class="flex flex-col gap-3">
+    <!-- the pull request that counts, with what the forge runs for it; the others are a line each -->
+    <CiRun v-if="session && live" :key="live.url" class="mb-3" :target="{ session, url: live.url }" :session="session" @untold="untold = new Set([...untold, live.url])" />
     <div :class="cn('flex gap-2', session ? 'items-start' : 'items-center')">
       <h3 v-if="!session" class="text-sm font-medium">{{ t("delivery.title") }}</h3>
       <p v-else class="min-w-0 flex-1 text-[0.8125rem] text-muted-foreground">{{ t("delivery.sessionHelp") }}</p>
       <Button size="icon" variant="ghost" :class="cn('ml-auto size-7', session && '-mr-2 -mt-1 text-muted-foreground')" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
     <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
-    <ul v-if="pulls.length" class="divide-y rounded-xl border bg-card">
-      <li v-for="p in pulls" :key="p.url">
+    <ul v-if="others.length" class="divide-y rounded-xl border bg-card">
+      <li v-for="p in others" :key="p.url">
         <a :href="p.url" target="_blank" rel="noopener noreferrer" class="flex min-h-11 items-center gap-2.5 px-4 py-2 text-[0.8125rem] hover:bg-accent/50">
           <GitPullRequest class="size-3.5 shrink-0 text-muted-foreground" /><b class="font-semibold">#{{ p.number }}</b>
           <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ p.url.replace(/^https:\/\//, "") }}</span>

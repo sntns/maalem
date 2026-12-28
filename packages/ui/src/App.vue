@@ -31,6 +31,7 @@ import { lightbox } from "@/lib/lightbox";
 import { activate, navShown, overviewTabs, toggleNav } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane } from "@/lib/layout";
 import { watchAgentOptions } from "@/lib/newsession";
+import { watchCi } from "@/lib/ciwatch";
 import { watchPreviewEntries } from "@/lib/preview";
 import { watchTurnReview } from "@/lib/turnreview";
 import { askNewSession } from "@/lib/newsession";
@@ -45,6 +46,7 @@ import { useI18n } from "vue-i18n";
 
 const store = useMaalem();
 watchPreviewEntries();
+watchCi();
 watchAgentOptions();
 watchTurnReview();
 const { t } = useI18n();
@@ -201,9 +203,10 @@ onBeforeUnmount(() => {
   document.removeEventListener("keydown", onEscape, true);
   removeEventListener("pointerup", dragOver);
 });
-/** The "back" bar of a phone's page: from a repository's file to the tree, else to the sessions. */
+/** The "back" bar of a phone's page: from a repository's file to the tree, from a run of the CI to the list, else to the sessions. */
 function leavePage() {
   if (store.view.kind === "repos" && store.view.path) return void (store.view = { kind: "repos" });
+  if (store.view.kind === "ci" && store.view.repo) return void (store.view = { kind: "ci" });
   store.view = { kind: "session" };
   mobileDetail.value = false;
 }

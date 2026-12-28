@@ -49,7 +49,7 @@ class Page {
   }
   async ask(raw: object): Promise<void> {
     const m = ClientMessage.parse(raw);
-    const s = "session" in m ? app.sessions.get(m.session) : undefined;
+    const s = "session" in m && m.session !== undefined ? app.sessions.get(m.session) : undefined;
     await (handlers[m.t] as (m: unknown, c: Call) => unknown)(m, { app, ws: this.ws, me: this.user, s: s!, fail: (e) => { throw e; }, reply: (x) => app.send(this.ws, x) });
   }
 }

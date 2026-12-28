@@ -46,6 +46,7 @@ export const auditFr = {
       push: "{name} a poussé la branche{mount}",
       pr: "{name} a ouvert une pull request{mount}",
       merge: "{name} a fusionné dans le dépôt source{mount}",
+      rerun: "{name} a relancé la CI{mount}",
       other: "{name} a fait « {action} »{mount}",
       failed: "{name} a tenté « {action} »{mount}, sans succès",
     },

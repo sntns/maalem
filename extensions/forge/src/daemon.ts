@@ -1,4 +1,4 @@
-import { defineExtension, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
+import { defineExtension, type CiAccess, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 import { run } from "./exec.js";
 import type { ForgeAdapter, PrCheck } from "./model.js";
@@ -59,6 +59,13 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
       await adapter.merge(dir, number, method, sha);
     },
   };
+  const ci: CiAccess | undefined = adapter.ci && {
+    ...adapter.ci,
+    async place(dir) {
+      const at = parseRemote(await remoteUrl(dir).catch(() => "")); // no origin: on no forge
+      return at && opts.ownsHost(at.host) ? `${at.host}/${at.path}`.toLowerCase() : undefined;
+    },
+  };
   const admin = (req: ExtRequest, what: string) => {
     if (req.user.role !== "admin") throw new Error(`only an admin can ${what}`);
   };
@@ -70,6 +77,7 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     activate(ctx) {
       return {
         pullRequests,
+        ...(ci ? { ci } : {}),
         ...(adapter.issues ? { issues: (dir: string, label: string) => adapter.issues!(dir, label) } : {}),
         settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Entre deux relectures des demandes, tant que l'onglet est visible.", details: "Chaque relecture compte dans les limites de débit de l'API : un intervalle trop court les épuise.", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600, unit: "s" }],
         handlers: {

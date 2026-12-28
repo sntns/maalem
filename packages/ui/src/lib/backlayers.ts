@@ -20,6 +20,7 @@ export function useAppBackLayers(): void {
   useBackLayer({ order: 4, open: () => !session(), close: () => (store.view = { kind: "session" }) });
   // a repository's file goes back to the tree
   useBackLayer({ order: 5, open: () => store.view.kind === "repos" && !!store.view.path, close: () => (store.view = { kind: "repos" }) });
+  useBackLayer({ order: 6, open: () => store.view.kind === "ci" && !!store.view.repo, close: () => (store.view = { kind: "ci" }) });
   useBackLayer({ order: 10, open: () => mobileMore.value, close: () => (mobileMore.value = false) });
   useBackLayer({ order: 30, open: () => !!menu.value, close: closeMenu });
   useBackLayer({ order: 40, open: () => !!lightbox.value, close: () => (lightbox.value = null) });

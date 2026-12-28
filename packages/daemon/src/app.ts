@@ -29,6 +29,7 @@ import { Session, type SessionServices } from "./session.js";
 import { kickOff, planStart, startSessions, type PlanDeps, type StartPlan } from "./start-sessions.js";
 import { SpawnSlots, checkRemovable, sessionNodes } from "./agent-actions.js";
 import { AgentControl } from "./agent-control.js";
+import { Ci } from "./ci.js";
 import { branchFacts, unsavedWork } from "./delivery.js";
 import type { AgentVia } from "./session.js";
 import { lastActivity } from "./session-rules.js";
@@ -50,6 +51,9 @@ export interface App {
   sessionServices: SessionServices;
   /** The workspace's rules about checks (run on turn end, gate before landing a branch). */
   checksPolicy: ChecksPolicy;
+  ci: Ci;
+  /** The open session that opened this pull request. */
+  sessionOfPull(url: string): Session | undefined;
   /** The link to a hosted service (sign-in with GitHub, reaching this daemon from a phone). Off until an admin pairs it. */
   relay: RelayClient;
   /** The network layer says how a page arriving through the service is served (set by `main.ts`). */
@@ -223,6 +227,8 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     log: (m) => console.warn(`maalem: ${m}`),
     now: () => Date.now(),
   });
+  const ci = new Ci({ forges: () => extHost.ci(), now: () => Date.now() });
+  const sessionOfPull = (url: string) => [...sessions.values()].find((s) => s.state !== "closed" && pullRequests.of(prSession(s)).some((p) => p.url === url));
   const listSessions = () =>
     [...sessions.values()].map((s) => {
       const prs = s.state === "closed" ? [] : pullRequests.of(prSession(s));
@@ -591,7 +597,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   });
   const app: App = {
     relay, setPeerAttach: (fn) => void (peerAttach.fn = fn),
-    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
+    port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, ci, sessionOfPull, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
     registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, planDeps, agentControl,

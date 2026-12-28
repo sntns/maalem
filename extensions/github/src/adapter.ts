@@ -1,4 +1,5 @@
 import { run, type Capabilities, type ForgeAdapter, type MergeMethod, type PrCheck, type PrComment, type PrDetail, type PrSummary } from "@maalem/ext-forge";
+import { githubCi } from "./ci.js";
 
 /** One REST call. The default implementation is the `gh` CLI, so credentials stay in gh's keyring and never reach us. */
 export type Call = (dir: string, method: "GET" | "POST" | "PUT" | "PATCH", path: string, opts?: { body?: unknown; accept?: string }) => Promise<string>;
@@ -95,6 +96,7 @@ export function githubAdapter(call: Call = ghCall): ForgeAdapter {
   };
 
   return {
+    ci: githubCi(call),
     capabilities: CAPS,
     async available() {
       try {

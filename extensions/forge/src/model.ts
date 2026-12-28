@@ -1,4 +1,4 @@
-import type { Issue } from "@maalem/ext-api";
+import type { CiAccess, Issue } from "@maalem/ext-api";
 /** What every forge (GitHub, GitLab…) is reduced to: the same pull request model and the same operations. */
 
 export type PrState = "open" | "closed" | "merged";
@@ -72,6 +72,9 @@ export interface Capabilities {
   mergeMethods: MergeMethod[];
 }
 
+/** What an adapter reads of its forge's CI; which repositories are its own is told by their `origin`. */
+export type ForgeCi = Omit<CiAccess, "place">;
+
 /** One forge's access to its pull requests. Every call runs for the repository whose checkout is `dir`. */
 export interface ForgeAdapter {
   readonly capabilities: Capabilities;
@@ -92,4 +95,5 @@ export interface ForgeAdapter {
   /** `sha`: merge only if the branch still points there (the forge refuses otherwise). */
   merge(dir: string, number: number, method: MergeMethod, sha?: string): Promise<void>;
   close(dir: string, number: number): Promise<void>;
+  ci?: ForgeCi;
 }

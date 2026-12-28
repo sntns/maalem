@@ -47,6 +47,7 @@ export const auditEn: typeof auditFr = {
       push: "{name} pushed the branch{mount}",
       pr: "{name} opened a pull request{mount}",
       merge: "{name} merged into the source repository{mount}",
+      rerun: "{name} ran the CI again{mount}",
       other: "{name} did “{action}”{mount}",
       failed: "{name} tried “{action}”{mount}, which failed",
     },

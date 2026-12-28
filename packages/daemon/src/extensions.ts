@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { agentId, type AgentSummary, ExtensionSummary, SettingDef, UserInfo } from "@maalem/protocol";
-import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest, PullRequestAccess } from "@maalem/ext-api";
+import type { AgentProvider, CiAccess, DaemonContributions, DaemonExtension, ExtRequest, PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 
 /**
@@ -166,6 +166,11 @@ export class ExtensionHost {
       if (access && typeof number === "number" && Number.isInteger(number) && number > 0) return { extension: l.info.id, number, access };
     }
     return undefined;
+  }
+
+  /** The forges that tell what they run on a repository. */
+  ci(): CiAccess[] {
+    return [...this.loaded.values()].flatMap((l) => l.contrib.ci ?? []);
   }
 
   /** Run a client message for an extension; the answer goes through `req.reply`. Unknown targets are errors. */

@@ -221,4 +221,22 @@ export const transcriptFr = {
     resumed: "session reprise, contexte de l'agent restauré",
     contextLost: "contexte de l'agent perdu: nouvelle conversation dans le même worktree",
   },
+  agentRow: {
+    spawned: "A démarré la sous-session « {title} »",
+    spawnedBy: "Sous-session démarrée par « {title} », pour {name}",
+    held: "Attend votre accord : {what}",
+    done: "A fait : {what}",
+    approved: "Approuvé par {name} : {what}",
+    failed: "N'a pas pu {what} : {message}",
+    fromSession: "Session « {title} »",
+    open: "Ouvrir",
+    action: {
+      create: "démarrer une sous-session",
+      prompt: "écrire à « {title} »",
+      stop: "arrêter le tour de « {title} »",
+      close: "fermer « {title} »",
+      deliver: "livrer le travail de « {title} »",
+      pr_merge: "fusionner la pull request de « {title} »",
+    },
+  },
 };

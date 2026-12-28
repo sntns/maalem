@@ -818,3 +818,21 @@ describe("unattended: a mode that stops asking, granted by a person, for an admi
     expect(Session.restore(rows.find((r) => r.id === child.id)!, store, services).parentId).toBe(s.id);
   });
 });
+
+describe("a prompt another session's agent sends", () => {
+  test("is recorded in the agent's name, for the person, with its hop, whether sent at once or after the queue", async () => {
+    setup();
+    const s = await start();
+    const via = { onBehalfOf: "tester", hop: 2 };
+    void s.submit("first", "agent:p1", [], via).catch(() => {}); // resolves when the turn ends
+    await waitFor("the turn", () => s.state === "working" && agents[0]!.turns.length === 1);
+    await s.submit("second", "agent:p1", [], { ...via, hop: 3 }); // busy: queued
+    expect(s.events.findLast((e) => e.kind === "prompt_queued")!.data).toMatchObject({ text: "second", by: "agent:p1", onBehalfOf: "tester", hop: 3 });
+    agents[0]!.turns[0]!.end();
+    await waitFor("the end of the turn", () => s.state === "idle");
+    expect(s.drainQueue()).toBe(true); // what the app does when the session is idle
+    await waitFor("the queued prompt", () => s.events.filter((e) => e.kind === "user_prompt").length === 2);
+    const sent = s.events.filter((e) => e.kind === "user_prompt").map((e) => e.data);
+    expect(sent).toEqual([{ text: "first", by: "agent:p1", onBehalfOf: "tester", hop: 2 }, { text: "second", by: "agent:p1", onBehalfOf: "tester", hop: 3 }]);
+  });
+});

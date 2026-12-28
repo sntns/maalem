@@ -34,16 +34,12 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     app.send(ws, { t: "handoffs", list: [] }); // any of the two: a watcher is told what waits, not the list given here
   },
   async create(m, { app, me, fail, reply }) {
-    const { store } = app;
     // the page waits for this answer: a failure gives one too, and the error itself goes out as usual
     const refused = (err: unknown): never => {
       if (m.ref) reply({ t: "created", ref: m.ref });
       throw err;
     };
-    const plan = await planStart(m, me, {
-      tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
-      workspaceById: app.workspaceById, registerRepo: app.registerRepo, defaultRepo: app.defaultRepo, provider: (id) => app.extHost.provider(id),
-    }).catch(refused);
+    const plan = await planStart(m, me, app.planDeps()).catch(refused);
     await app.startPlanned(plan, me, {
       fail,
       grantBy: me.id, // the person chose the mode

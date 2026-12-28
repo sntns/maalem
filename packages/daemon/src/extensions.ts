@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { agentId, type AgentSummary, ExtensionSummary, SettingDef, UserInfo } from "@maalem/protocol";
-import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest } from "@maalem/ext-api";
+import type { AgentProvider, DaemonContributions, DaemonExtension, ExtRequest, PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 
 /**
@@ -148,6 +148,16 @@ export class ExtensionHost {
       }
     }
     return out;
+  }
+
+  /** The forge whose pull request this URL is, and its number (undefined: no loaded forge knows it). */
+  pullRequest(url: string): { extension: string; number: number; access: PullRequestAccess } | undefined {
+    for (const l of this.loaded.values()) {
+      const access = l.contrib.pullRequests;
+      const number = access?.numberOf(url);
+      if (access && number) return { extension: l.info.id, number, access };
+    }
+    return undefined;
   }
 
   /** Run a client message for an extension; the answer goes through `req.reply`. Unknown targets are errors. */

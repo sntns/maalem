@@ -1,12 +1,17 @@
 import { i18n, formatTag, t } from "@/i18n";
 import { describeRule } from "@/lib/protocolText";
-import { toolMetaOf, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
+import { toolMetaOf, type AgentAction, type AttachmentRef, type PermissionEventData, type PermissionOption, type SessionEvent, type TurnPart } from "@maalem/protocol";
 
 export type TranscriptItem =
   /** `peers`: the prompt carried messages of other sessions (the thread has their text); drawn as one line each. */
   | { kind: "user"; key: string; text: string; by?: string; peers?: { id: string; title: string; session: string }[]; /** What was sent with it, named only (`PromptAttachments` fetches the bytes). */ attachments?: AttachmentRef[] }
   /** A message this session sent to another (`held`: it waits for a person). `title` is empty when the log does not say it. */
   | { kind: "message"; key: string; id: string; title: string; session: string; held?: boolean }
+  /**
+   * What an agent did to another session through Maalem's tools (`agent_action`, `session_spawned`), or, on a sub-session, who started
+   * it (`spawned`). `session`: the other session; `role`: waiting for a person, done, failed, a sub-session started, started by.
+   */
+  | { kind: "agentAction"; key: string; role: "held" | "done" | "failed" | "spawned" | "spawnedBy"; id?: string; action?: AgentAction; session?: string; approvedBy?: string; onBehalfOf?: string; message?: string }
   | { kind: "agent"; key: string; text: string; /** when the last chunk of this answer arrived */ ts: number }
   | { kind: "thought"; key: string; text: string }
   | {
@@ -158,6 +163,21 @@ export function buildTranscript(events: SessionEvent[]): TranscriptItem[] {
       }
       case "message_received":
         if (typeof d.id === "string" && typeof d.fromTitle === "string" && d.fromTitle) senders.set(d.id, d.fromTitle);
+        break;
+      case "agent_action": {
+        const action = typeof d.action === "string" ? (d.action as AgentAction) : undefined;
+        const session = typeof d.target === "string" ? d.target : undefined;
+        const role = d.held ? "held" : d.failed ? "failed" : "done";
+        // a creation that worked is the `session_spawned` row: once is enough
+        if (role === "done" && action === "create") break;
+        out.push({ kind: "agentAction", key, role, ...(typeof d.id === "string" ? { id: d.id } : {}), ...(action ? { action } : {}), ...(session ? { session } : {}), ...(typeof d.approvedBy === "string" ? { approvedBy: d.approvedBy } : {}), ...(role === "failed" && typeof d.message === "string" ? { message: d.message } : {}) });
+        break;
+      }
+      case "session_spawned":
+        if (typeof d.id === "string") out.push({ kind: "agentAction", key, role: "spawned", action: "create", session: d.id });
+        break;
+      case "spawned":
+        if (typeof d.parent === "string") out.push({ kind: "agentAction", key, role: "spawnedBy", session: d.parent, ...(typeof d.onBehalfOf === "string" && d.onBehalfOf ? { onBehalfOf: d.onBehalfOf } : {}) });
         break;
       case "message_sent":
         if (typeof d.id === "string") out.push({ kind: "message", key, id: d.id, title: typeof d.toTitle === "string" ? d.toTitle : "", session: String(d.to ?? ""), ...(d.held ? { held: true } : {}) });

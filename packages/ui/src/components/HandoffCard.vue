@@ -79,7 +79,8 @@ const SIGN = { add: "+", del: "-", ctx: " " } as const;
           <Button v-if="h.kind !== 'action'" size="sm" variant="ghost" class="ml-auto" @click="editing = !editing">{{ editing ? t("handoff.closeEdit") : t("handoff.editFirst") }}</Button>
         </div>
       </template>
-      <p v-else class="text-xs text-muted-foreground">{{ h.status === "approved" ? t("handoff.approvedCap") : t("handoff.refusedCap") }}<template v-if="h.decidedBy">{{ t("handoff.by", { name: store.userName(h.decidedBy) }) }}</template><template v-if="h.reason">{{ t("handoff.reason", { reason: h.reason }) }}</template></p>
+      <p v-if="!pending && h.outcome" class="break-words text-xs" :class="h.outcome === 'failed' ? 'text-red-300' : 'text-emerald-300'">{{ t(h.outcome === "failed" ? "handoff.outcomeFailed" : "handoff.outcomeExecuted", { result: h.result ?? "" }) }}</p>
+      <p v-if="!pending" class="text-xs text-muted-foreground">{{ h.status === "approved" ? t("handoff.approvedCap") : t("handoff.refusedCap") }}<template v-if="h.decidedBy">{{ t("handoff.by", { name: store.userName(h.decidedBy) }) }}</template><template v-if="h.reason">{{ t("handoff.reason", { reason: h.reason }) }}</template></p>
     </div>
   </div>
 </template>

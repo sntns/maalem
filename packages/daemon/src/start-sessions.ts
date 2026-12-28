@@ -107,7 +107,7 @@ export interface StartedSession {
   /** `grant`: a person chose it (see `Session.setConfigOption`). */
   setConfigOption(configId: string, value: string | boolean, grant?: { by: string; via: "create" }): Promise<void>;
   note(kind: "error", data: { message: string }): void;
-  prompt(text: string, onAccepted: undefined, by: string, origin: undefined, attachments?: AttachmentRef[]): Promise<void>;
+  prompt(text: string, onAccepted: undefined, by: string, origin: undefined, attachments?: AttachmentRef[], via?: { onBehalfOf: string; hop: number }): Promise<void>;
   saveAttachments(uploads: readonly AttachmentUpload[] | undefined): Promise<AttachmentRef[]>;
   close(removeTree: boolean): Promise<void>;
 }
@@ -156,7 +156,7 @@ export async function startSessions<S extends StartedSession>(plan: StartPlan, d
  * options are noted in the log, the prompt's are returned. `grantBy`: the person who chose the mode, which makes it their grant; an
  * agent starting a session passes none, so its mode is nobody's grant.
  */
-export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan, by: string, fail: (e: unknown) => void, grantBy?: string): void {
+export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan, by: string, fail: (e: unknown) => void, grantBy?: string, via?: { onBehalfOf: string; hop: number }): void {
   const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
   started.forEach((sess, i) => {
     if (sess.state !== "idle") return;
@@ -168,7 +168,7 @@ export function kickOff<S extends StartedSession>(started: S[], plan: StartPlan,
       for (const [id, value] of Object.entries(others)) await set(id, value, `option ${id}`);
       // the person who starts it chooses the mode (theirs or their recipe's, checked by `planStart`): a grant in their name
       if (mode !== undefined) await set("mode", mode, "mode", grantBy ? { by: grantBy, via: "create" } : undefined);
-      if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, undefined, await sess.saveAttachments(plan.attachments));
+      if (plan.prompt || plan.attachments?.length) await sess.prompt(plan.prompt ?? "", undefined, by, undefined, await sess.saveAttachments(plan.attachments), via);
     };
     go().catch(fail);
   });

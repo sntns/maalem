@@ -22,7 +22,7 @@ function setup() {
     store.sessions.insertSession({ id, repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: `S-${id}`, state: "idle", acp_session_id: null, mode: null, created_at: NOW, updated_at: NOW, cwd: null, task_id: taskId ?? null });
     const events: { kind: string; ts: number; data: unknown }[] = [];
     return {
-      id, taskId, workspaceId, title: `S-${id}`, state, mounts: [{ name: repo }], events, createdAt: NOW, pendingApprovals: 0,
+      id, taskId, workspaceId, title: `S-${id}`, state, mounts: [{ name: repo }], events, createdAt: NOW, pendingApprovals: 0, unattended: () => false,
       note: (kind: string, data: unknown) => {
         (notes[id] ??= []).push({ kind, data });
         events.push({ kind, ts: Date.now(), data });
@@ -527,16 +527,31 @@ describe("Coordinator: reading the sessions of the workspace", () => {
 });
 
 describe("Coordinator: an agent's request to act on a session", () => {
-  test("is decided as it is: no edited text, no approval yet; a refusal tells the agent nothing was done", async () => {
+  test("is decided as it is: no edited text, no approval without an executor; a refusal tells the agent nothing was done", async () => {
     const { coord, store, prompts } = setup();
     store.coordination.insertHandoff({ id: "h1", kind: "action", from: "a", text: '{"action":"close"}', summary: "archive session b", status: "pending", createdAt: NOW });
     expect(() => coord.decide("h1", "reject", "something else")).toThrow("cannot be edited");
-    expect(() => coord.decide("h1", "approve")).toThrow("cannot be approved yet");
+    expect(() => coord.decide("h1", "approve")).toThrow("cannot be approved here"); // no executor given to this coordinator
     expect(store.coordination.getHandoff("h1")!.status).toBe("pending");
     coord.decide("h1", "reject", undefined, "not now", "admin");
     await tick();
     expect(store.coordination.getHandoff("h1")!.status).toBe("rejected");
     expect(prompts.a!.at(-1)).toBe("The human rejected your request (archive session b): not now Nothing was done.");
     expect(store.coordination.contractVersions("t1")).toEqual([]);
+  });
+});
+
+describe("Coordinator: an agent's request approved", () => {
+  test("runs through the executor once, as the approver, and the agent is told what came of it", async () => {
+    const { coord, store, prompts } = setup();
+    const ran: [string, string][] = [];
+    (coord as any).host.control = { call: async () => "", run: async (h: { id: string }, by: string) => (ran.push([h.id, by]), "The human approved your request h1: done") };
+    store.coordination.insertHandoff({ id: "h1", kind: "action", from: "a", text: "{}", summary: "archive session b", status: "pending", createdAt: NOW });
+    expect(() => coord.decide("h1", "approve")).toThrow("approved by a person");
+    coord.decide("h1", "approve", undefined, undefined, "admin");
+    await tick();
+    expect(ran).toEqual([["h1", "admin"]]);
+    expect(prompts.a!.at(-1)).toBe("The human approved your request h1: done");
+    expect(() => coord.decide("h1", "approve", undefined, undefined, "admin")).toThrow("already decided");
   });
 });

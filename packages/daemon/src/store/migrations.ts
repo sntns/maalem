@@ -404,6 +404,14 @@ export const MIGRATIONS: Migration[] = [
   ALTER TABLE handoffs_v22 RENAME TO handoffs;
   CREATE INDEX handoffs_by_task ON handoffs (task_id, created_at);
   `,
+  // v23: an approved agent request records what came of it (it runs once, never again after a restart), and the key its agent gave
+  // names one pending request per session at a time (a retried call finds it instead of asking twice)
+  `
+  ALTER TABLE handoffs ADD COLUMN outcome TEXT CHECK (outcome IN ('executed','failed'));
+  ALTER TABLE handoffs ADD COLUMN result TEXT;
+  ALTER TABLE handoffs ADD COLUMN action_key TEXT;
+  CREATE UNIQUE INDEX handoffs_pending_key ON handoffs (from_session, action_key) WHERE action_key IS NOT NULL AND status = 'pending';
+  `,
 ];
 
 /** The data was written by a newer Maalem. The daemon then ends with this code, which the desktop app knows (packages/desktop/src/failure.ts). */

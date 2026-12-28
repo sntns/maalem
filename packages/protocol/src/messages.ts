@@ -52,15 +52,17 @@ const heldReason = (v: unknown): HeldReason | undefined => (v === undefined || v
 
 /**
  * How many messages between agents led to the session's current turn: 0 when a person started it, the batch's hop when
- * messages did; a prompt from neither (a notice of Maalem) keeps the previous hop, so it cannot reset a chain.
+ * messages did, the prompt's own hop when another session's agent wrote it (`by` = `agent:<id>`: never a person, so the chain goes on);
+ * a prompt from none of them (a notice of Maalem) keeps the previous hop, so it cannot reset a chain.
  */
 export function turnHop(events: Ev[]): number {
   let hop = 0;
   for (const e of events) {
     if (e.kind !== "user_prompt") continue;
-    const d = e.data && typeof e.data === "object" ? (e.data as { by?: unknown }) : null;
+    const d = e.data && typeof e.data === "object" ? (e.data as { by?: unknown; hop?: unknown }) : null;
     const origin = peerOrigin(d);
-    if (typeof d?.by === "string" && d.by) hop = 0;
+    if (typeof d?.by === "string" && d.by.startsWith("agent:")) hop = typeof d.hop === "number" && Number.isFinite(d.hop) ? d.hop : hop + 1;
+    else if (typeof d?.by === "string" && d.by) hop = 0;
     else if (origin) hop = origin.hop;
   }
   return hop;
@@ -86,14 +88,20 @@ export interface DeliveryInput {
   hop: number;
   /** Messages the sender already sent this turn. */
   sentThisTurn: number;
+  /** One end is the other's parent or descendant (sub-sessions). */
+  family?: boolean;
+  /** The sender acts without asking, by a person's grant (`Session.unattended`). */
+  senderUnattended?: boolean;
 }
 
 export type DeliveryDecision = { deliver: true } | { deliver: false; held: HeldReason };
 
 /** Whether a message goes at once or waits for a person, and why. */
 export function decideDelivery(i: DeliveryInput): DeliveryDecision {
-  if (i.mode === "approve") return { deliver: false, held: "mode" };
-  if (i.mode === "linked" && !(i.linked && i.sameWorkspace)) return { deliver: false, held: "mode" };
+  // an unattended session and its own sub-sessions talk directly in their workspace; everything else keeps the setting
+  const direct = i.family === true && i.senderUnattended === true && i.sameWorkspace;
+  if (!direct && i.mode === "approve") return { deliver: false, held: "mode" };
+  if (!direct && i.mode === "linked" && !(i.linked && i.sameWorkspace)) return { deliver: false, held: "mode" };
   if (i.hop > MAX_PEER_HOPS) return { deliver: false, held: "loop" };
   if (i.sentThisTurn >= MAX_AUTO_PER_TURN) return { deliver: false, held: "fanout" };
   return { deliver: true };

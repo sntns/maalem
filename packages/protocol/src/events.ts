@@ -78,13 +78,14 @@ export interface EventPayloads {
   // ---- turns and prompts
   /** `origin`: the prompt carries messages of other sessions (no person wrote it); see `messages.ts`. */
   /** `attachments`: what was sent with it, named only (the bytes are fetched apart: `attachment`). */
-  user_prompt: { text: string; by?: string; origin?: PeerOrigin; attachments?: AttachmentRef[] };
+  /** `by` = `agent:<id>`: written by another session's agent (`session_prompt`), for `onBehalfOf`, `hop` steps into a chain between agents. */
+  user_prompt: { text: string; by?: string; origin?: PeerOrigin; attachments?: AttachmentRef[]; onBehalfOf?: string; hop?: number };
   turn_end: { stopReason?: string; usage: unknown; quota: unknown };
   /** What changed in the worktrees; `outside`: not during a turn started from Maalem. */
   turn_changes: { parts: TurnPart[]; outside?: boolean };
   /** A person read these turns (the seqs of their `turn_changes`), or wants to read them again (`seen: false`); `foldTurnsSeen`. */
   turns_seen: { seqs: number[]; by: string; seen?: false };
-  prompt_queued: { id: string; text: string; front?: boolean; by?: string; attachments?: AttachmentRef[] };
+  prompt_queued: { id: string; text: string; front?: boolean; by?: string; attachments?: AttachmentRef[]; onBehalfOf?: string; hop?: number };
   prompt_dequeued: { id: string; reason: "sent" | "cancelled"; by?: string };
   prompt_queue_moved: { id: string; to: number };
   // ---- approvals
@@ -102,7 +103,8 @@ export interface EventPayloads {
   review_comment_status: { path: string; line: number; from: string; status: string; by: string; proposed?: boolean };
   review_requested: { by: string; reviewer: string; agent: string };
   // ---- delivery and coordination
-  delivery: { action: string; mount?: string; by: string; message?: string; title?: string; remote?: string; forge?: string; failed?: boolean };
+  /** `viaAgent`: the step was asked by that session's agent (`agent:<id>`); `by` stays the person it ran as. */
+  delivery: { action: string; mount?: string; by: string; message?: string; title?: string; remote?: string; forge?: string; failed?: boolean; viaAgent?: string };
   race_kept: { by: string; discarded: { id: string; agent: string; title: string }[] };
   handoff_decided: { handoffId: string; kind: string; to?: string; decision: "approve" | "reject"; summary: string; by: string; reason?: string };
   /** On the sender. `id` (the handoff's when it waits), titles and `hop` since the shared thread; `held`: it waits for a person, and why. */
@@ -133,7 +135,7 @@ export interface BudgetNote {
 }
 
 /** What an agent may do to another session through Maalem's tools. */
-export type AgentAction = "create" | "prompt" | "stop" | "close" | "deliver" | "race_keep";
+export type AgentAction = "create" | "prompt" | "stop" | "close" | "deliver" | "pr_merge";
 
 export type EventKind = keyof EventPayloads;
 export type EventData<K extends EventKind> = EventPayloads[K];

@@ -131,8 +131,34 @@ export interface ExtRequest {
   delivery(repoId: string, branch: string): { check(): void; record(action: string, detail?: string): void };
 }
 
+/** Where a pull request stands, as a merge decision needs it. */
+export interface PullRequestStatus {
+  number: number;
+  url: string;
+  state: "open" | "closed" | "merged";
+  draft: boolean;
+  head: string;
+  base: string;
+  checks: { name: string; status: "success" | "failure" | "pending" | "neutral" }[];
+  /** null = unknown / still being computed. */
+  mergeable: boolean | null;
+  approvals: number;
+}
+
+/** A forge's pull requests as the daemon itself uses them (an agent following the pull request its session opened). Acts with the machine's account. */
+export interface PullRequestAccess {
+  /** The number of this pull request URL when it is one of this forge's, else undefined. */
+  numberOf(url: string): number | undefined;
+  /** Every call runs for the repository whose checkout is `dir`. */
+  status(dir: string, number: number): Promise<PullRequestStatus>;
+  merge(dir: string, number: number, method: "merge" | "squash" | "rebase"): Promise<void>;
+  mergeMethods: readonly ("merge" | "squash" | "rebase")[];
+}
+
 export interface DaemonContributions {
   agents?: AgentProvider[];
+  /** A forge's pull requests, for the daemon's own checks before an agent merges (who may act is the daemon's to decide). */
+  pullRequests?: PullRequestAccess;
   /** Settings of this extension, shown in the settings page. Keys must start with `<extension id>.`. */
   settings?: SettingDef[];
   /**

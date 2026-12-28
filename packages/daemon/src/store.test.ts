@@ -185,3 +185,36 @@ describe("migration v22", () => {
     db.close();
   });
 });
+
+describe("migration v23", () => {
+  test("an agent request keeps what came of it once approved; one approved but never run is marked failed, never run again", () => {
+    const store = new Store(tmp());
+    const row = { repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: "S", state: "idle" as const, acp_session_id: null, mode: null, created_at: 1, updated_at: 1, cwd: null, task_id: null };
+    store.sessions.insertSession({ id: "p", ...row });
+    const h = (id: string, key?: string) => store.coordination.insertHandoff({ id, kind: "action", from: "p", text: "{}", summary: "s", status: "pending", createdAt: 1 }, key);
+    h("h1");
+    h("h2");
+    store.coordination.decideHandoff("h1", "approved", undefined, undefined, "admin");
+    store.coordination.decideHandoff("h2", "approved", undefined, undefined, "admin");
+    store.coordination.setOutcome("h1", "executed", "started session c1");
+    expect(store.coordination.abandonUnfinishedActions("the daemon stopped before it ran")).toEqual(["h2"]);
+    expect(store.coordination.getHandoff("h1")).toMatchObject({ status: "approved", outcome: "executed", result: "started session c1" });
+    expect(store.coordination.getHandoff("h2")).toMatchObject({ status: "approved", outcome: "failed", result: "the daemon stopped before it ran" });
+    expect(store.coordination.abandonUnfinishedActions("again")).toEqual([]);
+  });
+  test("a caller's key names one pending request at a time: found again, refused twice", () => {
+    const store = new Store(tmp());
+    const row = { repo_root: "/x", worktree_dir: "/w", branch: "b", base: "a", title: "S", state: "idle" as const, acp_session_id: null, mode: null, created_at: 1, updated_at: 1, cwd: null, task_id: null };
+    store.sessions.insertSession({ id: "p", ...row });
+    store.sessions.insertSession({ id: "q", ...row });
+    const h = (id: string, from: string, key: string) => store.coordination.insertHandoff({ id, kind: "action", from, text: "{}", summary: "s", status: "pending", createdAt: 1 }, key);
+    h("h1", "p", "k");
+    expect(store.coordination.pendingActionByKey("p", "k")?.id).toBe("h1");
+    expect(store.coordination.pendingActionByKey("q", "k")).toBeUndefined();
+    expect(() => h("h2", "p", "k")).toThrow();
+    h("h3", "q", "k"); // another caller's key is its own
+    store.coordination.decideHandoff("h1", "rejected", undefined, "no", "admin");
+    expect(store.coordination.pendingActionByKey("p", "k")).toBeUndefined();
+    h("h4", "p", "k"); // refused, it may be asked again
+  });
+});

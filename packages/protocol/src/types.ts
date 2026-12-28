@@ -214,6 +214,9 @@ export interface HandoffInfo {
   decidedAt?: number;
   /** User id of the human who approved or rejected it. */
   decidedBy?: string;
+  /** An approved agent request (`action`): whether it then ran, and what came of it. An approved one without it never ran (it is not run after a restart). */
+  outcome?: "executed" | "failed";
+  result?: string;
 }
 
 /** One version of a task's shared contract (API shape, types, rules both sides must respect). */

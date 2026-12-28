@@ -186,3 +186,29 @@ describe("messages between sessions: older or partial logs", () => {
     expect(items.find((i) => i.kind === "message")).toMatchObject({ id: "m2", title: "", session: "s3" });
   });
 });
+
+describe("what agents do to other sessions", () => {
+  const e = (seq: number, kind: string, data: unknown) => ({ seq, ts: seq, kind, data });
+  test("the parent shows the sub-sessions it started and each request: waiting, done, approved, failed; a creation is shown once", () => {
+    const items = buildTranscript([
+      e(1, "agent_action", { id: "h1", action: "create", by: "agent:p", onBehalfOf: "u1", held: "h1" }),
+      e(2, "session_spawned", { id: "c1", key: "k", by: "agent:p", onBehalfOf: "u1" }),
+      e(3, "agent_action", { id: "h1", action: "create", target: undefined, by: "agent:p", onBehalfOf: "u1", approvedBy: "u1", message: "Started session c1." }),
+      e(4, "agent_action", { id: "x2", action: "stop", target: "c1", by: "agent:p", onBehalfOf: "u1", message: "Stopped" }),
+      e(5, "agent_action", { id: "x3", action: "close", target: "c1", by: "agent:p", onBehalfOf: "u1", failed: true, message: "Removing it would lose work" }),
+    ] as SessionEvent[]);
+    expect(items.map((i) => i.kind)).toEqual(["agentAction", "agentAction", "agentAction", "agentAction"]);
+    expect(items[0]).toMatchObject({ kind: "agentAction", role: "held", action: "create", id: "h1" });
+    expect(items[1]).toMatchObject({ kind: "agentAction", role: "spawned", session: "c1" });
+    expect(items[2]).toMatchObject({ kind: "agentAction", role: "done", action: "stop", session: "c1" });
+    expect(items[3]).toMatchObject({ kind: "agentAction", role: "failed", action: "close", session: "c1", message: "Removing it would lose work" });
+  });
+  test("an approved request says who let it run", () => {
+    const [item] = buildTranscript([e(1, "agent_action", { id: "h", action: "deliver", target: "c1", by: "agent:p", onBehalfOf: "u1", approvedBy: "u2", message: "Pushed" })] as SessionEvent[]);
+    expect(item).toMatchObject({ role: "done", approvedBy: "u2" });
+  });
+  test("the sub-session says which session started it, for whom", () => {
+    const [item] = buildTranscript([e(1, "spawned", { parent: "p", by: "agent:p", onBehalfOf: "u1", key: "k" })] as SessionEvent[]);
+    expect(item).toMatchObject({ kind: "agentAction", role: "spawnedBy", session: "p", onBehalfOf: "u1" });
+  });
+});

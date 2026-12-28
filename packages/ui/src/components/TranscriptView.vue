@@ -8,6 +8,7 @@ import { Brain, CheckCircle2, Circle, CircleDot, Info, Loader2, MessageCircleMor
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Markdown from "./Markdown.vue";
 import PromptAttachments from "./PromptAttachments.vue";
+import AgentActionRow from "./AgentActionRow.vue";
 import PermissionCard from "./PermissionCard.vue";
 import ToolGroup from "./ToolGroup.vue";
 import TurnChanges from "./TurnChanges.vue";
@@ -227,8 +228,10 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
             <span v-if="b.item.held && store.pendingHandoffs.some((h) => h.id === (b.item as { id: string }).id)" class="shrink-0 text-amber-300">({{ t("transcriptView.messageHeld") }})</span> ·
             <button type="button" class="shrink-0 text-sky-400 hover:underline" :aria-label="t('transcriptView.seeThreadOf', { title: b.item.title || store.sessionLabel(b.item.session) })" @click="openThread(b.item.id)">{{ t("transcriptView.seeThread") }}</button>
           </p>
+          <AgentActionRow v-else-if="b.item.kind === 'agentAction'" :item="b.item" />
           <div v-else-if="b.item.kind === 'user'" class="flex flex-col items-end gap-1 self-end" @contextmenu="textMenu($event, (b.item as { text: string }).text, 'message')" style="max-width: 85%">
-            <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ store.userName(b.item.by) }}</span>
+            <!-- a prompt another session's agent wrote names that session, not a person -->
+            <span v-if="b.item.by" class="text-[0.6875rem] text-muted-foreground">{{ b.item.by.startsWith("agent:") ? t("agentRow.fromSession", { title: store.sessionLabel(b.item.by.slice(6)) }) : store.userName(b.item.by) }}</span>
             <PromptAttachments v-if="b.item.attachments?.length && store.selectedId" :session="store.selectedId" :list="b.item.attachments" />
             <div v-if="b.item.text" class="min-w-0 max-w-full rounded-xl bg-muted px-3 py-1.5 text-[0.8125rem] leading-relaxed"><Markdown bubble :text="b.item.text" @file="openLinked" /></div>
           </div>

@@ -237,3 +237,21 @@ describe("starting and closing sessions for the tools agents will use", () => {
     expect(app.sessions.has(parent.id)).toBe(false);
   });
 });
+
+describe("a member and the tools agents use", () => {
+  test("her session asking for an unattended child is held, and nobody but her or an admin decides it", async () => {
+    await member.ask({ t: "create", workspaceId: w });
+    const hers = [...app.sessions.values()].filter((x) => x.createdBy === "ana" && x.state !== "closed").sort((a, b) => b.createdAt - a.createdAt)[0]!;
+    await waitFor(() => hers.state === "idle" || hers.state === "working");
+    expect(await app.coordinator.call(hers.id, "session_create", { key: "u", prompt: "x", mode: "bypassPermissions" })).toContain("Waiting for the human");
+    const h = app.store.coordination.listHandoffs().find((x) => x.from === hers.id && x.status === "pending")!;
+    expect(h.summary).toContain("mode default"); // never freer than the session asking, which asks
+    app.store.users.insertUser({ id: "bo", name: "Bo", role: "member", token: "t-bo" });
+    const bo = new Page(app.store.users.getUser("bo")!);
+    await expect(bo.ask({ t: "handoff_decide", id: h.id, decision: "approve" })).rejects.toThrow("the person the asking session works for");
+    await expect(bo.ask({ t: "handoff_decide", id: h.id, decision: "reject" })).rejects.toThrow("the person the asking session works for");
+    expect(app.store.coordination.getHandoff(h.id)!.status).toBe("pending");
+    await member.ask({ t: "handoff_decide", id: h.id, decision: "reject", reason: "not now" });
+    expect(app.store.coordination.getHandoff(h.id)!.status).toBe("rejected");
+  });
+});

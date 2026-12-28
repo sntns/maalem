@@ -20,4 +20,8 @@ describe("HandoffCard", () => {
     expect(html).toContain("archive session b");
     expect(html).not.toContain("Modifier");
   });
+  it("says what came of an approved agent request", async () => {
+    expect(await render(HandoffCard, { handoff: handoff({ kind: "action", status: "approved", outcome: "executed", result: "Archived c1" }) })).toContain("Exécutée : Archived c1");
+    expect(await render(HandoffCard, { handoff: handoff({ kind: "action", status: "approved", outcome: "failed", result: "checks are not green" }) })).toContain("Échec : checks are not green");
+  });
 });

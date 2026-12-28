@@ -1,4 +1,4 @@
-import { defineExtension, type DaemonExtension, type ExtRequest } from "@maalem/ext-api";
+import { defineExtension, type DaemonExtension, type ExtRequest, type PullRequestAccess } from "@maalem/ext-api";
 import { z } from "zod";
 import type { ForgeAdapter } from "./model.js";
 
@@ -29,8 +29,26 @@ function repoDir(req: ExtRequest, id: string): string {
  * their name since the forge sees only the machine's account. Merging and closing are admin-only: they cannot be undone
  * from here and they act with the machine's credentials.
  */
-export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter }): DaemonExtension {
+export function createForgeExtension(opts: { id: string; name: string; version: string; description: string; adapter: ForgeAdapter; /** A pull request URL of this forge; its first group is the number. */ prUrl: RegExp }): DaemonExtension {
   const { adapter } = opts;
+  // the daemon's own reads and merges (an agent following its pull request): the same adapter as the panel, no second client
+  const pullRequests: PullRequestAccess = {
+    mergeMethods: adapter.capabilities.mergeMethods,
+    numberOf(url) {
+      const n = Number(opts.prUrl.exec(url)?.[1]);
+      return Number.isInteger(n) && n > 0 ? n : undefined;
+    },
+    async status(dir, number) {
+      const av = await adapter.available();
+      if (!av.ok) throw new Error(av.reason);
+      const pr = await adapter.detail(dir, number);
+      return { number: pr.number, url: pr.url, state: pr.state, draft: pr.draft, head: pr.head, base: pr.base, checks: pr.checks.map((c) => ({ name: c.name, status: c.status })), mergeable: pr.mergeable, approvals: pr.approvals };
+    },
+    async merge(dir, number, method) {
+      if (!adapter.capabilities.mergeMethods.includes(method)) throw new Error(`merge method "${method}" is not available`);
+      await adapter.merge(dir, number, method);
+    },
+  };
   const admin = (req: ExtRequest, what: string) => {
     if (req.user.role !== "admin") throw new Error(`only an admin can ${what}`);
   };
@@ -41,6 +59,7 @@ export function createForgeExtension(opts: { id: string; name: string; version: 
     description: opts.description,
     activate(ctx) {
       return {
+        pullRequests,
         settings: [{ key: `${opts.id}.pollSeconds`, label: `Rafraîchissement de ${opts.name}`, description: "Intervalle, en secondes, entre deux lectures de la liste et de la demande ouverte quand l'onglet est visible (attention aux limites de débit de l'API).", category: opts.name, scopes: ["application", "user"], type: "number", default: 30, min: 10, max: 600 }],
         handlers: {
           async list(data, req) {

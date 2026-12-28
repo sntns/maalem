@@ -223,4 +223,22 @@ export const transcriptEn: typeof transcriptFr = {
     resumed: "session resumed, agent context restored",
     contextLost: "agent context lost: new conversation in the same worktree",
   },
+  agentRow: {
+    spawned: "Started the sub-session \"{title}\"",
+    spawnedBy: "Sub-session started by \"{title}\", for {name}",
+    held: "Waiting for your approval: {what}",
+    done: "Did: {what}",
+    approved: "Approved by {name}: {what}",
+    failed: "Could not {what}: {message}",
+    fromSession: "Session \"{title}\"",
+    open: "Open",
+    action: {
+      create: "start a sub-session",
+      prompt: "write to \"{title}\"",
+      stop: "stop the turn of \"{title}\"",
+      close: "close \"{title}\"",
+      deliver: "deliver the work of \"{title}\"",
+      pr_merge: "merge the pull request of \"{title}\"",
+    },
+  },
 };

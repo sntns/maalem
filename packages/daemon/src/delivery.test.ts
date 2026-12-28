@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DeliveryService, commitAll, createPullRequest, inspectMount, mergeLocal, pushBranch, type GitMount } from "./delivery.js";
+import { DeliveryService, commitAll, createPullRequest, inspectMount, mergeLocal, pushBranch, unsavedWork, type GitMount } from "./delivery.js";
 import { createWorktree } from "./git.js";
 import type { Session } from "./session.js";
 import { Store } from "./store.js";
@@ -244,5 +244,26 @@ describe("DeliveryService: order and guards", () => {
     await svc.merge(second.id, "app", "Merge ui");
     expect(existsSync(path.join(second.src, "ui.txt"))).toBe(true);
     await expect(svc.pullRequest("ghost", "app", "t", "")).rejects.toThrow("unknown session");
+  });
+});
+
+describe("unsavedWork", () => {
+  test("counts uncommitted files, and commits no other branch or remote holds; pushed or merged work is saved", async () => {
+    const { m } = await fixture();
+    expect(await unsavedWork(m)).toEqual({ unpushed: 0, uncommitted: 0 });
+    writeFileSync(path.join(m.dir, "a.txt"), "a\n");
+    expect(await unsavedWork(m)).toEqual({ unpushed: 0, uncommitted: 1 });
+    await commitAll(m, "add a");
+    expect(await unsavedWork(m)).toEqual({ unpushed: 1, uncommitted: 0 });
+    await pushBranch(m, "origin");
+    expect(await unsavedWork(m)).toEqual({ unpushed: 0, uncommitted: 0 });
+    writeFileSync(path.join(m.dir, "b.txt"), "b\n");
+    await commitAll(m, "add b");
+    expect((await unsavedWork(m)).unpushed).toBe(1);
+    await mergeLocal(m, "merge");
+    expect((await unsavedWork(m)).unpushed).toBe(0); // in main now
+  });
+  test("a worktree that cannot be read says so (the removal is then refused)", async () => {
+    await expect(unsavedWork({ dir: path.join(root, "nope"), repoRoot: root, branch: "x", base: "y" })).rejects.toThrow();
   });
 });

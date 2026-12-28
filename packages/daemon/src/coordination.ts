@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { decideDelivery, foldChecks, sentThisTurn, stricterMode, turnHop, type ContractVersion, type DeliveryMode, type HandoffInfo, type HeldReason, type PeerOrigin } from "@maalem/protocol";
 import { ToolError, safeEqual, type McpHandler, type McpTool } from "./mcp.js";
-import { depthOf, sessionNodes } from "./agent-actions.js";
+import { depthOf, isDescendant, sessionNodes } from "./agent-actions.js";
+import { AGENT_TOOLS, AGENT_TOOL_NAMES } from "./agent-control.js";
 import { digestSession } from "./digest.js";
 import { PANEL_KEYS } from "./preview-panels.js";
 import { loopbackTarget } from "./preview.js";
@@ -40,6 +41,11 @@ export interface CoordHost {
   deliveryMode(workspaceId: string | undefined): DeliveryMode;
   /** Daemon's loopback URL, e.g. http://127.0.0.1:4317 */
   baseUrl: string;
+  /** The tools that drive other sessions (`AgentControl`), and running an agent's request a person approved. */
+  control?: {
+    call(me: Session, tool: string, args: Record<string, unknown>): Promise<string>;
+    run(h: HandoffInfo, by: string): Promise<string>;
+  };
 }
 
 const REVIEW_TOOL: McpTool = {
@@ -145,7 +151,7 @@ const TOOLS: McpTool[] = [
  * allows direct delivery.
  */
 export class Coordinator implements McpHandler {
-  readonly tools = [...TOOLS, REVIEW_TOOL];
+  readonly tools = [...TOOLS, ...AGENT_TOOLS, REVIEW_TOOL];
   /** Unpredictable per run: a repository cannot guess it to impersonate our tools. */
   readonly serverName = `maalem_${randomBytes(4).toString("hex")}`;
   private tokens = new Map<string, string>();
@@ -209,6 +215,13 @@ export class Coordinator implements McpHandler {
       return "Recorded: the human will triage it. Continue with the next finding, or finish when you have no more.";
     }
     if (me.reviewOf) throw new ToolError("A reviewer session only has review_comment: it reads the diff it was given and proposes comments.");
+    if (AGENT_TOOL_NAMES.has(tool)) {
+      if (!this.host.control) throw new ToolError("Driving other sessions is not available here.");
+      // what refuses or fails is said to the agent as it is: those messages are written for it
+      return this.host.control.call(me, tool, args).catch((e) => {
+        throw new ToolError(e instanceof Error ? e.message : String(e));
+      });
+    }
     if (tool === "preview") {
       const name = str("panel", 40);
       const panel = Object.hasOwn(PANEL_KEYS, name) ? PANEL_KEYS[name]! : undefined;
@@ -246,12 +259,15 @@ export class Coordinator implements McpHandler {
         if (!peer) throw new ToolError("Unknown recipient. Use the ids returned by peers (other open sessions).");
         const sameWorkspace = (me.workspaceId ?? "") === (peer.workspaceId ?? "");
         const hop = turnHop(me.events) + 1;
+        const nodes = sessionNodes(this.host.sessions());
         const decision = decideDelivery({
           mode: stricterMode(this.host.deliveryMode(me.workspaceId), this.host.deliveryMode(peer.workspaceId)),
           linked: this.isLinked(me, peer),
           sameWorkspace,
           hop,
           sentThisTurn: sentThisTurn(me.events),
+          family: isDescendant(peer.id, me.id, nodes) || isDescendant(me.id, peer.id, nodes),
+          senderUnattended: me.unattended(),
         });
         const toWorkspace = sameWorkspace ? undefined : this.workspaceOf(peer);
         const sent = { to: peer.id, toTitle: peer.title || undefined, ...(toWorkspace ? { toWorkspace } : {}), text, hop };
@@ -400,7 +416,8 @@ export class Coordinator implements McpHandler {
     if (h.kind === "action") {
       // what the person approves is what runs: an agent's request is never rewritten, and nothing can run it yet
       if (text) throw new Error("an agent's request to act on a session is approved or refused as it is: it cannot be edited");
-      if (decision === "approve") throw new Error("agent requests cannot be approved yet: refuse it");
+      if (decision === "approve" && !this.host.control) throw new Error("agent requests cannot be approved here: refuse it");
+      if (decision === "approve" && !by) throw new Error("an agent's request is approved by a person");
     }
     if (text && text.length > (h.kind === "contract" ? 100_000 : MAX_TEXT)) throw new Error("text too long");
     const sender = this.host.session(h.from);
@@ -424,7 +441,12 @@ export class Coordinator implements McpHandler {
         audit?.(h);
       });
       const final = text ?? h.text;
-      if (h.kind === "message") {
+      if (h.kind === "action") {
+        // checked again as the approver and run once; the agent is told what came of it
+        void this.host.control!.run(h, by!).then((result) => {
+          if (sender) this.tell(sender, result, "human");
+        });
+      } else if (h.kind === "message") {
         const to = h.to && this.host.session(h.to);
         if (to) this.deliverMessage(to, { id: h.id, from: h.from, text: final, hop: 0, approved: true, ...(by ? { by } : {}) });
       } else {

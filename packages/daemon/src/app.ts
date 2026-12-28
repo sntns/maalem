@@ -22,8 +22,11 @@ import { ChecksPolicy } from "./checks-policy.js";
 import { Bus, projector, reactor } from "./bus.js";
 import type { AgentLauncher } from "./agent-link.js";
 import { Session, type SessionServices } from "./session.js";
-import { kickOff, startSessions, type StartPlan } from "./start-sessions.js";
-import { checkRemovable, sessionNodes } from "./agent-actions.js";
+import { kickOff, planStart, startSessions, type PlanDeps, type StartPlan } from "./start-sessions.js";
+import { SpawnSlots, checkRemovable, sessionNodes } from "./agent-actions.js";
+import { AgentControl } from "./agent-control.js";
+import { unsavedWork } from "./delivery.js";
+import type { AgentVia } from "./session.js";
 import { lastActivity } from "./session-rules.js";
 import { Store, repoNameFromPath } from "./store.js";
 import { REPLAY_RECENT, replayBatches } from "./replay.js";
@@ -114,6 +117,10 @@ export interface App {
    * Shared by the `create` handler and the tools agents use to start sessions.
    */
   startPlanned(plan: StartPlan, me: UserInfo, o: StartOptions): Promise<Session[]>;
+  /** What `planStart` reads of the daemon (repositories, tasks, recipes, agents). */
+  planDeps(): PlanDeps;
+  /** The tools agents use to drive other sessions, and running a request a person approved. */
+  agentControl: AgentControl;
   /**
    * Closes a session (`remove`: its worktree and branch too, and it is forgotten) and tells every page. Who may do it is the caller's to
    * check; a session whose sub-sessions still exist is not removed (`checkRemovable`).
@@ -129,6 +136,8 @@ export interface StartOptions {
   grantBy?: string;
   /** Who the first prompt is from (default: `me`). */
   promptBy?: string;
+  /** The first prompt is another session's agent's. */
+  via?: AgentVia;
 }
 
 /** At most this many sessions are brought back at start (each one is an agent process). */
@@ -224,6 +233,10 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       return (DELIVERY_MODES as readonly string[]).includes(v ?? "") ? (v as DeliveryMode) : "approve";
     },
     taskTitle: (id) => store.tasks.listTasks().find((t) => t.id === id)?.title ?? id,
+    control: {
+      call: (me, tool, args) => agentControl.call(me, tool, args),
+      run: (h, by) => agentControl.run(h, by),
+    },
     baseUrl: `http://127.0.0.1:${opts.port}`, // agents are local, whatever interface the UI is served on
     proposeComment: async (reviewer, c) => {
       const target = reviewer.reviewOf ? sessions.get(reviewer.reviewOf) : undefined;
@@ -486,12 +499,13 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     for (const sess of started) broadcast({ t: "events", session: sess.id, list: [...sess.events], replay: true });
     if (plan.adopt) pushKept(); // the kept copy says which session goes on with it
     o.onStarted?.(started);
-    kickOff(started, plan, o.promptBy ?? me.id, o.fail, o.grantBy);
+    kickOff(started, plan, o.promptBy ?? me.id, o.fail, o.grantBy, o.via);
     return started;
   }
 
   async function closeSession(s: Session, remove: boolean): Promise<void> {
     if (remove) checkRemovable(s.id, sessionNodes(sessions.values())); // its sub-sessions' rows need it: archive it instead
+    agentControl.expire(s.id); // what its agent asked and still waits is refused: nobody would take the answer
     await s.close(remove);
     if (s.adoptedId) pushKept();
     if (remove) {
@@ -503,6 +517,31 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     }
     broadcast({ t: "sessions", list: listSessions() });
   }
+
+  const planDeps = (): PlanDeps => ({
+    tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
+    workspaceById, registerRepo, defaultRepo: opts.defaultRepo, provider: (id) => extHost.provider(id),
+  });
+  const agentControl = new AgentControl({
+    store,
+    session: (id) => sessions.get(id),
+    sessions: () => [...sessions.values()],
+    user: (id) => store.users.getUser(id),
+    changed: () => {
+      pushHandoffs();
+      broadcast({ t: "sessions", list: listSessions() });
+    },
+    budgetBlock: (s) => budgets.block(s),
+    start: async (req, me, o) => startPlanned(await planStart(req, me, planDeps()), me, { ...o, fail: (e) => console.warn(`maalem: first prompt of a sub-session: ${e instanceof Error ? e.message : e}`) }),
+    closeSession: (s, remove) => closeSession(s, remove),
+    unsavedWork: (s) => Promise.all(s.mounts.map(async (m) => ({ mount: m.name, ...(await unsavedWork(m)) }))),
+    delivery,
+    checksPolicy,
+    slots: new SpawnSlots(),
+    pullRequest: (url) => extHost.pullRequest(url),
+  });
+  // an agent's request approved but not run when the daemon stopped is never run now: the person may no longer want it
+  for (const id of store.coordination.abandonUnfinishedActions("the daemon stopped before it ran: ask again if it is still needed")) console.warn(`maalem: agent request ${id} was approved but never ran`);
 
   const peerAttach: { fn?: (sock: PeerSocket, user: UserInfo) => void } = {};
   const relay = new RelayClient({
@@ -525,7 +564,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     port: opts.port, defaultRepo: opts.defaultRepo, store, sessionServices, checksPolicy, review, kept, pushKept, goingOn, team, sessions, clients, who, coordinator, delivery, extHost, bootstrapToken,
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
-    registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession,
+    registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, planDeps, agentControl,
   };
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).

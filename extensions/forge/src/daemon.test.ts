@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { ExtRequest } from "@maalem/ext-api";
+import type { ExtRequest, PullRequestAccess } from "@maalem/ext-api";
 import { createForgeExtension } from "./daemon.js";
 import type { ForgeAdapter } from "./model.js";
 
@@ -15,8 +15,8 @@ function setup(over: Partial<ForgeAdapter> = {}) {
     comment: rec("comment"), inline: rec("inline"), review: rec("review"), merge: rec("merge"), close: rec("close"),
     ...over,
   };
-  const ext = createForgeExtension({ id: "fake", name: "Fake", version: "1", description: "", adapter });
-  const h = ext.activate({ dataDir: "", config: {}, log() {}, sessionDirs: () => [], repos: () => [{ id: "r1", name: "r", path: "/repo" }] }) as { handlers: Record<string, (d: unknown, r: ExtRequest) => Promise<void>> };
+  const ext = createForgeExtension({ id: "fake", name: "Fake", version: "1", description: "", adapter, prUrl: /\/pull\/(\d+)(?:[/?#]|$)/ });
+  const h = ext.activate({ dataDir: "", config: {}, log() {}, sessionDirs: () => [], repos: () => [{ id: "r1", name: "r", path: "/repo" }] }) as { handlers: Record<string, (d: unknown, r: ExtRequest) => Promise<void>>; pullRequests: PullRequestAccess };
   const replies: [string, any][] = [];
   const delivery: string[] = [];
   let gate: string | undefined;
@@ -30,7 +30,7 @@ function setup(over: Partial<ForgeAdapter> = {}) {
       record(action, detail) { delivery.push(`${repo}:${branch}:${action}:${detail ?? ""}`); },
     }),
   });
-  return { h: h.handlers, calls, replies, as, delivery, blockWith: (why: string) => { gate = why; } };
+  return { h: h.handlers, prs: h.pullRequests, calls, replies, as, delivery, blockWith: (why: string) => { gate = why; } };
 }
 
 describe("forge handlers", () => {
@@ -83,5 +83,29 @@ describe("forge handlers", () => {
     const { h, replies, as } = setup({ available: async () => ({ ok: false, reason: "not signed in" }) });
     await h.list!({ repo: "r1" }, as("member"));
     expect(replies[0]).toEqual(["unavailable", { repo: "r1", reason: "not signed in" }]);
+  });
+});
+
+describe("pull requests for the daemon's own use", () => {
+  const pr = { number: 7, url: "https://x/o/r/pull/7", state: "open", draft: false, head: "maalem/s1", base: "main", checks: [{ name: "ci", status: "success", url: "u" }], mergeable: true, approvals: 1, title: "T", body: "secret body", comments: [], files: [] };
+  it("recognises its own pull request URLs only", () => {
+    const { prs } = setup();
+    expect(prs.numberOf("https://x/o/r/pull/7")).toBe(7);
+    expect(prs.numberOf("https://x/o/r/pull/7/files")).toBe(7);
+    expect(prs.numberOf("https://x/o/r/-/merge_requests/7")).toBeUndefined();
+    expect(prs.numberOf("https://x/o/r/pull/7x")).toBeUndefined();
+  });
+  it("reads the facts a merge decision needs, through the same adapter as the panel", async () => {
+    const { prs } = setup({ detail: async () => pr as never });
+    expect(await prs.status("/repo", 7)).toEqual({ number: 7, url: pr.url, state: "open", draft: false, head: "maalem/s1", base: "main", checks: [{ name: "ci", status: "success" }], mergeable: true, approvals: 1 });
+  });
+  it("says when the forge cannot be reached, and merges only with a method it offers", async () => {
+    const { prs, calls } = setup({ available: async () => ({ ok: false, reason: "not signed in" }) });
+    await expect(prs.status("/repo", 7)).rejects.toThrow("not signed in");
+    const ok = setup();
+    await expect(ok.prs.merge("/repo", 7, "rebase")).rejects.toThrow("not available");
+    await ok.prs.merge("/repo", 7, "squash");
+    expect(ok.calls).toEqual([["merge", 7, "squash"]]);
+    expect(calls).toEqual([]);
   });
 });

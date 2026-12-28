@@ -57,6 +57,18 @@ export async function inspectMount(m: GitMount): Promise<Inspection> {
   return { dirty: changedFiles > 0, changedFiles, ahead: Number(ahead) || 0, target, mergeable, remotes: remotes ? remotes.split("\n") : [], mergeBlocked };
 }
 
+/**
+ * What removing this worktree would lose: files not committed, and commits of its branch that no other branch and no remote-tracking
+ * branch holds (pushed or merged work is saved). Throws when the worktree cannot be read.
+ */
+export async function unsavedWork(m: GitMount): Promise<{ unpushed: number; uncommitted: number }> {
+  const [status, unpushed] = await Promise.all([
+    git(m.dir, ["status", "--porcelain=v1"]),
+    git(m.dir, ["rev-list", "--count", "HEAD", "--not", `--exclude=${m.branch}`, "--branches", "--remotes"]),
+  ]);
+  return { unpushed: Number(unpushed.trim()) || 0, uncommitted: status.trim() ? status.trim().split("\n").length : 0 };
+}
+
 /** Commit everything in the worktree (what the agent left, ignoring what .gitignore ignores). */
 /** Who a commit is attributed to (the committer stays the machine's identity). */
 export interface Author {

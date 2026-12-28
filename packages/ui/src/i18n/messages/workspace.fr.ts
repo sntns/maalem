@@ -195,6 +195,8 @@ export const workspaceFr = {
     contractProposal: "Proposition de contrat",
     message: "Message",
     agentRequest: "Demande d'un agent",
+    outcomeExecuted: "Exécutée : {result}",
+    outcomeFailed: "Échec : {result}",
     approved: "approuvé",
     refused: "refusé",
     stale: "Rédigée sur la version {base}, le contrat est maintenant en version {current}: relisez le diff avant d'approuver.",

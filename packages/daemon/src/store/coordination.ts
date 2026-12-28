@@ -5,6 +5,7 @@ import { Repo, toParams } from "./shared.js";
 type HandoffRow = {
   id: string; task_id: string | null; workspace_id: string | null; kind: HandoffKind; from_session: string; to_session: string | null; text: string; summary: string;
   base_version: number | null; status: HandoffStatus; reason: string | null; created_at: number; decided_at: number | null; decided_by: string | null;
+  outcome: "executed" | "failed" | null; result: string | null;
 };
 
 export interface InboxItem {
@@ -36,13 +37,32 @@ export class CoordinationRepo extends Repo {
     })();
   }
 
-  insertHandoff(h: HandoffInfo): void {
+  /** `key`: an agent request's idempotency key (one pending request per session and key: a second one is refused). */
+  insertHandoff(h: HandoffInfo, key?: string): void {
     this.db
       .query(
-        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, to_session, text, summary, base_version, status, created_at)
-         VALUES ($id, $taskId, $workspaceId, $kind, $from, $to, $text, $summary, $baseVersion, $status, $createdAt)`,
+        `INSERT INTO handoffs (id, task_id, workspace_id, kind, from_session, to_session, text, summary, base_version, status, created_at, action_key)
+         VALUES ($id, $taskId, $workspaceId, $kind, $from, $to, $text, $summary, $baseVersion, $status, $createdAt, $key)`,
       )
-      .run(toParams(h));
+      .run(toParams({ taskId: null, workspaceId: null, to: null, baseVersion: null, ...h, outcome: undefined, result: undefined, key: key ?? null }));
+  }
+
+  /** The pending agent request this session made with this key. */
+  pendingActionByKey(fromSession: string, key: string): HandoffInfo | undefined {
+    const r = this.db.query("SELECT * FROM handoffs WHERE from_session = $s AND action_key = $k AND status = 'pending'").get({ $s: fromSession, $k: key }) as HandoffRow | null;
+    return r ? this.toHandoff(r) : undefined;
+  }
+
+  /** What came of an approved agent request (written once). */
+  setOutcome(id: string, outcome: "executed" | "failed", result: string): void {
+    this.db.query("UPDATE handoffs SET outcome = $o, result = $r WHERE id = $id AND outcome IS NULL").run({ $o: outcome, $r: result.slice(0, 2000), $id: id });
+  }
+
+  /** Approved agent requests that never ran (the daemon stopped first): failed, never run again. Returns their ids. */
+  abandonUnfinishedActions(reason: string): string[] {
+    const ids = (this.db.query("SELECT id FROM handoffs WHERE kind = 'action' AND status = 'approved' AND outcome IS NULL").all() as { id: string }[]).map((r) => r.id);
+    for (const id of ids) this.setOutcome(id, "failed", reason);
+    return ids;
   }
 
   getHandoff(id: string): HandoffInfo | undefined {
@@ -59,6 +79,8 @@ export class CoordinationRepo extends Repo {
       ...(r.reason ? { reason: r.reason } : {}),
       ...(r.decided_at != null ? { decidedAt: r.decided_at } : {}),
       ...(r.decided_by ? { decidedBy: r.decided_by } : {}),
+      ...(r.outcome ? { outcome: r.outcome } : {}),
+      ...(r.result ? { result: r.result } : {}),
     };
   }
 

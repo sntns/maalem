@@ -197,6 +197,8 @@ export const workspaceEn: typeof workspaceFr = {
     contractProposal: "Contract proposal",
     message: "Message",
     agentRequest: "Agent request",
+    outcomeExecuted: "Done: {result}",
+    outcomeFailed: "Failed: {result}",
     approved: "approved",
     refused: "refused",
     stale: "Written against version {base}, the contract is now at version {current}: review the diff before approving.",

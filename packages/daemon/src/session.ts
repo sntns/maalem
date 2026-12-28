@@ -39,6 +39,13 @@ export interface Adoption {
   unattended?: boolean | undefined;
 }
 
+/** A prompt another session's agent wrote (`by` = `agent:<id>`): the person it acts for, and its step in a chain between agents. */
+export interface AgentVia {
+  onBehalfOf: string;
+  hop: number;
+}
+const viaFields = (via: AgentVia | undefined) => (via ? { onBehalfOf: via.onBehalfOf, hop: via.hop } : {});
+
 /** What a new session is, besides its repositories. */
 export interface CreateOptions {
   taskId?: string | undefined;
@@ -787,9 +794,9 @@ export class Session {
 
   /**
    * `onAccepted` runs once the prompt is really on its way (agent ready, turn about to start). `origin`: the prompt carries
-   * messages of other sessions (the coordinator's inbox), recorded on the `user_prompt`.
+   * messages of other sessions (the coordinator's inbox), recorded on the `user_prompt`; `via`: another session's agent wrote it.
    */
-  async prompt(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin, attachments: AttachmentRef[] = []): Promise<void> {
+  async prompt(text: string, onAccepted?: () => void, by?: string, origin?: PeerOrigin, attachments: AttachmentRef[] = [], via?: AgentVia): Promise<void> {
     // The check and the claim happen in the same tick: resume() below yields, and two callers (the person, the coordinator's inbox,
     // a review being sent) must not both pass the check while the first is still waking the agent.
     if (turnRunning(this.state, this.turnClaimed)) throw new Error("a turn is already running");
@@ -797,7 +804,7 @@ export class Session {
     if (blocked) throw new Error(blocked);
     this.turnClaimed = true;
     try {
-      await this.startTurn(text, onAccepted, by, origin, attachments);
+      await this.startTurn(text, onAccepted, by, origin, attachments, via);
     } catch (err) {
       this.turnClaimed = false; // the turn never started
       throw err;
@@ -816,7 +823,7 @@ export class Session {
   private cancelAsked = false;
 
   /** Wakes the agent if needed and records the prompt; ends with the session `working` and the claim released. */
-  private async startTurn(text: string, onAccepted: (() => void) | undefined, by: string | undefined, origin: PeerOrigin | undefined, attachments: AttachmentRef[]): Promise<void> {
+  private async startTurn(text: string, onAccepted: (() => void) | undefined, by: string | undefined, origin: PeerOrigin | undefined, attachments: AttachmentRef[], via?: AgentVia): Promise<void> {
     await this.resume(); // transparently restarts a suspended/failed session
     if (!this.link || !this.acpSessionId) throw new Error("agent not ready");
     const files = await attachmentBlocks(this.attachmentsDir, attachments); // read before anything is recorded: a missing one stops here
@@ -837,7 +844,7 @@ export class Session {
       this.preparing = false;
     }
     if (this.link !== link) throw new Error("the agent stopped before the message was sent");
-    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(origin ? { origin } : {}), ...(attachments.length ? { attachments } : {}) });
+    this.emit("user_prompt", { text, ...(by ? { by } : {}), ...(origin ? { origin } : {}), ...(attachments.length ? { attachments } : {}), ...viaFields(via) });
     onAccepted?.();
     // the words first, then what goes with them; a message of attachments alone has no empty text block
     const prompt: acp.ContentBlock[] = [...(text || !files.length ? [{ type: "text" as const, text }] : []), ...files];
@@ -869,12 +876,12 @@ export class Session {
    * What the human types: sent now if the agent is free and nothing is waiting, otherwise queued (and sent, in order,
    * as soon as the agent is idle: see `drainQueue`). Resolves once the prompt is sent or queued.
    */
-  async submit(text: string, by?: string, attachments: AttachmentRef[] = []): Promise<void> {
+  async submit(text: string, by?: string, attachments: AttachmentRef[] = [], via?: AgentVia): Promise<void> {
     const plan = planSubmit({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, max: MAX_QUEUED_PROMPTS });
-    if (plan === "send") return this.prompt(text, undefined, by, undefined, attachments);
+    if (plan === "send") return this.prompt(text, undefined, by, undefined, attachments, via);
     if (plan === "closed") throw new Error("session is closed");
     if (plan === "full") throw new Error(`too many queued prompts (${MAX_QUEUED_PROMPTS})`);
-    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}) });
+    this.emit("prompt_queued", { id: randomUUID(), text, ...(by ? { by } : {}), ...(attachments.length ? { attachments } : {}), ...viaFields(via) });
     if (plan === "queue-and-resume") void this.resume().catch(() => {}); // idle again => the queue drains (see app.track)
     else this.drainQueue(); // the agent may be idle with older prompts waiting
   }
@@ -902,10 +909,11 @@ export class Session {
     const next = this.queued[0];
     if (!next || !canDrain({ state: this.state, claimed: this.turnClaimed, queued: this.queued.length, overBudget: !!this.services.budgetBlock?.(this) })) return false; // over budget: the queue waits for a raised budget
     this.emit("prompt_dequeued", { id: next.id, reason: "sent" });
-    this.prompt(next.text, undefined, next.by, undefined, next.attachments).catch((err) => {
+    const via = next.onBehalfOf && next.hop !== undefined ? { onBehalfOf: next.onBehalfOf, hop: next.hop } : undefined;
+    this.prompt(next.text, undefined, next.by, undefined, next.attachments, via).catch((err) => {
       // the turn never started (agent not ready): keep the text, first in line, and say why
       this.emit("error", { message: `queued prompt not sent: ${errMsg(err)}` });
-      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}), ...(next.attachments ? { attachments: next.attachments } : {}) });
+      this.emit("prompt_queued", { id: next.id, text: next.text, front: true, ...(next.by ? { by: next.by } : {}), ...(next.attachments ? { attachments: next.attachments } : {}), ...viaFields(via) });
     });
     return true;
   }

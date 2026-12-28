@@ -154,6 +154,7 @@ export const shellFr = {
     pick: "Choisir ce dépôt",
   },
   sessionSidebar: {
+    sessionFiles: "Fichiers de la session",
     hidePanel: "Masquer le panneau (Ctrl/⌘ B)",
     pendingApprovals: "{count} approbation(s) en attente",
     pendingHandoffs: "{count} proposition(s) entre sessions à valider",
@@ -209,10 +210,9 @@ export const shellFr = {
   },
   activityBar: {
     team: "Équipe",
-    sessionsAndFiles: "Workspace",
+    workspace: "Workspace : ses dépôts et ses réglages",
     sessionRail: "Sessions du workspace",
     label: "Barre d'activité",
-    sessionNamed: "Session : {title}",
     hide: "Masquer « {label} »",
     show: "Afficher « {label} »",
     signedIn: "Connecté : {name}",
@@ -308,6 +308,7 @@ export const shellFr = {
     previous: "⌃Tab : revenir à la session précédente",
   },
   sessionHeader: {
+    filesTitle: "Les fichiers de cette session (son worktree), dans une colonne à côté du Transcript (⌘B)",
     changes: "Voir les changements (pas encore sur main)",
     unread: "{count} tour à relire | {count} tours à relire",
     unreadTitle: "Relire le premier tour pas encore relu",

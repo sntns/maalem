@@ -13,22 +13,24 @@ describe("activity bar order", () => {
     m.activityOrder.value = [];
     m.activityHidden.value = [];
   });
-  test("core items come first, in a fixed natural order", () => {
-    expect(m.allItems.value.map((i) => i.key).slice(0, 2)).toEqual(["explorer", "tasks"]);
+  test("core items come first, in a fixed natural order; the session's files are not an icon of the bar", () => {
+    const keys = m.allItems.value.map((i) => i.key);
+    expect(keys.slice(0, 2)).toEqual(["tasks", "messages"]);
+    expect(keys).not.toContain("explorer");
+    expect(keys).not.toContain("sessions");
   });
   test("moving an icon puts it before the target and is remembered", async () => {
-    m.moveItem("tasks", "explorer");
-    expect(m.visibleItems.value.map((i) => i.key).slice(0, 2)).toEqual(["tasks", "explorer"]);
+    m.moveItem("messages", "tasks");
+    expect(m.visibleItems.value.map((i) => i.key).slice(0, 2)).toEqual(["messages", "tasks"]);
     await Promise.resolve();
-    expect(m.activityOrder.value).toContain("tasks");
+    expect(m.activityOrder.value).toContain("messages");
   });
-  test("hiding removes an icon and showing brings it back; the sessions always stay", () => {
+  test("hiding removes an icon and showing brings it back; the last one stays", () => {
     m.hideItem("tasks");
     expect(m.visibleItems.value.some((i) => i.key === "tasks")).toBe(false);
     m.showItem("tasks");
     expect(m.visibleItems.value.some((i) => i.key === "tasks")).toBe(true);
-    m.hideItem("explorer");
-    expect(m.visibleItems.value.some((i) => i.key === "explorer")).toBe(true);
-    expect(m.hiddenItems.value.some((i) => i.key === "explorer")).toBe(false);
+    for (const i of [...m.visibleItems.value]) m.hideItem(i.key);
+    expect(m.visibleItems.value.length).toBe(1);
   });
 });

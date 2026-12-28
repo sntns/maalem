@@ -156,6 +156,7 @@ export const shellEn: typeof shellFr = {
     pick: "Choose this repository",
   },
   sessionSidebar: {
+    sessionFiles: "Session files",
     hidePanel: "Hide the panel (Ctrl/⌘ B)",
     pendingApprovals: "{count} approval(s) pending",
     pendingHandoffs: "{count} proposal(s) between sessions to review",
@@ -211,10 +212,9 @@ export const shellEn: typeof shellFr = {
   },
   activityBar: {
     team: "Team",
-    sessionsAndFiles: "Workspace",
+    workspace: "Workspace: its repositories and settings",
     sessionRail: "Sessions of the workspace",
     label: "Activity bar",
-    sessionNamed: "Session: {title}",
     hide: "Hide “{label}”",
     show: "Show “{label}”",
     signedIn: "Signed in: {name}",
@@ -310,6 +310,7 @@ export const shellEn: typeof shellFr = {
     previous: "⌃Tab: back to the previous session",
   },
   sessionHeader: {
+    filesTitle: "This session's files (its worktree), in a column beside the Transcript (⌘B)",
     changes: "See the changes (not on main yet)",
     unread: "{count} turn to review | {count} turns to review",
     unreadTitle: "Review the first turn not read yet",

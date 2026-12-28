@@ -9,10 +9,10 @@ export const coreEn: typeof coreFr = {
     loading: "Loading…",
   },
   nav: {
+    workspace: "Workspace",
     team: "Team",
     label: "Navigation",
     sessions: "Sessions",
-    files: "Files",
     tasks: "Tasks",
     messages: "Messages",
     more: "More",

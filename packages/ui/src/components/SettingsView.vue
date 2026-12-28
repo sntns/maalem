@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import SelectMenu from "./SelectMenu.vue";
+import SettingRow from "./SettingRow.vue";
 import PageShell from "./PageShell.vue";
-import { RotateCcw, Search } from "@lucide/vue";
-import { resolveSetting, settingShownIn, type SettingDef, type SettingScope, type SettingValue, type SettingValues } from "@maalem/protocol";
+import { Search } from "@lucide/vue";
+import { resolveSetting, type SettingDef, type SettingScope, type SettingValue } from "@maalem/protocol";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Input } from "@/components/ui/input";
@@ -28,7 +28,6 @@ const descriptionOf = (d: SettingDef) => tr(`settingDefs.${d.key}.description`, 
 const optionOf = (d: SettingDef, o: { value: string; label: string }) => tr(`settingDefs.${d.key}.options.${o.value}`, o.label);
 const categoryOf = (c: string) => (CATEGORY_SLUG[c] ? tr(`settingCategories.${CATEGORY_SLUG[c]}`, c) : c);
 
-const values = computed<SettingValues>(() => (scope.value === "user" ? store.settingsUser : scope.value === "application" ? store.settingsApp : (store.workspace ? store.settingsWs[store.workspace.id] : undefined) ?? {}));
 const canEdit = computed(() => (scope.value === "user" ? true : store.isAdmin) && (scope.value !== "workspace" || !!store.workspace));
 const defs = computed(() => store.settingSchema.filter((d) => d.scopes.includes(scope.value)));
 const matches = (d: SettingDef) => {
@@ -56,26 +55,6 @@ const target = (d: SettingDef) => editScopeFor(d, scope.value, !!store.workspace
 const canEditIn = (s: SettingScope) => s === "user" || store.isAdmin;
 const categories = computed(() => [...new Set(shown.value.map((d) => d.category))].map((c) => ({ name: c, items: shown.value.filter((d) => d.category === c) })));
 
-/** What this tab shows: its own value, else what the lower scopes give. */
-function shownValue(d: SettingDef): SettingValue {
-  const ws = store.workspace ? store.settingsWs[store.workspace.id] : undefined;
-  return settingShownIn(d, scope.value, { application: store.settingsApp, user: store.settingsUser, workspace: ws });
-}
-const modified = (d: SettingDef) => values.value[d.key] !== undefined;
-/** On the user tab: the workspace overrides it. */
-const overridden = (d: SettingDef) => scope.value === "user" && store.workspace && d.scopes.includes("workspace") && store.settingsWs[store.workspace.id]?.[d.key] !== undefined;
-
-function commit(d: SettingDef, raw: unknown) {
-  if (!canEdit.value) return;
-  let v: SettingValue | null = raw as SettingValue;
-  if (d.type === "number") {
-    v = Number(raw);
-    if (!Number.isFinite(v)) return;
-  }
-  if (v === d.default && values.value[d.key] === undefined) return;
-  store.setSetting(scope.value, d.key, v);
-}
-const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
 </script>
 
 <template>
@@ -98,27 +77,7 @@ const reset = (d: SettingDef) => store.setSetting(scope.value, d.key, null);
       <p v-if="!shown.length && !(query && elsewhere.length)" class="text-sm text-muted-foreground">{{ t(query && !elsewhere.length ? "settingsView.noneMatch" : "settingsView.noneAtLevel") }}</p>
       <section v-for="c in categories" :key="c.name" class="flex flex-col">
         <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ categoryOf(c.name) }}</h3>
-        <div v-for="d in c.items" :key="d.key" class="flex flex-col items-stretch gap-2 border-b py-3 last:border-0 md:flex-row md:items-start md:gap-4">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span v-if="modified(d)" class="size-1.5 shrink-0 rounded-full bg-primary" :title="t('settingsView.modifiedHere')" />
-              <span class="font-medium">{{ labelOf(d) }}</span>
-              <code class="text-[0.6875rem] text-muted-foreground">{{ d.key }}</code>
-              <button v-if="modified(d) && canEdit" type="button" class="ml-1 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground" :title="t('settingsView.resetTitle')" @click="reset(d)"><RotateCcw class="size-3" /> {{ t("settingsView.reset") }}</button>
-            </div>
-            <p class="mt-0.5 text-sm text-muted-foreground">{{ descriptionOf(d) }}</p>
-            <p v-if="overridden(d)" class="mt-0.5 text-xs text-amber-400">{{ t("settingsView.overridden", { name: store.workspace!.name }) }}</p>
-          </div>
-          <div class="w-56 shrink-0">
-            <label v-if="d.type === 'boolean'" class="flex items-center justify-end gap-2 text-sm">
-              <input type="checkbox" class="size-4 accent-primary" :checked="shownValue(d) as boolean" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLInputElement).checked)" />
-              {{ shownValue(d) ? t("settingsView.yes") : t("settingsView.no") }}
-            </label>
-            <Input v-else-if="d.type === 'number'" type="number" class="h-8 text-sm" :min="d.min" :max="d.max" :step="d.step ?? 1" :model-value="shownValue(d) as number" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLInputElement).value)" />
-            <SelectMenu v-else-if="d.type === 'enum'" class="w-full text-sm" :model-value="String(shownValue(d))" :disabled="!canEdit" :options="(d.options ?? []).map((o) => ({ value: o.value, label: optionOf(d, o) }))" @update:model-value="commit(d, $event)" />
-            <Input v-else class="h-8 text-sm" :model-value="shownValue(d) as string" :maxlength="d.maxLength" :disabled="!canEdit" @change="commit(d, ($event.target as HTMLInputElement).value)" />
-          </div>
-        </div>
+        <SettingRow v-for="d in c.items" :key="d.key" :def="d" :scope="scope" />
       </section>
 
       <section v-if="elsewhere.length" class="flex flex-col" :aria-label="t('settingsView.elsewhereTitle')">

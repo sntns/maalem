@@ -20,7 +20,8 @@ const { t } = useI18n();
 const newTask = ref("");
 const adding = ref(false);
 const extPanel = computed(() => activityItems.value.find((i) => i.key === activePanel.value && i.panel));
-const title = computed(() => extPanel.value?.label ?? (isMobile.value && activePanel.value === "explorer" ? t("session.files") : undefined) ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions"));
+// the explorer is the open session's files (the workspace's own folders are on the Workspace page)
+const title = computed(() => extPanel.value?.label ?? (activePanel.value === "explorer" ? (isMobile.value ? t("session.files") : t("sessionSidebar.sessionFiles")) : undefined) ?? CORE_ITEMS.find((c) => c.key === activePanel.value)?.label ?? t("activity.sessions"));
 function addTask() {
   if (!newTask.value.trim()) return;
   store.createTask(newTask.value.trim(), "", []);
@@ -43,12 +44,9 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
 <template>
   <aside class="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r bg-card/40">
     <div class="window-bar flex h-10 shrink-0 items-center gap-2 border-b pl-3 pr-2">
-      <WorkspaceSelect v-if="activePanel === 'explorer' && !isMobile && store.workspaces.length" />
-      <span v-else class="min-w-0 truncate text-sm font-semibold">{{ title }}</span>
-      <!-- what the repositories' own folders hold that main does not (admins) -->
-      <button v-if="activePanel === 'explorer' && !isMobile && store.isAdmin && store.wsRepos.length" type="button" :class="cn('ml-auto shrink-0 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground', store.view.kind === 'external' && !store.view.id && 'bg-accent text-foreground')" :title="t('explorer.changesTitle')" @click="store.showExternal(store.historyAgent)">{{ t("explorer.changes") }}</button>
+      <span class="min-w-0 truncate text-sm font-semibold">{{ title }}</span>
       <button v-if="activePanel === 'tasks'" type="button" :class="cn('ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent', adding && 'bg-accent')" :title="t('sessionSidebar.newTask')" @click="adding = !adding"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
-      <button v-if="!isMobile" type="button" :class="cn('rounded p-1 text-muted-foreground hover:bg-accent', activePanel !== 'tasks' && !(activePanel === 'explorer' && !isMobile && store.isAdmin && store.wsRepos.length) && 'ml-auto')" :title="t('sessionSidebar.hidePanel')" :aria-label="t('sessionSidebar.hidePanel')" @click="sidebarOpen = false">
+      <button v-if="!isMobile" type="button" :class="cn('rounded p-1 text-muted-foreground hover:bg-accent', activePanel !== 'tasks' && 'ml-auto')" :title="t('sessionSidebar.hidePanel')" :aria-label="t('sessionSidebar.hidePanel')" @click="sidebarOpen = false">
         <PanelLeftClose class="size-4" />
       </button>
     </div>
@@ -70,11 +68,8 @@ const pendingOf = (id: string) => store.pendingHandoffs.filter((h) => h.taskId =
     <!-- an extension's own panel -->
     <div v-else-if="extPanel" class="min-h-0 flex-1 overflow-y-auto"><component :is="extPanel.panel" :key="extPanel.key" :api="extPanel.api" /></div>
 
-    <template v-else-if="activePanel === 'explorer' && !isMobile">
-      <!-- the workspace: its files (the open session's, or the repositories' own folders) -->
-      <SidebarRepos />
-    </template>
-    <SidebarRepos v-else-if="activePanel === 'explorer'" />
+    <!-- the open session's files (a phone: its Files chip) -->
+    <SidebarRepos v-else-if="activePanel === 'explorer'" only="session" />
 
     <!-- messages between sessions -->
     <MessagesPanel v-else-if="activePanel === 'messages'" />

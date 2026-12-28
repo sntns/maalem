@@ -55,7 +55,7 @@ const menu = (e: MouseEvent) =>
       ...d.workspaces.map((w) => ({ label: w.name, hint: count(d.id, w.id) ? `● ${count(d.id, w.id)} · ${d.name}` : d.name, disabled: !d.online, action: () => store.switchDaemon(d.id, w.id) })),
     ]),
     { separator: true },
-    store.workspace && { label: t("explorer.manageRepos"), icon: FolderGit2, action: () => store.showWorkspace() },
+    store.workspace && { label: t("explorer.manageRepos"), icon: FolderGit2, action: () => store.showWorkspace("repos") },
     store.workspace && { label: t("workspaceSelect.openInWindow"), icon: AppWindow, action: () => store.openWorkspaceWindow(store.workspace!.id) },
     store.isAdmin && { label: t("workspaceSelect.new"), icon: Plus, action: askName },
   ]);

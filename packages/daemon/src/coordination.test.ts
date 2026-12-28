@@ -624,6 +624,29 @@ describe("messages between machines", () => {
     expect(laptop.notes.a!.at(-1)).toMatchObject({ kind: "handoff_decided", data: { handoffId: h!.id, decision: "approve", by: "remote:server" } });
   });
 
+  test("linked sessions of two machines write without a person, only while both hold the link and allow it", async () => {
+    const { laptop, server } = machines();
+    for (const m of [laptop, server]) {
+      m.store.workspaces.insertWorkspace({ id: "w2", name: "Elsewhere", createdAt: 1 });
+      m.flags.mode = "linked";
+    }
+    const link = (m: typeof laptop, daemon: string) =>
+      m.store.governance.addLink({ id: "l1", workspaceId: "w2", from: { kind: "maalem", id: "away" }, to: { kind: "remote", daemon, id: "away" }, kind: "related", createdAt: 1 });
+    const send = () => laptop.coord.call("away", "send_message", { to: "away@dS", text: "done" });
+    link(laptop, "dS");
+    expect(await send()).toContain("must approve"); // only one side holds it
+    link(server, "dL");
+    expect(await send()).toContain("Delivered");
+    await tick();
+    expect(server.prompts.away![0]).toContain("sent without the human");
+    expect(laptop.notes.away!.at(-1)).toMatchObject({ kind: "message_sent", data: { direct: true } });
+    server.flags.mode = "approve";
+    expect(await send()).toContain("must approve");
+    server.flags.mode = "linked";
+    laptop.store.governance.deleteLink("l1"); // removed here while the other machine keeps its end
+    expect(await send()).toContain("must approve");
+  });
+
   test("a refusal is told to the sender, and nothing reaches the receiver", async () => {
     const { laptop, server } = machines();
     await laptop.coord.call("a", "send_message", { to: "b@dS", text: "hello" });

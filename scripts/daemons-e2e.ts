@@ -120,6 +120,11 @@ try {
   await server.page.until("other end", () => server!.page.links.length === 1, 20_000);
   const back = server.page.links[0]!;
   check(back.from.kind === "remote" && back.from.id === laptop.session && back.to.id === server.session && back.kind === "depends-on", "the other machine has the link too");
+  await server.page.until("free", () => server!.page.sessions[0]!.state === "idle", 30_000);
+  laptop.page.send({ t: "prompt", session: laptop.session, text: `message ${server.session}@${serverId} straight through` });
+  await server.page.until("delivered at once", () => said(server!).includes("straight through"), 30_000);
+  check(server.page.handoffs.every((h) => h.status !== "pending"), "between linked sessions the message goes without a person");
+
   server.page.send({ t: "link_delete", id: back.id });
   await laptop.page.until("removed on both", () => laptop!.page.links.length === 0 && server!.page.links.length === 0, 30_000);
   check(true, "removing it on one machine removes it on both");

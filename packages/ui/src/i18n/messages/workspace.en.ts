@@ -284,7 +284,7 @@ export const workspaceEn: typeof workspaceFr = {
     giveContextTitle: "Sends this session a summary of the other one (title, first request, latest exchanges) as context",
     giveContext: "Give the context",
     removeLink: "Remove the link",
-    peers: "This session's agent can list all open sessions, across all workspaces, and write to them (\"peers\" and \"send_message\" tools): each message waits for your approval, except between linked sessions if the workspace's \"Messages between sessions\" setting allows it. A message to another machine always waits for approval there.",
+    peers: "This session's agent can list all open sessions, across all workspaces, and write to them (\"peers\" and \"send_message\" tools): each message waits for your approval, except between linked sessions if the workspace's \"Messages between sessions\" setting allows it. The same holds between machines: without a link, a message waits for approval where it arrives.",
     choose: "Choose a session…",
     groupExternal: "Kept on this machine, outside Maalem",
     loading: "Looking for sessions…",

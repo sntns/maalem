@@ -18,7 +18,7 @@ describe("DaemonLinks", () => {
     const text = "secret words ".repeat(1500); // more than one piece of the channel
     const answer = await a.request("B", { op: "message", from: { session: "s1", title: "Front" }, to: "s2", text });
     expect(answer).toEqual({ ok: true, id: "h1" });
-    expect(seen).toEqual([{ from: "A", req: { op: "message", from: { session: "s1", title: "Front" }, to: "s2", text } }]);
+    expect(seen).toEqual([{ from: "A", req: { op: "message", from: { session: "s1", title: "Front" }, to: "s2", text, linked: false, hop: 1, sent: 0 } }]);
     expect(JSON.stringify(sent)).not.toContain("secret words");
   }, 20_000);
 

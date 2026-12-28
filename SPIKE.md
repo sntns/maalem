@@ -160,7 +160,7 @@ Daemons paired with one account on the hosted service can list each other's sess
 
 The connection between two daemons is kept between requests, so the service is only involved to set it up (presence and the two descriptions). Where no direct path exists it still goes through the TURN server, encrypted end to end.
 
-A link can point to a session of another machine (admins): `peers` tells the agent about it. It is kept on both daemons (removing it while the other is off leaves that end there), grants nothing, and no context is read through it.
+A link can point to a session of another machine (admins): `peers` tells the agent about it, and the two write to each other without approval when both daemons hold the link and neither workspace asks for approval. It is kept on both daemons; removing it on either stops direct delivery both ways, even if the other was off. No context is read through it. The trust this adds: a daemon of the account can create such a link on another, so whoever controls one paired machine can have text delivered to a linked session of another (framed as another agent's, under the loop and fan-out guards).
 
 ## Agents driving sessions (security model)
 

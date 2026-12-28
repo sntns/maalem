@@ -24,14 +24,20 @@ const id = z.string().min(1).max(100);
 export const linkRequest = z.discriminatedUnion("op", [
   /** The sessions that can be written to. */
   z.object({ op: z.literal("sessions") }),
-  /** Propose a message to one of them: it waits for a person there. */
-  z.object({ op: z.literal("message"), from: z.object({ session: id, title: z.string().max(200) }), to: id, text: z.string().min(1).max(20_000) }),
+  /**
+   * A message to one of them. It waits for a person there, except between two linked sessions: `linked` is the sender's side
+   * saying so (its link and its setting allow it), `hop` and `sent` feed the loop and fan-out guards.
+   */
+  z.object({
+    op: z.literal("message"), from: z.object({ session: id, title: z.string().max(200) }), to: id, text: z.string().min(1).max(20_000),
+    linked: z.boolean().default(false), hop: z.number().int().min(0).max(1_000_000).default(1), sent: z.number().int().min(0).max(1_000_000).default(0),
+  }),
   /** A person linked (or unlinked) a session of theirs, `session`, with one of this machine, `to`: the link is kept on both. */
   z.object({ op: z.literal("link"), session: id, to: id, kind: z.enum(LINK_KINDS), remove: z.boolean() }),
   /** What the person decided about a message this daemon sent. */
   z.object({ op: z.literal("decided"), id, session: id, to: id, approve: z.boolean(), reason: z.string().max(2000).optional() }),
 ]);
-export type LinkRequest = z.infer<typeof linkRequest>;
+export type LinkRequest = z.input<typeof linkRequest>;
 
 export interface LinkSender {
   id: string;

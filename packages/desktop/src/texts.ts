@@ -34,6 +34,9 @@ const TEXTS = {
     stopDaemon: "Arrêter le démon de cette machine ?",
     stopDaemonDetail: "Ses sessions sont mises en pause et ne sont plus joignables, d'ici ou d'ailleurs. L'application redémarre comme simple interface.",
     stop: "Arrêter",
+    back: "Page précédente",
+    forward: "Page suivante",
+    openInBrowser: "Ouvrir dans mon navigateur",
   },
   en: {
     ready: (v: string) => `Maalem ${v} is ready`,
@@ -69,6 +72,9 @@ const TEXTS = {
     stopDaemon: "Stop this machine's daemon?",
     stopDaemonDetail: "Its sessions are paused and cannot be reached, from here or elsewhere. The app starts over as an interface only.",
     stop: "Stop",
+    back: "Back",
+    forward: "Forward",
+    openInBrowser: "Open in My Browser",
   },
 };
 

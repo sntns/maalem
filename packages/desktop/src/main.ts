@@ -18,6 +18,7 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, screen, session, shell, systemPreferences } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
+import { BROWSER_PARTITION, browserMayGo, browserMayUse, browserTitle, opensInBrowser, popupStays } from "./browser.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 import { texts } from "./texts.js";
@@ -44,6 +45,8 @@ let pages: BrowserWindow[] = [];
 /** The page that says why there is no daemon; it takes the place of all of them. */
 let failing: BrowserWindow | undefined;
 const front = () => failing ?? pages.at(-1);
+/** The window of Claude's pages (`browser.ts`); not one of the app's own. */
+let browser: BrowserWindow | undefined;
 /** The page every window is on, and this machine's daemon (undefined when the app runs none). */
 let appBase: string | undefined;
 let localUrl: string | undefined;
@@ -293,6 +296,8 @@ async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   w.on("closed", () => {
     pages = pages.filter((x) => x !== w);
     saveSoon();
+    // the browser window does not keep the app running
+    if (!pages.length && !failing) browser?.close();
   });
   for (const e of ["move", "resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"] as const) w.on(e as "move", saveSoon);
   // the workspace of a window is in its page's address, which the page changes by itself
@@ -315,8 +320,47 @@ function bringForward(w: BrowserWindow | undefined) {
   w?.focus();
 }
 
+const browserOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, title: "Maalem", webPreferences: { partition: BROWSER_PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+
+/** Claude's pages, in the one window they have. */
+function openBrowser(url: string) {
+  if (!browser) {
+    const w = new BrowserWindow(browserOptions());
+    browser = w;
+    w.on("closed", () => {
+      if (browser === w) browser = undefined;
+      menu();
+    });
+    // its own entries of the menu are there while it is in front
+    w.on("focus", menu);
+    w.on("blur", menu);
+  }
+  void browser.loadURL(url).catch((e: unknown) => console.warn("maalem: the page could not load:", e instanceof Error ? e.name : "error"));
+  bringForward(browser);
+}
+
+/** The rules of the browser window and of the popups it opens. */
+function hardenBrowser(wc: Electron.WebContents) {
+  wc.setWindowOpenHandler(({ url }) => {
+    if (popupStays(url)) return { action: "allow", overrideBrowserWindowOptions: browserOptions() };
+    if (/^https?:/.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  wc.on("will-navigate", (e, url) => {
+    if (!browserMayGo(url)) e.preventDefault();
+  });
+  // no address bar: the title says whose page it is
+  const retitle = () => BrowserWindow.fromWebContents(wc)?.setTitle(browserTitle(wc.getURL(), wc.getTitle()));
+  wc.on("page-title-updated", (e) => {
+    e.preventDefault();
+    retitle();
+  });
+  wc.on("did-navigate", retitle);
+  wc.on("did-navigate-in-page", retitle);
+}
+
 /**
- * Links leave the app (system browser); a window never leaves the app's pages, except to sign in. Same rules for every window of the app: its own
+ * Links leave the app (system browser, or the browser window for Claude's pages); a window never leaves the app's pages, except to sign in. Same rules for every window of the app: its own
  * pages may open one (one per workspace: the one already on it comes forward instead), anything else goes to the system browser.
  */
 function harden(wc: Electron.WebContents) {
@@ -326,6 +370,10 @@ function harden(wc: Electron.WebContents) {
       openAsked(search);
       return { action: "deny" };
     }
+    if (opensInBrowser(url)) {
+      openBrowser(url);
+      return { action: "deny" };
+    }
     if (URL.canParse(url) && ownOrigins().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look?.options };
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
@@ -333,6 +381,7 @@ function harden(wc: Electron.WebContents) {
   wc.on("will-navigate", (e, url) => {
     if (!staysInApp(wc.getURL(), url, ownOrigins())) {
       e.preventDefault();
+      if (opensInBrowser(url)) return openBrowser(url);
       if (/^https?:/.test(url) && !actionOf(url)) void shell.openExternal(url); // an order of `showFailure`'s page is not a page to open
     }
   });
@@ -376,12 +425,19 @@ function menu() {
     { label: t.runDaemon, type: "checkbox", checked: shellConfig.daemon, click: (item) => void setDaemon(item.checked) },
     { type: "separator" },
   ];
+  const b = browser;
+  const inBrowser: Electron.MenuItemConstructorOptions[] = !b || BrowserWindow.getFocusedWindow() !== b ? [] : [
+    { label: t.back, accelerator: "CmdOrCtrl+[", click: () => b.webContents.navigationHistory.goBack() },
+    { label: t.forward, accelerator: "CmdOrCtrl+]", click: () => b.webContents.navigationHistory.goForward() },
+    { label: t.openInBrowser, click: () => void (browserMayGo(b.webContents.getURL()) && shell.openExternal(b.webContents.getURL())) },
+    { type: "separator" },
+  ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
       { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: askNewWindow }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
       { role: "editMenu" },
-      { label: t.view, submenu: [...where, { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
+      { label: t.view, submenu: [...inBrowser, ...where, { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
       { label: t.help, submenu: [{ label: t.checkForUpdates, click: () => void updates?.check(true) }, { label: t.releaseNotes, click: () => void shell.openExternal(releasesPage()) }] },
     ]),
@@ -392,7 +448,9 @@ app.whenReady().then(async () => {
   // "ready" still comes after that quit on Linux: a daemon started here would outlive this process, and nothing would ever stop it
   if (!firstInstance) return;
   // before any window, whichever way it comes: the menu opens one too after a start that failed
-  app.on("web-contents-created", (_e, wc) => wc.getType() === "window" && harden(wc));
+  const browserSession = session.fromPartition(BROWSER_PARTITION);
+  app.on("web-contents-created", (_e, wc) => wc.getType() === "window" && (wc.session === browserSession ? hardenBrowser : harden)(wc));
+  browserSession.setPermissionRequestHandler((_wc, permission, cb, details) => cb(browserMayUse(permission, details.requestingUrl)));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) => {
     if (!mayUse(permission, details, ownOrigins())) return cb(false);
     // macOS asks the person itself, once

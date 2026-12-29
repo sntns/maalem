@@ -119,6 +119,14 @@ describe("a member", () => {
     ];
     for (const [m, why] of refused) await expect(member.ask(m)).rejects.toThrow(why);
     expect(app.sessions.get(session)!.state).toBe("working");
+    // what someone else queued is neither sent ahead, which interrupts the turn, nor removed
+    const target = app.sessions.get(session)!;
+    await admin.ask({ t: "prompt", session, text: "later" });
+    await waitFor(() => target.queued.length === 1);
+    const id = target.queued[0]!.id;
+    for (const t of ["prompt_now", "prompt_cancel"]) await expect(member.ask({ t, session, id })).rejects.toThrow("only the author");
+    expect(target.state).toBe("working");
+    await admin.ask({ t: "prompt_cancel", session, id });
     expect(app.sessions.size).toBe(1);
   });
 

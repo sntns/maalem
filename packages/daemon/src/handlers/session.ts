@@ -15,11 +15,11 @@ import type { Handlers } from "./types.js";
 function ownQueued(s: Session, id: string, me: UserInfo): void {
   const q = s.queued.find((x) => x.id === id);
   if (!q) throw new Error("this prompt is no longer queued");
-  if (!isAdminRole(me.role) && q.by !== me.id) throw forbidden("only the author of the message or an admin can remove or move it");
+  if (!isAdminRole(me.role) && q.by !== me.id) throw forbidden("only the author of the message or an admin can remove, move or send it");
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "attachment" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "prompt_now" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "attachment" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -79,6 +79,10 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
   prompt_move(m, { s, me }) {
     ownQueued(s, m.id, me);
     s.moveQueued(m.id, m.to);
+  },
+  async prompt_now(m, { s, me }) {
+    ownQueued(s, m.id, me);
+    await s.sendQueuedNow(m.id);
   },
   permission(m, { s, me }) {
     // the same rule as choosing a mode: an answer that makes the agent stop asking is an admin's to give

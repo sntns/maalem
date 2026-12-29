@@ -1024,6 +1024,20 @@ export class Session {
     this.emit("prompt_queue_moved", { id, to });
   }
 
+  /**
+   * A queued prompt that cannot wait: it goes first, and the turn in progress is interrupted so that it follows at once (the queue drains
+   * when the agent is idle). A session that sleeps or failed is resumed. Refused, with nothing interrupted, when a budget would hold it.
+   */
+  async sendQueuedNow(id: string): Promise<void> {
+    if (!this.queued.some((q) => q.id === id)) throw new Error("this prompt is no longer queued");
+    const blocked = this.services.budgetBlock?.(this);
+    if (blocked) throw new Error(blocked);
+    if (this.queued[0]!.id !== id) this.moveQueued(id, 0);
+    if (turnRunning(this.state, this.turnClaimed)) return this.cancel();
+    if (this.state === "suspended" || this.state === "failed") return void this.resume().catch(() => {});
+    this.drainQueue();
+  }
+
   private runningChecks = new Set<string>();
 
   /** Runs the given checks in every worktree of the session, one after the other; results are events (`check_started` / `check_finished`). */

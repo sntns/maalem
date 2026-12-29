@@ -10,6 +10,7 @@ import * as acp from "@agentclientprotocol/sdk";
 
 let n = 0;
 const cwds = new Map<string, string>();
+const stops = new Map<string, () => void>(); // a "slow" turn ends early when cancelled
 const mcp = new Map<string, { url: string; headers: { name: string; value: string }[] }>();
 let rpcId = 0;
 const spent = new Map<string, number>();
@@ -43,6 +44,7 @@ const app = acp
     if (http) mcp.set(sessionId, { url: http.url, headers: http.headers });
     return { sessionId };
   })
+  .onNotification(acp.methods.agent.session.cancel, ({ params }) => void stops.get(params.sessionId)?.())
   .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
     const say = (t: string) => client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } } });
     const asked = text(params.prompt as never);
@@ -97,7 +99,12 @@ const app = acp
     }
     const slow = /^slow (\d+) (.*)$/s.exec(text(params.prompt as never).trim());
     if (slow) {
-      await new Promise((r) => setTimeout(r, Number(slow[1])));
+      const cancelled = await new Promise<boolean>((r) => {
+        const timer = setTimeout(() => r(false), Number(slow[1]));
+        stops.set(params.sessionId, () => { clearTimeout(timer); r(true); });
+      });
+      stops.delete(params.sessionId);
+      if (cancelled) return { stopReason: "cancelled" as const };
       await say(`echo: ${slow[2]}`);
       return { stopReason: "end_turn" as const, usage: await bill(client, params.sessionId) };
     }

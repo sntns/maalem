@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Mic, Paperclip, Slash, Square, X } from "@lucide/vue";
+import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Mic, Paperclip, SendHorizontal, Slash, Square, Trash2, X } from "@lucide/vue";
 import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -486,7 +486,8 @@ function removePaste(p: Paste) {
         <span v-if="q.attachments?.length" class="inline-flex shrink-0 items-center gap-0.5" :title="q.attachments.map((a) => a.name).join(', ')"><Paperclip class="size-3" />{{ t("composer.queuedAttachments", { count: q.attachments.length }) }}</span>
         <span v-if="q.by" class="shrink-0">{{ store.userName(q.by) }}</span>
         <button v-if="i > 0" type="button" class="rounded p-0.5 hover:bg-accent" :title="t('composer.moveFirst')" @click="store.moveQueued(q.id, 0)"><ChevronsUp class="size-3.5" /></button>
-        <button type="button" class="rounded p-0.5 hover:bg-accent" :title="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><X class="size-3.5" /></button>
+        <button type="button" class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-foreground/80 hover:bg-accent hover:text-foreground" :title="t('composer.sendNowHint')" @click="store.sendQueuedNow(q.id)"><SendHorizontal class="size-3" />{{ t("composer.sendNow") }}</button>
+        <button type="button" class="shrink-0 rounded p-1 hover:bg-accent hover:text-red-300" :title="t('composer.removeFromQueue')" :aria-label="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><Trash2 class="size-3.5" /></button>
       </li>
     </ul>
     <div class="relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">

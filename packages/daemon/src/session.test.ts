@@ -122,6 +122,23 @@ describe("Session lifecycle", () => {
     expect(kinds(s)).toEqual(expect.arrayContaining(["prompt_queued", "prompt_dequeued"]));
   });
 
+  test("a queued prompt sent now interrupts the turn and goes before the others", async () => {
+    const s = await start();
+    s.onState(() => {
+      if (s.state === "idle") s.drainQueue();
+    });
+    const first = s.prompt("slow 30000 first");
+    await waitFor("working", () => s.state === "working");
+    await s.submit("second");
+    await s.submit("urgent");
+    await s.sendQueuedNow(s.queued[1]!.id);
+    await first;
+    await waitFor("queue drained", () => s.queued.length === 0 && s.state === "idle" && s.events.filter((e) => e.kind === "turn_end").length === 3);
+    const asked = s.events.filter((e) => e.kind === "user_prompt").map((e) => (e.data as { text: string }).text);
+    expect(asked).toEqual(["slow 30000 first", "urgent", "second"]);
+    await expect(s.sendQueuedNow("gone")).rejects.toThrow("no longer queued");
+  });
+
   test("a budget block refuses the prompt before anything is recorded", async () => {
     const s = await start();
     services.budgetBlock = () => "budget used up";

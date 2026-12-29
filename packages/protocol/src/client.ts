@@ -264,6 +264,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("prompt_cancel"), session: sessionId, id: z.string().min(1).max(100) }),
   /** Move a queued prompt to position `to` (0 = next). Its author, or an admin. */
   z.object({ t: z.literal("prompt_move"), session: sessionId, id: z.string().min(1).max(100), to: z.number().int().min(0).max(100) }),
+  /** Send a queued prompt right away: it goes first, and the turn in progress is interrupted. Its author, or an admin. */
+  z.object({ t: z.literal("prompt_now"), session: sessionId, id: z.string().min(1).max(100) }),
   /** Restart the agent of a suspended/failed session and restore its context. */
   z.object({ t: z.literal("resume"), session: sessionId }),
   /** Admins: sign the session's agent in again by running the login method it advertised (see the `auth_required` event). */

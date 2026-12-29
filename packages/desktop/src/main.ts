@@ -560,7 +560,7 @@ app.whenReady().then(async () => {
     showFailure(e instanceof StartError ? e.failure : { kind: "start", reason: e instanceof Error ? e.message : String(e) });
   }
   // also without a daemon: a new version may be what is missing
-  updates = setupUpdates({ base: () => localUrl ?? remoteUrl, window: front, progress: (part) => pages.forEach((w) => w.setProgressBar(part)), stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
+  updates = setupUpdates({ base: () => localUrl ?? remoteUrl, window: front, canNotify: () => !failing, progress: (part) => pages.forEach((w) => w.setProgressBar(part)), stopDaemon: stopLocalDaemon, restartDaemon: restartLocalDaemon });
 });
 /** Starts the app over once this process has ended. */
 function relaunch() {

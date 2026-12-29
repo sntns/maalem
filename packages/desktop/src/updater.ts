@@ -10,6 +10,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { app, autoUpdater as squirrel, BrowserWindow, dialog, net, session, shell } from "electron";
 import { autoUpdater } from "electron-updater";
+import type { Notice } from "./notice.js";
+import { createNotices } from "./notice-view.js";
 import { quitToInstall } from "./quit-to-install.js";
 import { texts } from "./texts.js";
 import { type Available, feedRepository, hasLastingSignature, newestRelease, testFeed, updateMode } from "./updatecheck.js";
@@ -64,6 +66,8 @@ const T = () => texts(app.getLocale());
 export function setupUpdates(opts: {
   base: () => string | undefined;
   window: () => BrowserWindow | undefined;
+  /** False for the window that says why there is no daemon: too small for a notification. */
+  canNotify: () => boolean;
   /** The download, on every window: 0 to 1, -1 when it is over. */
   progress: (part: number) => void;
   stopDaemon: () => Promise<void>;
@@ -90,13 +94,21 @@ export function setupUpdates(opts: {
     }
   }
 
-  const box = async (o: Electron.MessageBoxOptions): Promise<{ response: number }> => {
+  const notices = createNotices();
+  /** A notification in the window in front; the system's box when there is no window of the app's to put it in. */
+  const box = async (o: Omit<Notice, "closeLabel"> & { cancelId?: number }): Promise<{ response: number }> => {
+    const cancel = o.cancelId ?? o.buttons.length - 1;
     if (TEST_FEED) {
       console.log(`[update] ${o.type}: ${o.message} ${o.detail ?? ""}`);
-      return { response: (o.type === "error" ? o.cancelId : o.defaultId) ?? 0 };
+      return { response: o.type === "error" ? cancel : 0 };
     }
     const w = opts.window();
-    return w ? dialog.showMessageBox(w, o) : dialog.showMessageBox(o);
+    if (w && opts.canNotify()) {
+      const button = await notices.show(w, { ...o, closeLabel: T().close });
+      return { response: button < 0 ? cancel : button };
+    }
+    const native = { type: o.type, message: o.message, detail: [o.detail, o.notes].filter(Boolean).join("\n\n"), buttons: o.buttons, defaultId: 0, cancelId: cancel };
+    return w ? dialog.showMessageBox(w, native) : dialog.showMessageBox(native);
   };
 
   async function install(a: Available, allowPrerelease: boolean) {
@@ -107,12 +119,17 @@ export function setupUpdates(opts: {
       autoUpdater.setFeedURL({ provider: "generic", url: `${TEST_FEED ?? "https://github.com"}/${repository()}/releases/download/${a.tag}`, useMultipleRangeRequest: false });
       // macOS would start the new version outside the test's environment, on the person's real data: the test starts it itself.
       if (TEST_FEED && process.platform === "darwin") autoUpdater.autoRunAppAfterInstall = false;
-      autoUpdater.on("download-progress", (p) => opts.progress(p.percent / 100));
+      const w = opts.window();
+      if (w && !TEST_FEED && opts.canNotify()) void notices.show(w, { type: "info", message: T().downloading(a.version), buttons: [], progress: 0, closeLabel: T().close });
+      autoUpdater.on("download-progress", (p) => {
+        opts.progress(p.percent / 100);
+        notices.progress(p.percent / 100);
+      });
       await autoUpdater.checkForUpdates();
       const [files] = await Promise.all([autoUpdater.downloadUpdate(), squirrelAccepts()]);
       ready = true;
       opts.progress(-1);
-      const done = await box({ type: "info", message: T().ready(a.version), detail: T().restartNow, buttons: [T().restart, T().later], defaultId: 0, cancelId: 1 });
+      const done = await box({ type: "info", message: T().ready(a.version), detail: T().restartNow, buttons: [T().restart, T().later] });
       if (done.response !== 0) {
         autoUpdater.autoInstallOnAppQuit = true;
         return;
@@ -124,14 +141,19 @@ export function setupUpdates(opts: {
     } catch (e) {
       ready = false;
       opts.progress(-1);
-      const r = await box({ type: "error", message: T().failed, detail: T().byHand(e instanceof Error ? e.message : String(e)), buttons: [T().openRelease, T().close], defaultId: 0, cancelId: 1 });
+      const r = await box({ type: "error", message: T().failed, detail: T().byHand(e instanceof Error ? e.message : String(e)), buttons: [T().openRelease, T().close] });
       if (r.response === 0) openPage(a.url);
     }
   }
 
   /** `manual`: asked from the menu, so answer even when there is nothing new. */
   async function check(manual: boolean) {
-    if (busy) return;
+    // a notification still waits for its answer: asked from the menu, it comes to the window in front
+    if (busy) {
+      const w = opts.window();
+      if (manual && w) notices.raise(w);
+      return;
+    }
     busy = true;
     try {
       const mode = await modeOf();
@@ -151,11 +173,11 @@ export function setupUpdates(opts: {
       if (!manual && offered === found.version) return;
       offered = found.version;
       if (mode === "auto") {
-        const r = await box({ type: "info", message: T().available(found.version), detail: T().youHave(app.getVersion(), found.notes), buttons: [T().install, T().notes, T().later], defaultId: 0, cancelId: 2 });
+        const r = await box({ type: "info", message: T().available(found.version), detail: T().youHave(app.getVersion()), notes: found.notes, buttons: [T().install, T().notes, T().later] });
         if (r.response === 0) await install(found, p.prerelease);
         else if (r.response === 1) openPage(found.url);
       } else {
-        const r = await box({ type: "info", message: T().available(found.version), detail: T().cannotSelfUpdate(app.getVersion(), found.notes), buttons: [T().openDownload, T().later], defaultId: 0, cancelId: 1 });
+        const r = await box({ type: "info", message: T().available(found.version), detail: T().cannotSelfUpdate(app.getVersion()), notes: found.notes, buttons: [T().openDownload, T().later] });
         if (r.response === 0) openPage(found.url);
       }
     } catch (e) {

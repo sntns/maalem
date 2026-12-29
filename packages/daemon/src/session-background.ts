@@ -24,6 +24,11 @@ export class SessionBackground {
   /** `free`: no turn of ours runs. `changed`: the summary no longer says the same. */
   constructor(private session: { emit: Emit; free(): boolean; changed(): void }) {}
 
+  /** Is what the agent leaves running followed (its provider can tell)? */
+  get watched(): boolean {
+    return !!this.watch;
+  }
+
   /** The agent's conversation is open: whatever an earlier process had running is gone. */
   start(watch: BackgroundWatch | undefined): void {
     this.stop();

@@ -1,12 +1,12 @@
 import { captureArtifact, dropArtifacts, toolOutput } from "./artifacts.js";
-import { BACKGROUND_LOST_NOTICE, backgroundTasksStarted, canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
+import { BACKGROUND_LOST_NOTICE, backgroundTasksLost, backgroundTasksStarted, canChangeOptions, canDrain, interruptedByStop, isResumable, planSubmit, turnRunning, wasActive } from "./session-rules.js";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, startsTurn, endsTurn, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, startsTurn, endsTurn, announcesEnd, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -152,6 +152,8 @@ export class Session {
 
   private turnStartedAt?: number;
   private turnEndedAt?: number;
+  /** The last end of a turn a person is told about. */
+  announcedEndAt?: number;
 
   /** The daemon is about to bring this session back (it does so one by one): a stop before its turn must not make it forget. */
   resumeDue = false;
@@ -173,6 +175,7 @@ export class Session {
     this.queued = foldPromptQueue(init.events);
     this.turnStartedAt = init.events.findLast(startsTurn)?.ts;
     this.turnEndedAt = init.events.findLast(endsTurn)?.ts;
+    this.announcedEndAt = init.events.findLast(announcesEnd)?.ts;
     this.taskId = row.task_id ?? undefined;
     this.workspaceId = row.workspace_id ?? undefined;
     this.raceId = row.race_id ?? undefined;
@@ -404,6 +407,7 @@ export class Session {
     this.queued = applyQueueEvent(this.queued, e);
     if (startsTurn(e)) this.turnStartedAt = e.ts;
     else if (endsTurn(e)) this.turnEndedAt = e.ts;
+    if (announcesEnd(e)) this.announcedEndAt = e.ts;
     if (!this.deleted) {
       try {
         if (row && Object.keys(row).length) this.store.transaction(() => { this.store.sessions.updateSession(this.id, row); this.store.events.insertEvent(this.id, e); });
@@ -632,7 +636,7 @@ export class Session {
     let configOptions: unknown;
 
     if (this.acpSessionId) {
-      const lost = backgroundTasksStarted(this.events); // before this start is logged
+      const lost = backgroundTasksLost(this.events); // before this start is logged
       try {
         if (this.agentCaps?.sessionCapabilities?.resume) {
           // Restores the agent's context without replaying the conversation to us.
@@ -784,10 +788,15 @@ export class Session {
     // remembered in the log: after the next start, a session that had an agent running is brought back on its own
     const active = wasActive(this.state) || this.resumeDue;
     this.resumeDue = false;
-    if (turnRunning(this.state, false)) {
+    const cut = turnRunning(this.state, false);
+    const own = this.background.summary();
+    // an agent nobody watches may have left anything running; one that is watched says what still is
+    const pending = this.state === "idle" && (!this.background.watched || !!own.ownTurn || !!own.background?.length);
+    const lost = backgroundTasksStarted(this.events) > 0 && (cut || pending);
+    if (cut) {
       this.emit("interrupted", { reason: "daemon shutdown during a turn" });
     }
-    this.emit("suspended", { reason: "daemon shutdown", active });
+    this.emit("suspended", { reason: "daemon shutdown", active, lost });
     this.kill();
     this.approvals.drop("session suspended");
     this.setState("suspended");
@@ -906,6 +915,8 @@ export class Session {
     return !this.inTurn && !this.turnClaimed && this.state !== "starting" && !this.options.restoring;
   }
   private turnRequest?: Promise<unknown>;
+  /** The turn under way is Maalem's own notice: its end is not announced. */
+  private quietTurn = false;
   /** The turn has started but the agent does not have the prompt yet; a cancel then keeps it from being sent. */
   private preparing = false;
   private cancelAsked = false;
@@ -927,6 +938,7 @@ export class Session {
     this.preparing = true;
     this.inTurn = true;
     this.background.takenOver();
+    this.quietTurn = text === BACKGROUND_LOST_NOTICE && !by;
     this.setState("working");
     try {
       await this.changes.record(true); // what changed since the last turn, and where this one starts from
@@ -949,7 +961,7 @@ export class Session {
       // tokens of the turn: `usage` on the response, and the adapter's per-model tally in `_meta.quota`
       const res = (await this.turnRequest) as { stopReason?: string; usage?: unknown; _meta?: { quota?: unknown } | null };
       const r = res;
-      this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null });
+      this.emit("turn_end", { stopReason: res.stopReason, usage: r.usage ?? null, quota: r._meta?.quota ?? null, ...(this.quietTurn ? { quiet: true } : {}) });
       // not waited for: the turn is over now, and the next one takes its place in line behind this picture before it starts
       void this.changes.record(false);
       await this.options.applyPending(); // still `working`: the next queued prompt goes out after it

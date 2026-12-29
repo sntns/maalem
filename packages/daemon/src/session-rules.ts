@@ -75,6 +75,20 @@ export function backgroundTasksStarted(events: readonly SessionEvent[]): number 
   return calls.size;
 }
 
+/**
+ * Did the restart cut background work the agent should look after? A stop says so itself (`lost`: a turn was cut, or something was still
+ * under way). With no stop in the log (the agent died), whatever it had started counts.
+ */
+export function backgroundTasksLost(events: readonly SessionEvent[]): boolean {
+  if (!backgroundTasksStarted(events)) return false;
+  const from = events.findLastIndex((e) => e.kind === "session_resumed" || e.kind === "session_created");
+  const stretch = events.slice(from + 1);
+  const stops = stretch.flatMap((e) => (e.kind === "suspended" ? [e.data as { lost?: boolean }] : []));
+  if (!stops.length) return true;
+  // a stop written before `lost` existed: only a turn it cut tells
+  return stops.some((s) => s.lost ?? stretch.some((e) => e.kind === "interrupted"));
+}
+
 /** Sent to a resumed agent that had background tasks: it remembers starting them and would otherwise wait for them. */
 export const BACKGROUND_LOST_NOTICE =
   "[Maalem] Your process was restarted: the background tasks you started before (background commands, monitors, scheduled wake-ups) " +

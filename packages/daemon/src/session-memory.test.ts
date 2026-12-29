@@ -1,3 +1,4 @@
+import { announcesEnd } from "@maalem/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -451,7 +452,27 @@ describe("Session against an in-memory agent", () => {
     agents[1]!.turns[0]!.end();
     await waitFor("idle", () => s.state === "idle");
 
+    // that turn is Maalem's own: the person is not told it finished, unlike the one they asked for
+    const ends = s.events.flatMap((e) => (e.kind === "turn_end" ? [(e.data as { quiet?: boolean }).quiet === true] : []));
+    expect(ends).toEqual([false, true]);
+    expect(s.announcedEndAt).toBe(s.events.findLast(announcesEnd)!.ts);
+
     await s.suspend(); // nothing was started since: nothing to say
+    await s.resume();
+    expect(s.queued).toEqual([]);
+  });
+
+  test("an agent that is watched and has nothing left under way is not told anything after a restart", async () => {
+    setup(() => new FakeAgent({ resume: true }));
+    const agentFor = services.agentFor;
+    services.agentFor = (id) => ({ ...agentFor(id)!, watchBackground: () => ({ update: () => ({}), refresh: async () => {}, tasks: () => [] }) });
+    const s = await start();
+    await go(s, "build once");
+    agents[0]!.client.update({ sessionId: "acp-1", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "build", rawInput: { command: "make", run_in_background: true } } } as acp.SessionNotification);
+    agents[0]!.turns[0]!.end();
+    await waitFor("idle", () => s.state === "idle");
+
+    await s.suspend();
     await s.resume();
     expect(s.queued).toEqual([]);
   });

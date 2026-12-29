@@ -65,7 +65,7 @@ export interface EventPayloads {
   renamed: { from: string; to: string; by: string };
   /** The session got a title without a person naming it: from the first prompt, from the agent, or for a review. */
   titled: { title: string; source: "prompt" | "agent" | "review" };
-  suspended: { reason: string; active: boolean };
+  suspended: { reason: string; active: boolean; lost?: boolean };
   /**
    * A person gave the session a permission mode (`via`: in the request that started it, by choosing it later, by answering a permission
    * request with an option that switches mode, or `default`: the admins' `sessions.defaultMode` setting it started in; `by` is then
@@ -82,7 +82,8 @@ export interface EventPayloads {
   /** `attachments`: what was sent with it, named only (the bytes are fetched apart: `attachment`). */
   /** `by` = `agent:<id>`: written by another session's agent (`session_prompt`), for `onBehalfOf`, `hop` steps into a chain between agents. */
   user_prompt: { text: string; by?: string; origin?: PeerOrigin; attachments?: AttachmentRef[]; onBehalfOf?: string; hop?: number };
-  turn_end: { stopReason?: string; usage: unknown; quota: unknown };
+  /** `quiet`: a turn Maalem itself asked for (the notice after a restart): nothing to tell the person once it is over. */
+  turn_end: { stopReason?: string; usage: unknown; quota: unknown; quiet?: boolean };
   /**
    * The agent worked without a prompt, because something it had started came back to it (a subagent, a watch, a wake-up). A `start` with no
    * `end` was taken over by a prompt or cut with the agent's process.
@@ -177,6 +178,9 @@ export const isEventKind = (kind: string): kind is EventKind => Object.hasOwn(KI
 export const startsTurn = (e: SessionEvent): boolean => e.kind === "user_prompt" || eventAs(e, "own_turn")?.data.phase === "start";
 /** The agent is done working: the answer to a prompt, or the end of a turn it took by itself. */
 export const endsTurn = (e: SessionEvent): boolean => e.kind === "turn_end" || eventAs(e, "own_turn")?.data.phase === "end";
+
+/** The end of a turn the person is told about ("has finished"). */
+export const announcesEnd = (e: SessionEvent): boolean => endsTurn(e) && eventAs(e, "turn_end")?.data.quiet !== true;
 
 /**
  * The entry as its typed form when it has that kind and an object payload, otherwise undefined. The payload is NOT validated field by field:

@@ -78,6 +78,13 @@ describe("createSessionLog", () => {
     expect(l.replay("a", [])).toBe(0);
     expect(l.events.a).toBeUndefined();
   });
+  test("a turn Maalem asked for itself is not announced as finished", () => {
+    const l = createSessionLog();
+    l.add("a", ev(1, "turn_end", 111));
+    l.add("a", { ...ev(2, "turn_end", 222), data: { quiet: true } });
+    l.replay("b", [ev(1, "turn_end", 100), { ...ev(2, "turn_end", 200), data: { quiet: true } }]);
+    expect(l.lastTurnEnd).toEqual({ a: 111, b: 100 });
+  });
   test("a log with holes works: the cursor is the last seq, not a count", () => {
     const l = createSessionLog();
     l.replay("a", [ev(1), ev(4), ev(9)]);

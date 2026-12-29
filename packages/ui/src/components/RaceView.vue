@@ -62,7 +62,7 @@ const lineClass = (t: string) => (t === "add" ? "bg-emerald-500/10 text-emerald-
           <p v-if="!files(r.id).length" class="p-2 text-muted-foreground">{{ r.state === "working" ? t("race.working") : t("race.noChanges") }}</p>
           <div v-for="f in files(r.id)" :key="f.path" class="mb-2 overflow-hidden rounded border">
             <div class="flex items-center gap-2 bg-muted/40 px-2 py-1 font-mono"><span class="min-w-0 flex-1 truncate">{{ f.path }}</span><Counts :adds="f.adds" :dels="f.dels" /></div>
-            <pre class="overflow-x-auto font-mono"><template v-for="(l, i) in f.lines.slice(0, 200)" :key="i"><span :class="cn('block whitespace-pre px-2', lineClass(l.type))">{{ l.text || " " }}</span></template><span v-if="f.lines.length > 200" class="block px-2 text-muted-foreground">{{ t("race.moreLines", { count: f.lines.length - 200 }) }}</span></pre>
+            <pre class="font-mono"><template v-for="(l, i) in f.lines.slice(0, 200)" :key="i"><span :class="cn('block whitespace-pre-wrap [overflow-wrap:anywhere] px-2', lineClass(l.type))">{{ l.text || " " }}</span></template><span v-if="f.lines.length > 200" class="block px-2 text-muted-foreground">{{ t("race.moreLines", { count: f.lines.length - 200 }) }}</span></pre>
           </div>
         </div>
       </section>

@@ -54,14 +54,14 @@ describe("unfoldGap", () => {
 
 describe("changedParts", () => {
   const lines = (...t: string[]) => t.map((x) => ({ type: x[0] === "-" ? "del" : x[0] === "+" ? "add" : "ctx", text: x.slice(1) }) as const);
-  it("marks the words that changed, tabs counted as they are drawn", () => {
+  it("marks the words that changed", () => {
     const m = changedParts(lines("-\tprice := total * 2", "+\tprice := total * tax", " x"));
-    expect([m.get(0), m.get(1)]).toEqual([{ from: 21, width: 1 }, { from: 21, width: 3 }]);
-    expect(changedParts(lines("-const value40 = 40;", "+const value40 = 4000;")).get(1)).toEqual({ from: 16, width: 4 });
+    expect([m.get(0), m.get(1)]).toEqual([{ start: 18, end: 19 }, { start: 18, end: 21 }]);
+    expect(changedParts(lines("-const value40 = 40;", "+const value40 = 4000;")).get(1)).toEqual({ start: 16, end: 20 });
   });
   it("an added end marks only the new line; lines with little in common have no mark, one line that became several has its own", () => {
-    expect([...changedParts(lines("-return a", "+return a, nil"))]).toEqual([[1, { from: 8, width: 5 }]]);
+    expect([...changedParts(lines("-return a", "+return a, nil"))]).toEqual([[1, { start: 8, end: 13 }]]);
     expect(changedParts(lines("-return errors.New(x)", "+for i := range points {")).size).toBe(0);
-    expect([...changedParts(lines("-total := 1", "+total := 2", "+other := 3"))]).toEqual([[0, { from: 9, width: 1 }], [1, { from: 9, width: 1 }]]);
+    expect([...changedParts(lines("-total := 1", "+total := 2", "+other := 3"))]).toEqual([[0, { start: 9, end: 10 }], [1, { start: 9, end: 10 }]]);
   });
 });

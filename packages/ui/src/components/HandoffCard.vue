@@ -55,9 +55,9 @@ const SIGN = { add: "+", del: "-", ctx: " " } as const;
 
       <!-- contract: what would change -->
       <div v-if="h.kind === 'contract'" class="max-h-72 overflow-auto rounded border font-mono text-xs leading-5">
-        <div v-for="(r, i) in rows" :key="i" :class="cn('flex min-w-max', ROW[r.type])">
+        <div v-for="(r, i) in rows" :key="i" :class="cn('flex', ROW[r.type])">
           <span class="w-5 shrink-0 select-none text-center text-muted-foreground">{{ SIGN[r.type] }}</span>
-          <span class="whitespace-pre pr-3">{{ r.text || " " }}</span>
+          <span class="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ r.text || " " }}</span>
         </div>
         <p v-if="!rows.length" class="p-2 text-muted-foreground">{{ t("handoff.empty") }}</p>
       </div>

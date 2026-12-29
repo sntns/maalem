@@ -73,7 +73,7 @@ const outcome = computed(() => {
         <div class="max-h-64 overflow-auto py-1">
           <template v-for="(r, i) in d.rows" :key="i">
             <div v-if="r.type === 'gap'" class="px-3 text-muted-foreground/60">⋯</div>
-            <div v-else :class="cn('flex whitespace-pre px-3', r.type === 'add' && 'bg-emerald-500/15 text-emerald-200', r.type === 'del' && 'bg-red-500/15 text-red-200')">
+            <div v-else :class="cn('flex whitespace-pre-wrap [overflow-wrap:anywhere] px-3', r.type === 'add' && 'bg-emerald-500/15 text-emerald-200', r.type === 'del' && 'bg-red-500/15 text-red-200')">
               <span class="w-4 shrink-0 select-none text-muted-foreground/70">{{ r.type === "add" ? "+" : r.type === "del" ? "−" : " " }}</span>{{ r.text }}
             </div>
           </template>

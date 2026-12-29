@@ -75,14 +75,9 @@ export function diffRows(file: DiffFile, content: string[] | undefined, unfolded
 /** A final newline is the end of the last line, not one more. */
 const lastLine = (content: string[]) => (content[content.length - 1] === "" ? content.length - 1 : content.length);
 
-/** Which part of a line really changed, in columns (a tab goes to the next stop): start, and width. */
-export interface Mark { from: number; width: number }
+/** Which part of a line really changed: from `start` to before `end`, as indices of its text. */
+export interface Mark { start: number; end: number }
 export const TAB = 4;
-const column = (text: string, end: number) => {
-  let c = 0;
-  for (let i = 0; i < end; i++) c += text[i] === "\t" ? TAB - (c % TAB) : 1;
-  return c;
-};
 const WORD = /[\p{L}\p{N}_]/u;
 
 /**
@@ -110,8 +105,8 @@ export function changedParts(lines: DiffLine[]): Map<number, Mark> {
       const common = x.slice(0, p).trim().length + x.slice(x.length - q).trim().length;
       if (common * 3 < Math.max(x.trim().length, y.trim().length)) continue;
       for (const [at, t] of [[i + k, x], [d + k, y]] as const) {
-        const [from, to] = [column(t, p), column(t, t.length - q)];
-        if (to > from) marks.set(at, { from, width: to - from });
+        const end = t.length - q;
+        if (end > p) marks.set(at, { start: p, end });
       }
     }
     i = Math.max(a, i + 1);

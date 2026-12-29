@@ -42,7 +42,7 @@ const command = computed(() => (cat.value === "run" ? String(props.tool.input?.c
         <div class="max-h-72 overflow-auto py-1">
           <template v-for="(r, i) in d.rows" :key="i">
             <div v-if="r.type === 'gap'" class="px-2.5 text-muted-foreground/60">⋯</div>
-            <div v-else :class="cn('flex whitespace-pre px-2.5', r.type === 'add' && 'bg-emerald-500/15 text-emerald-200', r.type === 'del' && 'bg-red-500/15 text-red-200')">
+            <div v-else :class="cn('flex whitespace-pre-wrap [overflow-wrap:anywhere] px-2.5', r.type === 'add' && 'bg-emerald-500/15 text-emerald-200', r.type === 'del' && 'bg-red-500/15 text-red-200')">
               <span class="w-4 shrink-0 select-none text-muted-foreground/70">{{ r.type === "add" ? "+" : r.type === "del" ? "−" : " " }}</span>{{ r.text }}
             </div>
           </template>

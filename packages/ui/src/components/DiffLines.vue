@@ -39,28 +39,27 @@ const EDGE: Record<string, string> = { add: "border-emerald-500/70 bg-emerald-50
 // colours alone do not tell an added line from a removed one to everybody
 const SIGN: Partial<Record<string, string>> = { add: "+", del: "−" };
 const MARK: Record<string, string> = { add: "bg-emerald-500/25", del: "bg-red-500/25" };
-const markStyle = (at?: number) => { const m = at === undefined ? undefined : marks.value.get(at); return m ? { left: `${m.from}ch`, width: `${m.width}ch` } : undefined; };
+const markOf = (at?: number) => (at === undefined ? undefined : marks.value.get(at));
 </script>
 
 <template>
-  <div class="overflow-x-auto py-1 font-mono text-xs leading-5 [container-type:inline-size]" :style="{ tabSize: TAB }">
-    <div class="min-w-max">
+  <div class="py-1 font-mono text-xs leading-5" :style="{ tabSize: TAB }">
+    <div>
       <template v-for="r in rows.length > limit ? rows.slice(0, limit) : rows" :key="r.key">
         <button v-if="r.kind === 'gap'" type="button" :disabled="!r.up && !r.down" class="group/fold flex h-6 w-full items-center text-left text-muted-foreground/50 enabled:hover:text-foreground" :title="r.up || r.down ? t('diffLines.open') : undefined" @click="unfold(r)">
           <span class="w-14 shrink-0 px-3 text-right">⋯</span>
-          <span class="sticky left-14 shrink-0 pl-2.5 pr-3 font-sans text-[0.6875rem]">{{ r.count === undefined ? t("diffLines.rest") : t("diffLines.hidden", { count: r.count }, r.count) }}</span>
+          <span class="shrink-0 pl-2.5 pr-3 font-sans text-[0.6875rem]">{{ r.count === undefined ? t("diffLines.rest") : t("diffLines.hidden", { count: r.count }, r.count) }}</span>
           <span class="h-px flex-1 bg-border/60" />
         </button>
         <template v-else>
           <div :class="cn('group flex border-l-2 border-transparent', EDGE[r.line.type])" @click="pickable && r.at !== undefined && emit('pick', r.line)">
             <span class="relative -ml-0.5 w-14 shrink-0 select-none px-3 text-right text-muted-foreground/60"><slot v-if="r.at !== undefined" name="gutter" :line="r.line" />{{ r.line.newNo ?? "" }}<span v-if="SIGN[r.line.type]" class="absolute right-0.5 text-muted-foreground/70">{{ SIGN[r.line.type] }}</span></span>
-            <span :class="cn('relative whitespace-pre pl-2.5 pr-6', r.line.type === 'del' && 'opacity-60', r.line.type === 'meta' && 'text-muted-foreground')"><span class="relative"><span v-if="markStyle(r.at)" :class="cn('absolute inset-y-0 rounded-sm', MARK[r.line.type])" :style="markStyle(r.at)" /><HighlightedLine class="relative" :tokens="tokensOf(r.line, r.at)" :text="r.line.text || ' '" /></span></span>
+            <span :class="cn('min-w-0 flex-1 pl-2.5 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]', r.line.type === 'del' && 'opacity-60', r.line.type === 'meta' && 'text-muted-foreground')"><span class="relative block"><!-- the changed words are marked on an unseen copy of the line, which wraps where the line does --><span v-if="markOf(r.at)" aria-hidden="true" class="pointer-events-none absolute inset-0 select-none text-transparent">{{ r.line.text.slice(0, markOf(r.at)!.start) }}<span :class="cn('rounded-sm', MARK[r.line.type])">{{ r.line.text.slice(markOf(r.at)!.start, markOf(r.at)!.end) }}</span>{{ r.line.text.slice(markOf(r.at)!.end) }}</span><HighlightedLine class="relative" :tokens="tokensOf(r.line, r.at)" :text="r.line.text || ' '" /></span></span>
           </div>
-          <!-- comments are as wide as what is on screen, not as the longest line -->
-          <div v-if="r.at !== undefined && $slots.after" class="sticky left-0 w-[100cqw] empty:hidden"><slot name="after" :line="r.line" :at="r.at" /></div>
+          <div v-if="r.at !== undefined && $slots.after" class="empty:hidden"><slot name="after" :line="r.line" :at="r.at" /></div>
         </template>
       </template>
     </div>
-    <button v-if="rows.length > limit" type="button" class="sticky left-0 m-2 rounded border px-2 py-1 font-sans text-muted-foreground hover:bg-accent hover:text-foreground" @click="limit += PAGE">{{ t("artifacts.more") }}</button>
+    <button v-if="rows.length > limit" type="button" class="m-2 rounded border px-2 py-1 font-sans text-muted-foreground hover:bg-accent hover:text-foreground" @click="limit += PAGE">{{ t("artifacts.more") }}</button>
   </div>
 </template>

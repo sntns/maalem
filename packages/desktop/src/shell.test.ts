@@ -13,6 +13,12 @@ describe("what a page may use of the machine", () => {
     expect(mayUse("media", audio, own)).toBe(true);
     expect(mayUse("media", { ...audio, requestingUrl: "https://maalem.dev/" }, own)).toBe(true);
   });
+  it("writing to the clipboard for its own pages only, never reading it", () => {
+    const page = { requestingUrl: "https://maalem.dev/" };
+    expect(mayUse("clipboard-sanitized-write", page, own)).toBe(true);
+    expect(mayUse("clipboard-sanitized-write", { requestingUrl: "http://127.0.0.1:5173/" }, own)).toBe(false);
+    expect(mayUse("clipboard-read", page, own)).toBe(false);
+  });
   it("nothing for a previewed app or a published page, no camera, nothing else", () => {
     expect(mayUse("media", { ...audio, requestingUrl: "http://127.0.0.1:5173/" }, own)).toBe(false);
     expect(mayUse("media", { ...audio, requestingUrl: "about:srcdoc" }, own)).toBe(false);

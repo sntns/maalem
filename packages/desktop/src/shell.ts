@@ -44,11 +44,13 @@ export function viewFor(config: ShellConfig, paired: boolean): View {
 }
 
 /**
- * What a page of the window may be given of the machine: the microphone, to dictate, and only to the app's own pages. A previewed app or a
- * page an agent published, shown in a frame, has another origin or none.
+ * What a page of the window may be given of the machine, and only the app's own pages: the microphone, to dictate, and writing to the
+ * clipboard, for the copy buttons (never reading it). A previewed app or a page an agent published, shown in a frame, has another origin or
+ * none.
  */
 export function mayUse(permission: string, asked: { mediaTypes?: readonly string[]; requestingUrl?: string }, own: string[]): boolean {
-  if (permission !== "media" || !asked.mediaTypes?.length || asked.mediaTypes.some((m) => m !== "audio")) return false;
+  const audio = permission === "media" && !!asked.mediaTypes?.length && asked.mediaTypes.every((m) => m === "audio");
+  if (!audio && permission !== "clipboard-sanitized-write") return false;
   return !!asked.requestingUrl && URL.canParse(asked.requestingUrl) && own.includes(new URL(asked.requestingUrl).origin);
 }
 

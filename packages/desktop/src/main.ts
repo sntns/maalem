@@ -396,7 +396,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) => {
     if (!mayUse(permission, details, ownOrigins())) return cb(false);
     // macOS asks the person itself, once
-    if (process.platform !== "darwin") return cb(true);
+    if (permission !== "media" || process.platform !== "darwin") return cb(true);
     systemPreferences.askForMediaAccess("microphone").then(cb, () => cb(false));
   });
   menu();

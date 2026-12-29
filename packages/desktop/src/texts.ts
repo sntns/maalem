@@ -37,6 +37,8 @@ const TEXTS = {
     back: "Page précédente",
     forward: "Page suivante",
     openInBrowser: "Ouvrir dans mon navigateur",
+    reload: "Recharger",
+    closePane: "Fermer le volet",
   },
   en: {
     ready: (v: string) => `Maalem ${v} is ready`,
@@ -75,6 +77,8 @@ const TEXTS = {
     back: "Back",
     forward: "Forward",
     openInBrowser: "Open in My Browser",
+    reload: "Reload",
+    closePane: "Close Pane",
   },
 };
 

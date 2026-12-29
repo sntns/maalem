@@ -81,7 +81,7 @@ export const useMaalem = defineStore("maalem", () => {
   watch(workspace, (w) => (document.title = w ? `${w.name} — Maalem` : "Maalem"), { immediate: true });
 
   // where the person was before a reload (lib/place.ts); the session is taken once the list has it
-  const place = readPlace(sessionStorage, localStorage);
+  const place = readPlace(sessionStorage, localStorage, new URLSearchParams(location.search).get("w") ?? sessionStorage.getItem("maalem.workspace"));
   let wanted = place.session;
   mobileDetail.value = place.detail ?? false;
   /** Applies a selection decided by lib/selection.ts. */
@@ -95,7 +95,7 @@ export const useMaalem = defineStore("maalem", () => {
   /** What the main panel shows: the selected session, a task page, or the repository list. */
   const view = ref<{ kind: "session" } | { kind: "overview" } | { kind: "task"; id: string } | { kind: "tasks" } | { kind: "messages" } | { kind: "repos"; repo?: string; path?: string } | { kind: "ci"; repo?: string; number?: number } | { kind: "workspace"; section?: string } | { kind: "settings"; scope?: "user" | "application" } | { kind: "race"; id: string } | { kind: "usage" } | { kind: "team" } | { kind: "help" } | { kind: "history" } | { kind: "external"; agent: string; id?: string; resume?: boolean } | { kind: "ext"; key: string } | { kind: "audit"; scope: { session: string } | { task: string } }>({ kind: "session" });
   if (place.view) view.value = place.view as typeof view.value;
-  watch([selectedId, view, mobileDetail], () => writePlace({ session: wanted ?? selectedId.value ?? undefined, view: view.value, detail: mobileDetail.value }, sessionStorage, localStorage), { deep: true });
+  watch([selectedId, view, mobileDetail], () => writePlace({ session: wanted ?? selectedId.value ?? undefined, view: view.value, detail: mobileDetail.value }, sessionStorage, localStorage, workspace.value?.id), { deep: true });
   // accounts
   const auth = ref<"checking" | "anonymous" | "daemons" | "ready">("checking");
   const relaySlice = createRelay({ send });

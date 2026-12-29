@@ -3,9 +3,12 @@
  * No Electron here: the glue is in main.ts.
  */
 
+import { opensInBrowser } from "./browser.js";
+
 export interface Bounds { x: number; y: number; width: number; height: number }
 /** `search`: what the window showed, as its page's address says it (`?w=<workspace>`, and `&d=<daemon>` through the hosted service). */
-export interface SavedWindow { search: string; bounds: Bounds; maximized?: boolean; fullScreen?: boolean }
+/** `browser`: the page of Claude's open in its pane, and the share of the width the pane took. */
+export interface SavedWindow { search: string; bounds: Bounds; maximized?: boolean; fullScreen?: boolean; browser?: string; ratio?: number }
 
 export const DEFAULT_SIZE = { width: 1400, height: 900 };
 const MIN = { width: 480, height: 360 };
@@ -49,7 +52,7 @@ export function readWindows(text: string, daemon: string): SavedWindow[] {
     if (!w || typeof w.search !== "string" || !b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) continue;
     const search = searchOf(`http://maalem.invalid/${w.search}`, "http://maalem.invalid");
     if (search === undefined || out.has(search)) continue;
-    out.set(search, { search, bounds: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }, ...(w.maximized === true ? { maximized: true } : {}), ...(w.fullScreen === true ? { fullScreen: true } : {}) });
+    out.set(search, { search, bounds: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }, ...(w.maximized === true ? { maximized: true } : {}), ...(w.fullScreen === true ? { fullScreen: true } : {}), ...(typeof w.browser === "string" && opensInBrowser(w.browser) ? { browser: w.browser, ...(Number.isFinite(w.ratio) ? { ratio: w.ratio! } : {}) } : {}) });
   }
   return [...out.values()].slice(-MOST);
 }

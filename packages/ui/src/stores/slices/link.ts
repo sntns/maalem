@@ -194,7 +194,7 @@ export function createLink(d: {
       if (workspace) storage.setItem("maalem.workspace", workspace);
       else storage.removeItem("maalem.workspace");
     }
-    writePlace(session ? { session, detail: true } : {}, sessionStorage, localStorage);
+    writePlace(session ? { session, detail: true } : {}, sessionStorage, localStorage, session ? workspace : undefined);
     // a phone or a browser without the list of daemons (opened directly) has nothing to keep alive: it loads the page again
     if (relay.value && showDaemon(id, workspace, session, { own: () => currentDaemon.value, leave: leaveDaemon })) {
       // the one to come back to after the app was closed, without changing which daemon this page is on

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { browserMayGo, browserMayUse, browserTitle, opensInBrowser, popupStays } from "./browser.js";
+import { browserMayGo, browserMayUse, browserTitle, draggedRatio, opensInBrowser, paneLayout, popupStays } from "./browser.js";
+import { readWindows, writeWindows } from "./windows.js";
 
 describe("which links open in the app's browser window", () => {
   it("Claude's pages", () => {
@@ -33,5 +34,28 @@ describe("inside the browser window", () => {
     expect(browserMayUse("clipboard-sanitized-write", "https://example.com/")).toBe(false);
     expect(browserMayUse("clipboard-read", "https://claude.ai/x")).toBe(false);
     expect(browserMayUse("media", "https://claude.ai/x")).toBe(false);
+  });
+});
+
+describe("the pane beside the app's page", () => {
+  it("takes the right of the window, its page under its bar", () => {
+    const at = paneLayout(1400, 900, 0.42);
+    expect(at.app + at.pane.width).toBe(1400);
+    expect(at.pane).toEqual({ x: at.app, y: 0, width: 588, height: 900 });
+    expect(at.page).toEqual({ x: at.app + 5, y: 40, width: 583, height: 860 });
+  });
+  it("leaves the app its desktop layout while there is room", () => {
+    expect(paneLayout(1400, 900, 0.9).app).toBe(768);
+    expect(paneLayout(900, 700, 0.9).app).toBe(540);
+  });
+  it("follows the edge that is dragged", () => {
+    expect(draggedRatio(800, 100, 1400)).toBeCloseTo(0.5);
+    expect(draggedRatio(-500, 100, 1400)).toBe(0.9);
+  });
+  it("comes back at the next start, on a page of Claude's only", () => {
+    const bounds = { x: 0, y: 0, width: 1400, height: 900 };
+    const read = (browser: string) => readWindows(writeWindows("d", [{ search: "?w=a", bounds, browser, ratio: 0.3 }]), "d")[0]!;
+    expect(read("https://claude.ai/artifacts/x")).toMatchObject({ browser: "https://claude.ai/artifacts/x", ratio: 0.3 });
+    expect(read("https://example.com/").browser).toBeUndefined();
   });
 });

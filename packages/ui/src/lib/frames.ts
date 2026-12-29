@@ -27,12 +27,13 @@ export interface Host {
 export interface Frame {
   show(on: boolean): void;
   remove(): void;
+  search?(): string | undefined;
 }
 
 /** More than this and the one seen longest ago is closed: each is a whole interface with its connections. */
 export const MAX_FRAMES = 3;
 
-export function createHost(d: { own: () => string | undefined; page: Page; open: (daemon: string, url: string) => Frame; url: (daemon: string, workspace: string) => string; leave: () => void }) {
+export function createHost(d: { own: () => string | undefined; page: Page; open: (daemon: string, url: string) => Frame; url: (daemon: string, workspace: string) => string; leave: () => void; changed?: (daemon: string | undefined) => void }) {
   const frames = new Map<string, { frame: Frame; page?: Page; depth: number }>(); // oldest seen first
   let shown: string | undefined; // undefined: the host's own page
   const depth = ref(0); // of the frame shown, for the host's "back"
@@ -45,6 +46,7 @@ export function createHost(d: { own: () => string | undefined; page: Page; open:
       f.page?.setShown(k === id);
     }
     depth.value = (id && frames.get(id)?.depth) || 0;
+    d.changed?.(id);
   }
 
   const host: Host = {
@@ -83,7 +85,9 @@ export function createHost(d: { own: () => string | undefined; page: Page; open:
       if (daemon === shown) depth.value = n;
     },
   };
-  return { host, depth, closeBack: () => shown && frames.get(shown)?.page?.closeBack(), newWindow: () => shown && frames.get(shown)?.page?.newWindow?.() };
+  /** The address of the frame on screen (`?d=…&w=…`), none while the host's own page is. */
+  const shownSearch = () => (shown ? frames.get(shown)?.frame.search?.() : undefined);
+  return { host, depth, shownSearch, closeBack: () => shown && frames.get(shown)?.page?.closeBack(), newWindow: () => shown && frames.get(shown)?.page?.newWindow?.() };
 }
 
 interface HostWindow extends Window {
@@ -129,7 +133,11 @@ export function showDaemon(daemon: string, workspace: string, session: string | 
       url: (id, w) => `/?${new URLSearchParams({ d: id, ...(w ? { w } : {}) })}`,
       open: openFrame,
       leave: o.leave,
+      // the desktop app remembers what each window shows: the address alone says the host's daemon, so it is asked (`main.ts`),
+      // and writing the same address again is what makes it ask
+      changed: () => history.replaceState(history.state, "", location.href),
     });
+    (window as HostWindow & { __maalemShown?: () => string | undefined }).__maalemShown = () => hosting?.shownSearch();
     (window as HostWindow).__maalemHost = hosting.host;
   }
   hosting.host.show(daemon, workspace, session);
@@ -156,5 +164,12 @@ function openFrame(_daemon: string, url: string): Frame {
       if (on) el.contentWindow?.focus();
     },
     remove: () => el.remove(),
+    search: () => {
+      try {
+        return el.contentWindow?.location.search || undefined;
+      } catch {
+        return undefined;
+      }
+    },
   };
 }

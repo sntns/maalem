@@ -13,6 +13,15 @@ describe("place", () => {
     expect(readPlace(memory(), device)).toEqual({ session: "s1", view: { kind: "task", id: "t1" }, detail: true });
   });
 
+  it("gives each window reopened on a workspace its own place back", () => {
+    const device = memory();
+    writePlace({ session: "a" }, memory(), device, "w1");
+    writePlace({ session: "b" }, memory(), device, "w2");
+    expect(readPlace(memory(), device, "w1").session).toBe("a");
+    expect(readPlace(memory(), device, "w2").session).toBe("b");
+    expect(readPlace(memory(), device, "w3").session).toBe("b");
+  });
+
   it("keeps a tab on its own place", () => {
     const tab = memory();
     const device = memory();

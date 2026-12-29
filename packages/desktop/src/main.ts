@@ -15,10 +15,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, dialog, Menu, screen, session, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, dialog, Menu, screen, session, shell, systemPreferences, WebContentsView } from "electron";
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
-import { BROWSER_PARTITION, browserMayGo, browserMayUse, browserTitle, opensInBrowser, popupStays } from "./browser.js";
+import { BROWSER_PARTITION, browserMayGo, browserMayUse, browserTitle, draggedRatio, opensInBrowser, PANE_RATIO, paneChrome, paneLayout, popupStays, type PaneOrder } from "./browser.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 import { texts } from "./texts.js";
@@ -45,8 +45,11 @@ let pages: BrowserWindow[] = [];
 /** The page that says why there is no daemon; it takes the place of all of them. */
 let failing: BrowserWindow | undefined;
 const front = () => failing ?? pages.at(-1);
-/** The window of Claude's pages (`browser.ts`); not one of the app's own. */
-let browser: BrowserWindow | undefined;
+/** The pane of Claude's pages in a window that has one open (`browser.ts`): its bar, and the page under it. */
+interface Pane { bar: WebContentsView; web: WebContentsView; ratio: number }
+const panes = new Map<BrowserWindow, Pane>();
+/** What a window shows when it is not what its address says: the page of another daemon, in a frame over it (`lib/frames.ts`). */
+const covered = new WeakMap<BrowserWindow, string>();
 /** The page every window is on, and this machine's daemon (undefined when the app runs none). */
 let appBase: string | undefined;
 let localUrl: string | undefined;
@@ -261,7 +264,7 @@ function saveWindows() {
   const list = pages.filter((w) => !w.isDestroyed());
   if (!list.length) return;
   try {
-    writeFileSync(windowsFile(), writeWindows(windowsOf(), list.map((w) => ({ search: searchOf(urlOf(w), origin()) ?? "", bounds: w.getNormalBounds(), maximized: w.isMaximized(), fullScreen: w.isFullScreen() }))));
+    writeFileSync(windowsFile(), writeWindows(windowsOf(), list.map((w) => ({ search: covered.get(w) ?? searchOf(urlOf(w), origin()) ?? "", bounds: w.getNormalBounds(), maximized: w.isMaximized(), fullScreen: w.isFullScreen(), ...paneOf(w) }))));
   } catch (e) {
     console.warn("maalem: the windows could not be remembered:", e);
   }
@@ -295,20 +298,31 @@ async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   });
   w.on("closed", () => {
     pages = pages.filter((x) => x !== w);
+    dropPane(w);
     saveSoon();
-    // the browser window does not keep the app running
-    if (!pages.length && !failing) browser?.close();
   });
+  for (const e of ["resize", "enter-full-screen", "leave-full-screen"] as const) w.on(e as "resize", () => fitPane(w));
+  // a page loaded again has the whole width until told otherwise
+  w.webContents.on("did-finish-load", () => fitPane(w));
   for (const e of ["move", "resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"] as const) w.on(e as "move", saveSoon);
   // the workspace of a window is in its page's address, which the page changes by itself
   w.webContents.on("did-navigate-in-page", (_e, at, isMainFrame) => {
-    if (!isMainFrame) return;
-    if (searchOf(at, origin()) !== undefined) shown.set(w, at);
-    saveSoon();
+    if (isMainFrame && searchOf(at, origin()) !== undefined) shown.set(w, at);
+    // a frame of another daemon may now cover the page, whose address does not change
+    w.webContents.executeJavaScript("window.__maalemShown?.() ?? null").then(
+      (search: unknown) => {
+        const other = typeof search === "string" ? searchOf(`${origin()}/${search}`, origin()) : undefined;
+        if (other) covered.set(w, other);
+        else covered.delete(w);
+        saveSoon();
+      },
+      () => saveSoon(),
+    );
   });
   // Windows logs off or shuts down without `will-quit`: ask at least, the system decides how long the daemon has
   w.on("session-end", () => void (stopping || stopLocalDaemon()));
   load(w, search);
+  if (saved?.browser) openPane(w, saved.browser, saved.ratio);
 }
 
 /** For the callers that do not wait: a window that could not open is said, not lost. */
@@ -320,37 +334,110 @@ function bringForward(w: BrowserWindow | undefined) {
   w?.focus();
 }
 
-const browserOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, title: "Maalem", webPreferences: { partition: BROWSER_PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+const popupOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 520, height: 700, title: "Maalem", webPreferences: { partition: BROWSER_PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true } });
 
-/** Claude's pages, in the one window they have. */
-function openBrowser(url: string) {
-  if (!browser) {
-    const w = new BrowserWindow(browserOptions());
-    browser = w;
-    w.on("closed", () => {
-      if (browser === w) browser = undefined;
-      menu();
-    });
-    // its own entries of the menu are there while it is in front
-    w.on("focus", menu);
-    w.on("blur", menu);
+/** Claude's pages, at the right of the window's own page. */
+function openPane(w: BrowserWindow, url: string, ratio = PANE_RATIO) {
+  let pane = panes.get(w);
+  if (!pane) {
+    const t = texts(app.getLocale());
+    const bar = new WebContentsView({ webPreferences: { partition: "maalem-pane-bar", contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    const web = new WebContentsView({ webPreferences: popupOptions().webPreferences! });
+    web.setBackgroundColor("#ffffff");
+    const made: Pane = { bar, web, ratio };
+    pane = made;
+    panes.set(w, made);
+    w.contentView.addChildView(bar);
+    w.contentView.addChildView(web);
+    bar.webContents.on("console-message", (e) => orderPane(w, made, e.message));
+    bar.webContents.on("did-finish-load", () => sayHost(made));
+    void bar.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(paneChrome({ back: t.back, forward: t.forward, reload: t.reload, external: t.openInBrowser, close: t.closePane }))}`);
+    // its own entries of the menu are there while it has the keyboard
+    web.webContents.on("focus", menu);
+    web.webContents.on("blur", menu);
+    fitPane(w);
   }
-  void browser.loadURL(url).catch((e: unknown) => console.warn("maalem: the page could not load:", e instanceof Error ? e.name : "error"));
-  bringForward(browser);
+  void pane.web.webContents.loadURL(url).catch((e: unknown) => console.warn("maalem: the page could not load:", e instanceof Error ? e.name : "error"));
+  saveSoon();
 }
 
-/** The rules of the browser window and of the popups it opens. */
+/** The pane beside the page, which is told it is that much narrower: a window's own page cannot be given other bounds. */
+function fitPane(w: BrowserWindow) {
+  const pane = panes.get(w);
+  if (!pane || w.isDestroyed()) return;
+  const [width = 0, height = 0] = w.getContentSize();
+  const at = paneLayout(width, height, pane.ratio);
+  pane.bar.setBounds(at.pane);
+  pane.web.setBounds(at.page);
+  w.webContents.enableDeviceEmulation({ screenPosition: "desktop", screenSize: { width: 0, height: 0 }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: { width: at.app, height }, scale: 1 });
+}
+
+function dropPane(w: BrowserWindow) {
+  const pane = panes.get(w);
+  if (!pane) return;
+  panes.delete(w);
+  if (!w.isDestroyed()) {
+    w.contentView.removeChildView(pane.web);
+    w.contentView.removeChildView(pane.bar);
+    w.webContents.disableDeviceEmulation();
+    w.webContents.focus();
+  }
+  // gone already when the window took them with it
+  pane.web.webContents?.close();
+  pane.bar.webContents?.close();
+}
+
+function orderPane(w: BrowserWindow, pane: Pane, order: string) {
+  if (order.startsWith("drag ")) {
+    const { x, width } = w.getContentBounds();
+    pane.ratio = draggedRatio(Number(order.slice(5)), x, width);
+    fitPane(w);
+    return saveSoon();
+  }
+  const page = pane.web.webContents;
+  switch (order as PaneOrder) {
+    case "back": return page.navigationHistory.goBack();
+    case "forward": return page.navigationHistory.goForward();
+    case "reload": return page.reload();
+    case "external": return void (browserMayGo(page.getURL()) && shell.openExternal(page.getURL()));
+    case "close":
+      dropPane(w);
+      menu();
+      return saveSoon();
+  }
+}
+
+/** No address bar: the pane's bar says whose page it is. */
+function sayHost(pane: Pane) {
+  const url = pane.web.webContents.getURL();
+  const host = browserMayGo(url) ? new URL(url).hostname : "";
+  pane.bar.webContents.executeJavaScript(`document.getElementById("host").textContent = ${JSON.stringify(host)}`).catch(() => {});
+}
+
+/** What is remembered of a window's pane: only a page of Claude's, never one of a sign-in on the way. */
+function paneOf(w: BrowserWindow): { browser?: string; ratio?: number } {
+  const pane = panes.get(w);
+  const url = pane?.web.webContents.getURL() ?? "";
+  return pane && opensInBrowser(url) ? { browser: url, ratio: pane.ratio } : {};
+}
+
+/** The rules of the pane and of the popups it opens. */
 function hardenBrowser(wc: Electron.WebContents) {
   wc.setWindowOpenHandler(({ url }) => {
-    if (popupStays(url)) return { action: "allow", overrideBrowserWindowOptions: browserOptions() };
+    if (popupStays(url)) return { action: "allow", overrideBrowserWindowOptions: popupOptions() };
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
   wc.on("will-navigate", (e, url) => {
     if (!browserMayGo(url)) e.preventDefault();
   });
-  // no address bar: the title says whose page it is
-  const retitle = () => BrowserWindow.fromWebContents(wc)?.setTitle(browserTitle(wc.getURL(), wc.getTitle()));
+  // no address bar: the pane's bar, or a popup's title, says whose page it is
+  const retitle = () => {
+    const pane = [...panes.values()].find((p) => p.web.webContents === wc);
+    if (!pane) return BrowserWindow.fromWebContents(wc)?.setTitle(browserTitle(wc.getURL(), wc.getTitle()));
+    sayHost(pane);
+    saveSoon();
+  };
   wc.on("page-title-updated", (e) => {
     e.preventDefault();
     retitle();
@@ -360,7 +447,7 @@ function hardenBrowser(wc: Electron.WebContents) {
 }
 
 /**
- * Links leave the app (system browser, or the browser window for Claude's pages); a window never leaves the app's pages, except to sign in. Same rules for every window of the app: its own
+ * Links leave the app (system browser, or the pane for Claude's pages); a window never leaves the app's pages, except to sign in. Same rules for every window of the app: its own
  * pages may open one (one per workspace: the one already on it comes forward instead), anything else goes to the system browser.
  */
 function harden(wc: Electron.WebContents) {
@@ -370,8 +457,9 @@ function harden(wc: Electron.WebContents) {
       openAsked(search);
       return { action: "deny" };
     }
-    if (opensInBrowser(url)) {
-      openBrowser(url);
+    const from = BrowserWindow.fromWebContents(wc) ?? front();
+    if (opensInBrowser(url) && from) {
+      openPane(from, url);
       return { action: "deny" };
     }
     if (URL.canParse(url) && ownOrigins().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look?.options };
@@ -381,7 +469,8 @@ function harden(wc: Electron.WebContents) {
   wc.on("will-navigate", (e, url) => {
     if (!staysInApp(wc.getURL(), url, ownOrigins())) {
       e.preventDefault();
-      if (opensInBrowser(url)) return openBrowser(url);
+      const from = BrowserWindow.fromWebContents(wc) ?? front();
+      if (opensInBrowser(url) && from) return openPane(from, url);
       if (/^https?:/.test(url) && !actionOf(url)) void shell.openExternal(url); // an order of `showFailure`'s page is not a page to open
     }
   });
@@ -425,19 +514,19 @@ function menu() {
     { label: t.runDaemon, type: "checkbox", checked: shellConfig.daemon, click: (item) => void setDaemon(item.checked) },
     { type: "separator" },
   ];
-  const b = browser;
-  const inBrowser: Electron.MenuItemConstructorOptions[] = !b || BrowserWindow.getFocusedWindow() !== b ? [] : [
-    { label: t.back, accelerator: "CmdOrCtrl+[", click: () => b.webContents.navigationHistory.goBack() },
-    { label: t.forward, accelerator: "CmdOrCtrl+]", click: () => b.webContents.navigationHistory.goForward() },
-    { label: t.openInBrowser, click: () => void (browserMayGo(b.webContents.getURL()) && shell.openExternal(b.webContents.getURL())) },
-    { type: "separator" },
-  ];
+  const focused = [...panes].find(([, p]) => p.web.webContents.isFocused());
+  const inPane: Electron.MenuItemConstructorOptions[] = !focused ? [] : ([["back", "CmdOrCtrl+["], ["forward", "CmdOrCtrl+]"], ["external", undefined], ["close", undefined]] as const).map(([order, accelerator]) => ({
+    label: { back: t.back, forward: t.forward, external: t.openInBrowser, close: t.closePane }[order],
+    ...(accelerator ? { accelerator } : {}),
+    click: () => orderPane(focused[0], focused[1], order),
+  }));
+  if (inPane.length) inPane.push({ type: "separator" });
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
       { label: t.file, submenu: [{ label: t.newWindow, accelerator: "CmdOrCtrl+Shift+N", click: askNewWindow }, { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" }] },
       { role: "editMenu" },
-      { label: t.view, submenu: [...inBrowser, ...where, { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
+      { label: t.view, submenu: [...inPane, ...where, { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
       { role: "windowMenu" },
       { label: t.help, submenu: [{ label: t.checkForUpdates, click: () => void updates?.check(true) }, { label: t.releaseNotes, click: () => void shell.openExternal(releasesPage()) }] },
     ]),

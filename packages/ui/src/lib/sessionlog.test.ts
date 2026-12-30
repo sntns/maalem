@@ -102,6 +102,31 @@ describe("createSessionLog", () => {
   });
 });
 
+describe("a session shown by its end", () => {
+  test("the older part goes in front, without replacing what was asked for whole meanwhile", () => {
+    const log = createSessionLog();
+    log.replay("s", [ev(5), ev(6)], 0, 5, true);
+    expect(log.unfilled.s).toBe(5);
+    log.askEarlier("s");
+    log.earlier("s", [{ ...ev(2), data: { whole: true } }], 0);
+    log.fill("s", [ev(1)], 1);
+    log.fill("s", [ev(2)], 0);
+    expect(log.events.s!.map((e) => e.seq)).toEqual([1, 2, 5, 6]);
+    expect(log.events.s![1]!.data).toEqual({ whole: true });
+    expect(log.unfilled.s).toBeUndefined();
+    expect(log.cursors.s).toBe(6);
+  });
+  test("a cut in the middle keeps it owed, and starts it again from nothing", () => {
+    const log = createSessionLog();
+    log.replay("s", [ev(5)], 0, 5, true);
+    log.fill("s", [ev(1)], 1);
+    log.giveUpEarlier();
+    expect(log.unfilled.s).toBe(5);
+    log.fill("s", [ev(1), ev(2)], 0);
+    expect(log.events.s!.map((e) => e.seq)).toEqual([1, 2, 5]);
+  });
+});
+
 const memory = (init: Record<string, string> = {}): KeyValueStore & { data: Record<string, string> } => ({
   data: { ...init },
   getItem(k) {

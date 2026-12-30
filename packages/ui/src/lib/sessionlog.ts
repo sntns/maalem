@@ -18,6 +18,9 @@ export function createSessionLog() {
   /** The older conversation on its way, by session; put in place once it is all there. */
   const older = reactive<Record<string, { got: number; total: number }>>({});
   const held: Record<string, SessionEvent[]> = {};
+  /** Sessions shown by their end, the older part still to come (`older` messages): the seq their log is whole from. */
+  const unfilled = reactive<Record<string, number>>({});
+  const filling: Record<string, SessionEvent[]> = {};
 
   /** One live event. Returns whether it was new. */
   function add(session: string, ev: SessionEvent): boolean {
@@ -30,9 +33,10 @@ export function createSessionLog() {
   }
 
   /** One message of a replay: one reactive update instead of one per event. `left` events follow it. Returns how many were new. */
-  function replay(session: string, list: SessionEvent[], left = 0, from?: number): number {
+  function replay(session: string, list: SessionEvent[], left = 0, from?: number, fill?: boolean): number {
     // (a catch up after a cut has no `from`: what was left out before stays left out)
     if (from !== undefined) partial[session] = from;
+    if (fill && from !== undefined) unfilled[session] = from;
     // Only a session the page had nothing of is "loading": catching up after a reconnect keeps what is on screen.
     const loading = incoming[session] ?? (events[session] ? undefined : { got: 0, total: 0 });
     if (left > 0 && loading) {
@@ -70,12 +74,29 @@ export function createSessionLog() {
     delete partial[session];
     drop(session);
   }
+  /** One message of the older part that follows the end; with the last one it goes in front. */
+  function fill(session: string, list: SessionEvent[], left: number) {
+    const part = (filling[session] ??= []);
+    for (const e of list) part.push(markRaw(e));
+    if (left > 0) return;
+    // what is there already stays: it may be the whole form of the same event, asked for meanwhile
+    const bySeq = new Map(part.map((e) => [e.seq, e]));
+    for (const e of events[session] ?? []) bySeq.set(e.seq, e);
+    events[session] = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    const end = lastTurnEnd[session] === undefined ? [...events[session]].reverse().find(announcesEnd) : undefined;
+    if (end) lastTurnEnd[session] = end.ts;
+    delete filling[session];
+    delete unfilled[session];
+  }
   const drop = (session: string) => {
     delete held[session];
     delete older[session];
   };
   /** The connection was cut: what was asked will not come, and may be asked again. */
-  const giveUpEarlier = () => Object.keys(held).forEach(drop);
+  const giveUpEarlier = () => {
+    Object.keys(held).forEach(drop);
+    for (const id of Object.keys(filling)) delete filling[id]; // half an older part: all of it is asked again (`unfilled`)
+  };
 
-  return { events, lastTurnEnd, cursors, incoming, partial, older, add, replay, askEarlier, earlier, giveUpEarlier };
+  return { events, lastTurnEnd, cursors, incoming, partial, older, unfilled, add, replay, fill, askEarlier, earlier, giveUpEarlier };
 }

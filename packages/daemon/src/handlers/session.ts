@@ -27,7 +27,7 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
       return reply({ t: "incompatible", server: PROTOCOL_VERSION, client: m.protocol });
     }
     // On (re)connect and on every workspace switch: scope the page and replay what it has not seen yet.
-    app.syncPage(ws, m.workspaceId, m.cursors, m.focus, m.recent);
+    app.syncPage(ws, m.workspaceId, m.cursors, m.focus, m.recent, m.tail, m.unfilled);
     app.pushKept(ws);
   },
   watch(_m, { app, ws }) {

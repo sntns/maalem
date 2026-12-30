@@ -220,7 +220,7 @@ const loadingLabel = computed(() => {
 const loadingProgress = computed(() => (store.loading?.step === "events" ? store.loading.got / store.loading.total : undefined));
 // the older conversation a first load left out, fetched when asked
 const leftOut = computed(() => store.partial[store.selectedId ?? ""] !== undefined);
-const fetching = computed(() => store.older[store.selectedId ?? ""]);
+const fetching = computed(() => store.older[store.selectedId ?? ""] ?? (store.unfilled[store.selectedId ?? ""] !== undefined ? { got: 0, total: 0 } : undefined));
 /** Where the reader was (distance to the end) when they asked, until it arrives. */
 let askedAt: number | undefined;
 function loadOlder() {

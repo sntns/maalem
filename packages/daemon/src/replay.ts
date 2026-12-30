@@ -10,7 +10,7 @@ export const REPLAY_BATCH = 256 * 1024;
 /** How much of the conversation a first load brings whole; before that, what was said comes too, and what was done only when asked (`log_earlier`). */
 export const REPLAY_RECENT = 512 * 1024;
 
-type Update = ToolMetaFields & { sessionUpdate?: string; messageId?: string; content?: { type?: string; text?: string }; rawOutput?: unknown };
+type Update = ToolMetaFields & { sessionUpdate?: string; messageId?: string; content?: { type?: string; text?: string }; rawOutput?: unknown; rawInput?: unknown; locations?: unknown; title?: string; _meta?: unknown };
 const dataOf = (ev: SessionEvent): Update | undefined => {
   if (ev.kind !== "update") return undefined;
   const data = ev.data as (Update & { update?: Update }) | undefined;
@@ -29,6 +29,31 @@ const isContent = (ev: SessionEvent) => ev.kind === "agent_log" || ev.kind === "
 const isSaid = (ev: SessionEvent) => updateOf(ev) === "agent_message_chunk" && !toolMetaOf(dataOf(ev)).parentId;
 /** What a first load leaves out of the older conversation, and `earlierBatches` brings. */
 const isLeftOut = (ev: SessionEvent) => isContent(ev) && !isSaid(ev);
+
+/** A call of the older conversation is only counted on the page: its name is enough. */
+const OLD_TITLE = 80;
+
+/**
+ * What is read over the whole log, without what only draws it: the arguments of an older call, and what the agent repeats with every
+ * report of its usage. Together they were most of what a long session sent. The same event when there is nothing to drop; `earlierBatches`
+ * brings the whole one.
+ */
+function shorten(ev: SessionEvent): SessionEvent {
+  const d = dataOf(ev);
+  if (!d || (d.sessionUpdate !== "tool_call" && d.sessionUpdate !== "usage_update") || compactionOf(d)) return ev;
+  const long = typeof d.title === "string" && d.title.length > OLD_TITLE;
+  if (!long && d.rawInput === undefined && d.content === undefined && d.locations === undefined && d._meta === undefined) return ev;
+  const { rawInput: _input, content: _content, locations: _locations, _meta, ...rest } = d;
+  // older logs say which tool and whose call in `_meta` alone
+  const named = d.sessionUpdate === "tool_call" ? toolMetaOf(d) : {};
+  const kept: Update = {
+    ...rest,
+    ...(long ? { title: d.title!.slice(0, OLD_TITLE) } : {}),
+    ...("name" in named && named.name ? { toolName: named.name } : {}),
+    ...("parentId" in named && named.parentId ? { parentToolCallId: named.parentId } : {}),
+  };
+  return { ...ev, data: (ev.data as { update?: Update }).update ? { ...(ev.data as object), update: kept } : kept };
+}
 
 /**
  * An answer is stored a few words at a time, each with ten times its weight around it: the pieces that follow each other become one
@@ -78,6 +103,8 @@ export interface ReplayBatch {
   left: number;
   /** Set when older content was left out: before this seq the conversation has what was said, not what was done. */
   from?: number;
+  /** The older part is not in these batches: it comes after (`olderBatches`). */
+  fill?: true;
 }
 
 const sized = (events: readonly SessionEvent[]): Sized[] =>
@@ -104,21 +131,35 @@ function cut(log: Sized[], max: number, from?: number): ReplayBatch[] {
   return batches;
 }
 
-/**
- * The events after `after`, in batches of about `max` characters. With `recent`, a first load (`after` = 0) brings the last part of
- * the conversation whole, about that many characters, and of what is older only what was said.
- */
-export function replayBatches(events: readonly SessionEvent[], after: number, { max = REPLAY_BATCH, recent }: { max?: number; recent?: number } = {}): ReplayBatch[] {
-  const unseen = events.filter((e) => e.seq > after);
-  // The agent repeats its whole list of commands again and again (a third of a long log); only the latest still says anything.
-  const lastCommands = unseen.findLast(isCommandList);
-  const fresh = sized(unseen.filter((e) => e === lastCommands || !isCommandList(e)));
-  const start = recent === undefined || after > 0 ? 0 : recentStart(fresh, recent);
-  const older = fresh.slice(0, start).map((x) => x.ev);
-  if (!older.some(isLeftOut)) return cut(fresh, max);
-  return cut([...sized(joinSaid(older.flatMap((e) => (e.kind === "imported" ? [saidBefore(e)] : isLeftOut(e) ? [] : [e])))), ...fresh.slice(start)], max, fresh[start]!.ev.seq);
+/** The events worth sending: the agent repeats its whole list of commands again and again (a third of a long log), only the latest still says anything. */
+function worth(events: readonly SessionEvent[]): SessionEvent[] {
+  const lastCommands = events.findLast(isCommandList);
+  return events.filter((e) => e === lastCommands || !isCommandList(e));
 }
 
-/** What a first load left out of the conversation before `before`. */
+/** The older part of a first load: what was said, and everything else in its short form. */
+const reduced = (older: SessionEvent[]): Sized[] =>
+  sized(joinSaid(older.flatMap((e) => (e.kind === "imported" ? [saidBefore(e)] : isLeftOut(e) ? [] : [shorten(e)]))));
+
+/**
+ * The events after `after`, in batches of about `max` characters. With `recent`, a first load (`after` = 0) brings the last part of
+ * the conversation whole, about that many characters, and of what is older only what was said. With `tail` too, only that last part:
+ * the older one is sent after everything a page needs first (`olderBatches`).
+ */
+export function replayBatches(events: readonly SessionEvent[], after: number, { max = REPLAY_BATCH, recent, tail }: { max?: number; recent?: number; tail?: boolean } = {}): ReplayBatch[] {
+  const fresh = sized(worth(events.filter((e) => e.seq > after)));
+  const start = recent === undefined || after > 0 ? 0 : recentStart(fresh, recent);
+  const older = fresh.slice(0, start).map((x) => x.ev);
+  if (!older.some((e) => isLeftOut(e) || shorten(e) !== e)) return cut(fresh, max);
+  const from = fresh[start]!.ev.seq;
+  if (tail) return cut(fresh.slice(start), max, from).map((b) => ({ ...b, fill: true as const }));
+  return cut([...reduced(older), ...fresh.slice(start)], max, from);
+}
+
+/** The older part a `tail` load still owes: everything before `before`, as `replayBatches` would have put it in front. */
+export const olderBatches = (events: readonly SessionEvent[], before: number, max = REPLAY_BATCH): ReplayBatch[] =>
+  cut(reduced(worth(events).filter((e) => e.seq < before)), max);
+
+/** What a first load left out or shortened before `before`, whole. */
 export const earlierBatches = (events: readonly SessionEvent[], before: number, max = REPLAY_BATCH): ReplayBatch[] =>
-  cut(sized(events.filter((e) => e.seq < before && isLeftOut(e))), max);
+  cut(sized(events.filter((e) => e.seq < before && (isLeftOut(e) || shorten(e) !== e))), max);

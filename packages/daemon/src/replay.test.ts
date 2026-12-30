@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionEvent } from "@maalem/protocol";
-import { earlierBatches, replayBatches } from "./replay.js";
+import { earlierBatches, olderBatches, replayBatches } from "./replay.js";
 
 const ev = (seq: number, data: unknown = {}, kind = "update"): SessionEvent => ({ seq, ts: seq, kind, data }) as SessionEvent;
 const commands = (seq: number) => ev(seq, { update: { sessionUpdate: "available_commands_update", availableCommands: [] } });
@@ -79,5 +79,25 @@ describe("a first load", () => {
     const after = replayBatches(log, 1, { recent: 100 });
     expect(flat(after)).toEqual([2, 3, 4, 5, 6, 7, 8]);
     expect(after[0]!.from).toBeUndefined();
+  });
+});
+
+describe("the end first", () => {
+  const long = [prompt(1), ev(2, { sessionUpdate: "tool_call", title: "c".repeat(300), rawInput: { command: "x".repeat(2000) }, _meta: { claudeCode: { toolName: "Bash" } } }), ev(3, { sessionUpdate: "tool_call_update", content: "x".repeat(3000) }), answer(4, 10), ev(5, { sessionUpdate: "usage_update", used: 1, size: 2, cost: { amount: 1 }, _meta: { big: "x".repeat(500) } }), prompt(6), answer(7, 3000), prompt(8), answer(9)];
+
+  test("a tail load is the end alone, and says that the rest follows", () => {
+    const out = replayBatches(long, 0, { recent: 4500, tail: true });
+    expect(flat(out)).toEqual([6, 7, 8, 9]);
+    expect(out[0]).toMatchObject({ from: 6, fill: true });
+  });
+  test("the older part comes in its short form, and whole when asked", () => {
+    const older = olderBatches(long, 6).flatMap((b) => b.list);
+    expect(older.map((e) => e.seq)).toEqual([1, 2, 4, 5]);
+    expect(older[1]!.data).toEqual({ sessionUpdate: "tool_call", title: "c".repeat(80), toolName: "Bash" });
+    expect(older[3]!.data).toEqual({ sessionUpdate: "usage_update", used: 1, size: 2, cost: { amount: 1 } });
+    expect(flat(earlierBatches(long, 6))).toEqual([2, 3, 5]);
+  });
+  test("a short log owes nothing", () => {
+    expect(replayBatches([prompt(1), answer(2)], 0, { recent: 3500, tail: true })[0]!.fill).toBeUndefined();
   });
 });

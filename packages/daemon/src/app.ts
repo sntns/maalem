@@ -38,7 +38,7 @@ import type { AgentVia } from "./session.js";
 import { lastActivity } from "./session-rules.js";
 import { CiFollow, type FollowMode } from "./ci-follow.js";
 import { Store, repoNameFromPath } from "./store.js";
-import { REPLAY_RECENT, replayBatches } from "./replay.js";
+import { REPLAY_RECENT, olderBatches, replayBatches } from "./replay.js";
 import { slimEvent } from "./slim.js";
 
 /**
@@ -92,7 +92,7 @@ export interface App {
   /** The workspace each page opened; absent until its `hello`. */
   scopes: Map<WebSocket, string | undefined>;
   /** Sends a page the sessions, tasks, handoffs and contracts of its workspace, and replays the events it has not seen. */
-  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string, recent?: boolean): void;
+  syncPage(ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string, recent?: boolean, tail?: boolean, unfilled?: Record<string, number>): void;
   broadcast(msg: ServerMessage): void;
   usersNow(): UserInfo[];
   pushUsers(): void;
@@ -204,7 +204,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     const out = scopeMessage(msg, scopes.get(ws), look);
     if (out) ws.send(JSON.stringify(out.t === "event" ? { ...out, ev: slimEvent(out.ev) } : out.t === "events" ? { ...out, list: out.list.map(slimEvent) } : out));
   };
-  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string, recent?: boolean) => {
+  const syncPage = (ws: WebSocket, scope: string | undefined, cursors: Record<string, number>, focus?: string, recent?: boolean, tail?: boolean, unfilled: Record<string, number> = {}) => {
     scopes.set(ws, scope);
     send(ws, { t: "tasks", list: store.tasks.listTasks() });
     send(ws, { t: "handoffs", list: store.coordination.listHandoffs() });
@@ -217,10 +217,21 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     // the session on screen first, then the most recently active ones
     const lastTs = (s: Session) => s.events[s.events.length - 1]?.ts ?? 0;
     const order = [...sessions.values()].sort((a, b) => Number(b.id === focus) - Number(a.id === focus) || lastTs(b) - lastTs(a));
+    // older parts a page is still owed: they wait until every session has its end, which is what is looked at
+    const owed: [Session, number][] = [];
     for (const sess of order) {
       // another workspace's log would be dropped by `send` anyway: not worth cutting up
-      if (scope === undefined || sess.workspaceId === scope) for (const batch of replayBatches(sess.events, cursors[sess.id] ?? 0, recent ? { recent: REPLAY_RECENT } : {})) send(ws, { t: "events", session: sess.id, ...batch, replay: true });
+      if (scope === undefined || sess.workspaceId === scope) {
+        const batches = replayBatches(sess.events, cursors[sess.id] ?? 0, recent ? { recent: REPLAY_RECENT, tail } : {});
+        for (const batch of batches) send(ws, { t: "events", session: sess.id, ...batch, replay: true });
+        const before = batches[0]?.fill ? batches[0].from : unfilled[sess.id];
+        if (before !== undefined) owed.push([sess, before]);
+      }
       send(ws, { t: "comments", session: sess.id, list: store.comments.listComments(sess.id) });
+    }
+    for (const [sess, before] of owed) {
+      const batches = olderBatches(sess.events, before);
+      for (const b of batches.length ? batches : [{ list: [], left: 0 }]) send(ws, { t: "older", session: sess.id, list: b.list, left: b.left });
     }
   };
   const broadcast = (msg: ServerMessage) => clients.forEach((c) => send(c, msg));

@@ -131,6 +131,18 @@ describe("Connection", () => {
     expect(s.closed).toBe(false);
     expect(FakeSocket.all).toHaveLength(1);
   });
+  test("a long message still arriving in pieces keeps the socket", async () => {
+    const { c, last } = make();
+    c.connect();
+    last().open();
+    const s = last() as FakeSocket & SocketLike;
+    await vi.advanceTimersByTimeAsync(10);
+    c.checkAlive();
+    await vi.advanceTimersByTimeAsync(5);
+    s.onactivity?.();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.closed).toBe(false);
+  });
   test("a socket found closed while nobody looked is replaced at once", () => {
     const { c, last } = make({ onClosed: () => false });
     c.connect();

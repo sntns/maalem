@@ -29,8 +29,10 @@ export interface PeerConnectionLike {
 export interface RtcSocketOptions {
   makeRaw?: (url: string) => RawSocket;
   makePc?: (cfg: { iceServers: { urls: string[]; username?: string; credential?: string }[] }) => PeerConnectionLike;
-  /** How long the direct connection may take to open before the service's relayed frames are used (when it allows them) or the attempt fails. */
+  /** How long the direct connection may take to open before the service's relayed frames are used, when it allows them. */
   openTimeoutMs?: number;
+  /** How long it may take in all before the attempt fails, when there are no relayed frames to use. */
+  directTimeoutMs?: number;
 }
 
 const iceServers = (ice: IceConfig) => [
@@ -49,6 +51,7 @@ export class RtcSocket implements SocketLike {
   onopen: (() => void) | null = null;
   onclose: ((e: { code: number }) => void) | null = null;
   onmessage: ((m: { data: unknown }) => void) | null = null;
+  onactivity: (() => void) | null = null;
 
   private raw: RawSocket;
   private pc?: PeerConnectionLike;
@@ -85,7 +88,12 @@ export class RtcSocket implements SocketLike {
   /** No direct path in time: use relayed frames if the service allows it, otherwise fail (the connection retries). */
   private noPath() {
     if (this.readyState !== 0) return;
-    if (!this.ice.relayFallback) return this.end(4408);
+    if (!this.ice.relayFallback) {
+      // nothing else to try: a loaded machine gets the rest of the time
+      const rest = (this.o.directTimeoutMs ?? 45_000) - (this.o.openTimeoutMs ?? 20_000);
+      this.timer = setTimeout(() => this.end(4408), Math.max(0, rest));
+      return;
+    }
     try { this.dc?.close(); this.pc?.close(); } catch { /* ignore */ }
     this.raw.onclose = null;
     this.raw.close();
@@ -141,6 +149,7 @@ export class RtcSocket implements SocketLike {
     dc.onclose = () => this.end(1006);
     dc.onmessage = (e) => {
       if (typeof e.data !== "string") return;
+      this.onactivity?.();
       const control = /^!close:(\d{3,4}):/.exec(e.data);
       if (control) return this.end(Number(control[1]));
       const whole = this.re.push(e.data);

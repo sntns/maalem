@@ -43,10 +43,10 @@ class Pc implements PeerConnectionLike {
   close() { this.closed = true; }
 }
 
-function make(ice: object = { stun: ["stun:s:1"], relayFallback: false }, openTimeoutMs = 20_000) {
+function make(ice: object = { stun: ["stun:s:1"], relayFallback: false }, openTimeoutMs = 20_000, directTimeoutMs?: number) {
   const raws: Raw[] = [];
   let pc!: Pc;
-  const s = new RtcSocket("wss://relay.test/app/ws", "d1", { makeRaw: () => { const r = new Raw(); raws.push(r); return r; }, makePc: (cfg) => (pc = new Pc(cfg)), openTimeoutMs });
+  const s = new RtcSocket("wss://relay.test/app/ws", "d1", { makeRaw: () => { const r = new Raw(); raws.push(r); return r; }, makePc: (cfg) => (pc = new Pc(cfg)), openTimeoutMs, directTimeoutMs });
   const got: unknown[] = [];
   const closes: number[] = [];
   let opened = 0;
@@ -137,8 +137,10 @@ describe("RtcSocket", () => {
   });
   test("no direct path in time: fail when the service does not relay", async () => {
     vi.useFakeTimers();
-    const { closes, raw } = make({ stun: [], relayFallback: false }, 1000);
+    const { closes, raw } = make({ stun: [], relayFallback: false }, 1000, 3000);
     raw.deliver({ t: "connected", daemon: "d1", peer: "p" });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(closes).toEqual([]);
     await vi.advanceTimersByTimeAsync(1100);
     expect(closes).toEqual([4408]);
   });

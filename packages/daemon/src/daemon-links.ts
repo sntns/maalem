@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LINK_KINDS, Reassembler, chunkMessage, type IceConfig, type SiblingDaemon } from "@maalem/protocol";
 import { RTCPeerConnection, type RTCDataChannel } from "werift";
 import { z } from "zod";
+import { endWhenLost } from "./rtc-peer.js";
 
 /**
  * The direct connection between two daemons of one account, used to pass messages between their sessions. The service only
@@ -11,7 +12,7 @@ import { z } from "zod";
  * opened itself. The other daemon gets these few operations and nothing else: it is not a page and is never attached as one.
  */
 export const LINK_CHANNEL = "maalem-link";
-export const LINK_TIMEOUT_MS = 15_000;
+export const LINK_TIMEOUT_MS = 30_000;
 /** A connection nothing was asked on for this long is closed. */
 export const LINK_IDLE_MS = 10 * 60_000;
 /** However busy, it is set up again after this: a daemon removed from the account while the service was out of reach goes with it. */
@@ -206,7 +207,7 @@ export class DaemonLinks {
         } else if (s === "closed" || s === "closing") link.close();
       });
     });
-    link.pc.connectionStateChange.subscribe((s) => (s === "failed" || s === "closed" || s === "disconnected") && link.close());
+    endWhenLost(link.pc, () => link.close());
     link.answer = (sdp) => void link.pc.setRemoteDescription({ type: "answer", sdp }).catch(() => link.close("the direct connection failed"));
     void (async () => {
       await link.pc.setLocalDescription(await link.pc.createOffer());
@@ -242,7 +243,7 @@ export class DaemonLinks {
       });
       ch.stateChanged.subscribe((s) => (s === "closed" || s === "closing") && link.close());
     });
-    link.pc.connectionStateChange.subscribe((s) => (s === "failed" || s === "closed" || s === "disconnected") && link.close());
+    endWhenLost(link.pc, () => link.close());
     void (async () => {
       await link.pc.setRemoteDescription({ type: "offer", sdp: parsed.data.sdp });
       await link.pc.setLocalDescription(await link.pc.createAnswer());

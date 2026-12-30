@@ -38,7 +38,7 @@ async function page(peer: () => DaemonRtcPeer | undefined) {
   };
 }
 
-function setup() {
+function setup(disconnectGraceMs?: number) {
   const attached: PeerSocket[] = [];
   let closed = 0;
   let daemon: DaemonRtcPeer | undefined;
@@ -46,7 +46,7 @@ function setup() {
   let p!: Awaited<typeof pageP>;
   const ready = pageP.then((x) => {
     p = x;
-    daemon = new DaemonRtcPeer({ ice: { stun: [], relayFallback: false }, signal: (m) => void p.receive(m), attach: (s) => void attached.push(s), closed: () => void closed++ });
+    daemon = new DaemonRtcPeer({ ice: { stun: [], relayFallback: false }, signal: (m) => void p.receive(m), attach: (s) => void attached.push(s), closed: () => void closed++, disconnectGraceMs });
   });
   return { ready, attached, closed: () => closed, daemon: () => daemon!, page: () => p };
 }
@@ -101,6 +101,20 @@ describe("DaemonRtcPeer (real WebRTC on loopback)", () => {
     t.attached[0]!.on("close", () => (closedSock = true));
     t.page().dc.close();
     await until(() => closedSock);
+    await until(() => t.closed() === 1);
+  });
+  test("a connection that stops answering for a moment is kept, one that stays lost is closed", async () => {
+    const t = setup(200);
+    await t.ready;
+    await t.page().offer();
+    await until(() => t.attached.length === 1);
+    const says = (s: string) => (t.daemon() as unknown as { pc: RTCPeerConnection }).pc.connectionStateChange.execute(s as never);
+    says("disconnected");
+    says("connected");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(t.closed()).toBe(0);
+    says("disconnected");
+    expect(t.closed()).toBe(0);
     await until(() => t.closed() === 1);
   });
   test("candidates that arrive before the offer are kept, garbage is ignored", async () => {

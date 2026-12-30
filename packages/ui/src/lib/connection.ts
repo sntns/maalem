@@ -6,9 +6,14 @@ export interface SocketLike {
   onmessage: ((m: { data: unknown }) => void) | null;
   send(data: string): void;
   close(): void;
+  /** For a socket that carries a message in pieces: called at each piece, so that a long one still arriving counts as alive. */
+  onactivity?: (() => void) | null;
 }
 
 const OPEN = 1;
+
+/** Generous on purpose: a busy machine answers late, and reconnecting costs it far more than waiting. */
+export const DEAD_AFTER_MS = 15_000;
 
 export interface ConnectionOptions {
   url: () => string;
@@ -58,6 +63,7 @@ export class Connection {
     const ws = this.make();
     this.ws = ws;
     let opened = false;
+    ws.onactivity = () => (this.lastHeard = Date.now());
     ws.onopen = () => {
       opened = true;
       this.setConnected(true);
@@ -116,6 +122,6 @@ export class Connection {
       dead.close();
       this.setConnected(false);
       this.connect();
-    }, this.o.deadAfterMs ?? 4000);
+    }, this.o.deadAfterMs ?? DEAD_AFTER_MS);
   }
 }

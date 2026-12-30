@@ -13,6 +13,8 @@ export interface RtcPeerDeps {
   attach(sock: PeerSocket): void;
   /** The connection ended before or after it opened. */
   closed(): void;
+  /** Tests make it small. */
+  disconnectGraceMs?: number;
 }
 
 const iceServers = (ice: IceConfig) => [
@@ -20,8 +22,39 @@ const iceServers = (ice: IceConfig) => [
   ...(ice.turn ?? []).map((t) => ({ urls: t.urls, username: t.username, credential: t.credential })),
 ];
 
-/** How long a connection may take to open before it is given up (ICE with a slow TURN can take a while). */
-export const RTC_OPEN_TIMEOUT_MS = 30_000;
+/** The kind of an ICE candidate, never its address: what a failed connection is told by. */
+export const candidateKind = (candidate: string) => `${/ typ (\w+)/.exec(candidate)?.[1] ?? "?"}${/\.local /.test(candidate) ? "(mdns)" : ""}/${/ tcp /i.test(candidate) ? "tcp" : "udp"}`;
+const tally = (kinds: string[]) => Object.entries(kinds.reduce<Record<string, number>>((n, k) => ({ ...n, [k]: (n[k] ?? 0) + 1 }), {})).map(([k, n]) => `${k}×${n}`).join(" ") || "none";
+
+/** Where the encryption stopped and by which kinds of candidates the packets go (read from werift's internals, so defensively). */
+function transportState(pc: RTCPeerConnection): string {
+  try {
+    const dtls = pc.dtlsTransports?.[0];
+    const pair = dtls?.iceTransport?.connection?.nominated;
+    return `dtls ${dtls?.state ?? "?"} as ${dtls?.role ?? "?"}; pair ${pair ? `${pair.localCandidate?.type}>${pair.remoteCandidate?.type} sent ${pair.packetsSent} received ${pair.packetsReceived}` : "none"}`;
+  } catch {
+    return "transport unknown";
+  }
+}
+
+/** How long a connection may take to open before it is given up: a loaded machine or a slow path takes a while. Longer than the page waits. */
+export const RTC_OPEN_TIMEOUT_MS = 60_000;
+
+/** How long a connection that stopped answering has to come back before it is closed. */
+export const RTC_DISCONNECT_GRACE_MS = 30_000;
+
+/**
+ * Ends a connection that is lost for good. `disconnected` is passing (checks went unanswered for a moment, as on a loaded machine) and
+ * WebRTC comes back from it by itself, so it only counts once it has lasted.
+ */
+export function endWhenLost(pc: RTCPeerConnection, end: () => void, graceMs = RTC_DISCONNECT_GRACE_MS): void {
+  let lost: ReturnType<typeof setTimeout> | undefined;
+  pc.connectionStateChange.subscribe((s) => {
+    clearTimeout(lost);
+    if (s === "failed" || s === "closed") end();
+    else if (s === "disconnected") lost = setTimeout(end, graceMs);
+  });
+}
 
 export class DaemonRtcPeer {
   private pc: RTCPeerConnection;
@@ -31,12 +64,16 @@ export class DaemonRtcPeer {
   private early: RtcSignal[] = [];
   private timer: ReturnType<typeof setTimeout>;
   private seq = 0;
+  private readonly since = Date.now();
+  private theirs: string[] = [];
+  private ours: string[] = [];
 
   constructor(private readonly d: RtcPeerDeps) {
     this.pc = new RTCPeerConnection({ iceServers: iceServers(d.ice), ...(d.policy ? { iceTransportPolicy: d.policy } : {}) });
+    this.pc.onIceCandidate.subscribe((c) => c && this.ours.push(candidateKind(c.candidate)));
     this.pc.onIceCandidate.subscribe((c) => d.signal({ kind: "candidate", candidate: c ? { candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null } : null }));
     this.pc.onDataChannel.subscribe((ch) => (ch.label === RTC_CHANNEL ? this.serve(ch) : ch.close()));
-    this.pc.connectionStateChange.subscribe((s) => (s === "failed" || s === "closed" || s === "disconnected") && this.end());
+    endWhenLost(this.pc, () => this.end(), d.disconnectGraceMs);
     this.timer = setTimeout(() => !this.open && this.end(), RTC_OPEN_TIMEOUT_MS);
   }
 
@@ -54,6 +91,7 @@ export class DaemonRtcPeer {
       if (m.kind === "offer") {
         await this.pc.setRemoteDescription({ type: "offer", sdp: m.sdp });
         this.remoteSet = true;
+        for (const line of m.sdp.split("\n")) if (line.startsWith("a=candidate:")) this.theirs.push(candidateKind(line));
         const answer = await this.pc.createAnswer();
         await this.pc.setLocalDescription(answer);
         this.d.signal({ kind: "answer", sdp: this.pc.localDescription!.sdp });
@@ -61,6 +99,7 @@ export class DaemonRtcPeer {
       } else if (m.kind === "candidate") {
         // candidates can arrive before the offer: keep them until there is a remote description
         if (!this.remoteSet) return void this.early.push(m);
+        if (m.candidate) this.theirs.push(candidateKind(m.candidate.candidate));
         if (m.candidate) await this.pc.addIceCandidate({ candidate: m.candidate.candidate, sdpMid: m.candidate.sdpMid ?? undefined, sdpMLineIndex: m.candidate.sdpMLineIndex ?? undefined });
       }
     } catch (e) {
@@ -115,6 +154,7 @@ export class DaemonRtcPeer {
   end(): void {
     if (this.ended) return;
     this.ended = true;
+    if (!this.open) console.warn(`maalem: ${new Date().toISOString()} a direct connection did not open after ${Math.round((Date.now() - this.since) / 1000)} s (ice ${this.pc.iceConnectionState}, connection ${this.pc.connectionState}; ${transportState(this.pc)}; page's candidates: ${tally(this.theirs)}; ours: ${tally(this.ours)})`);
     clearTimeout(this.timer);
     void this.pc.close().catch(() => {});
     this.d.closed();

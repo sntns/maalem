@@ -48,6 +48,10 @@ const draftText = defineModel<string>("text", { default: "" });
 const store = useMaalem();
 const { t } = useI18n();
 
+/** The connection to the daemon, as seen around the field: amber while late, red when lost, and then nothing goes into it. */
+const link = computed(() => store.linkHealth.state);
+const cut = computed(() => link.value === "offline");
+
 // what is written, kept per session (or per task for a new session)
 const key = computed(() => (props.draft ? newSessionDraftKey(props.draftKey ?? "") : store.selectedId ? sessionDraftKey(store.selectedId) : ""));
 const entry = computed(() => composerDraft(key.value));
@@ -84,6 +88,7 @@ const stoppable = computed(() => busy.value || !!store.selected?.ownTurn);
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
+  if (cut.value) return t("composer.offline");
   if (midSpeech.value) return dictation.phase.value === "listening" ? t("dictation.listening") : "";
   if (props.draft) return props.placeholder ?? t("composer.ask");
   if (busy.value) return t("composer.busy");
@@ -100,7 +105,7 @@ const placeholder = computed(() => {
  */
 function insert(s: string) {
   const el = area.value;
-  if (!el) return;
+  if (!el || cut.value) return; // every way of putting text in by itself ends here: suggestion, menus, paste, earlier prompts
   if (document.activeElement !== el) el.focus();
   const done = s ? document.execCommand("insertText", false, s) : el.selectionStart === el.selectionEnd || document.execCommand("delete");
   if (!done) {
@@ -156,10 +161,10 @@ const attached = computed(() => pendingFor(key.value));
 /** Being dictated for this very text: it is not sent without what is being said. */
 const dictatedFor = ref("");
 const midSpeech = computed(() => dictatedFor.value === key.value && dictation.phase.value !== "off" && dictation.phase.value !== "failed");
-const sendable = computed(() => !midSpeech.value && (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
+const sendable = computed(() => !cut.value && !midSpeech.value && (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
 
 function submit() {
-  if (midSpeech.value) return;
+  if (midSpeech.value || cut.value) return; // kept in the field: sent on a lost connection, it would be gone
   const out = outgoing.value;
   const files = toUploads(attached.value);
   if (props.draft) {
@@ -228,7 +233,7 @@ watch(key, (_, old) => (leaveHistory(old), (history = atDraft())));
 onBeforeUnmount(() => leaveHistory(key.value));
 function recall(e: KeyboardEvent, dir: "older" | "newer") {
   const el = area.value;
-  if (!el || props.draft || el.selectionStart !== el.selectionEnd) return;
+  if (!el || cut.value || props.draft || el.selectionStart !== el.selectionEnd) return;
   if (dir === "older" ? !onFirstLine(text.value, el.selectionStart) : !onLastLine(text.value, el.selectionStart)) return;
   const step = historyStep(history, promptHistory(store.events[store.selectedId ?? ""] ?? [], store.me?.id), dir, text.value);
   if (!step) return;
@@ -317,6 +322,7 @@ const dragging = ref(false);
 let nextKey = 1;
 let pasted = 0;
 async function addFiles(list: File[]) {
+  if (cut.value) return;
   const target = attached.value; // the composer they were given to, even if the person switches meanwhile
   for (const f of list) {
     const mime = fileMime(f);
@@ -358,7 +364,7 @@ function removeAttachment(a: PendingAttachment) {
 const thumb = (a: PendingAttachment) => `data:${a.mime};base64,${a.data}`;
 const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 function onDrag(e: DragEvent) {
-  if (!carriesFiles(e) || (!store.selected && !props.draft)) return; // dragged text keeps its usual way into the field
+  if (!carriesFiles(e) || cut.value || (!store.selected && !props.draft)) return; // dragged text keeps its usual way into the field
   e.preventDefault();
   dragging.value = true;
 }
@@ -384,7 +390,8 @@ function putSpoken(k: string, said: string) {
   // Not while the person has moved on to something else: what they type there would land here, and Enter would send it.
   const free = document.activeElement === el || !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest("[data-mic]");
   // and on a touch screen, focusing the field would bring the keyboard over what was just written
-  if (free && !touch) return insert(s);
+  // what was already said is written even on a lost connection: it would be gone otherwise
+  if (free && !touch && !cut.value) return insert(s);
   el.setRangeText(s, el.selectionStart, el.selectionEnd, "end");
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -434,6 +441,7 @@ let onScreen = true;
 function speechKey(e: KeyboardEvent) {
   if (!onScreen || !canSpeak.value || e.repeat || e.altKey || !e.shiftKey || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "d") return;
   e.preventDefault();
+  if (cut.value && (speaking.value === "off" || speaking.value === "failed")) return; // nothing new is started on a lost connection
   dictate();
 }
 const canSpeak = computed(() => hears && !!store.speech && store.speech.is !== "unsupported" && (!!store.selected || !!props.draft));
@@ -490,7 +498,7 @@ function removePaste(p: Paste) {
         <button type="button" class="shrink-0 rounded p-1 hover:bg-accent hover:text-red-300" :title="t('composer.removeFromQueue')" :aria-label="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><Trash2 class="size-3.5" /></button>
       </li>
     </ul>
-    <div class="relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
+    <div :class="cn('relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 transition-[box-shadow,border-color] focus-within:ring-1 focus-within:ring-ring', link === 'slow' && 'border-amber-500/70 shadow-[0_0_14px_1px] shadow-amber-500/35 focus-within:ring-amber-500/60', cut && 'border-red-500/70 shadow-[0_0_14px_1px] shadow-red-500/40 focus-within:ring-red-500/60')" :data-link="link" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
       <div v-if="dragging" class="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-xl border-2 border-dashed border-primary/60 bg-primary/10 text-[0.8125rem] text-foreground">{{ t("composer.dropHere") }}</div>
       <ul v-if="attached.length" class="flex flex-wrap gap-1.5 px-1 pb-1.5 pt-1" :aria-label="t('composer.attachments')">
         <li v-for="a in attached" :key="a.key" class="relative">
@@ -564,9 +572,10 @@ function removePaste(p: Paste) {
         v-model="text"
         data-composer
         rows="1"
-        :class="cn('block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none [grid-area:1/1] placeholder:text-muted-foreground disabled:opacity-50', live && 'text-transparent caret-transparent placeholder:text-transparent')"
+        :class="cn('block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none [grid-area:1/1] placeholder:text-muted-foreground disabled:opacity-50', live && 'text-transparent caret-transparent placeholder:text-transparent', cut && 'cursor-not-allowed opacity-60')"
         :placeholder="placeholder"
         :disabled="!store.selected && !draft"
+        :readonly="cut"
         :enterkeyhint="isMobile || touch ? 'enter' : 'send'"
         aria-autocomplete="list"
         :aria-controls="menu ? 'composer-menu' : undefined"
@@ -595,7 +604,7 @@ function removePaste(p: Paste) {
         <button
           type="button"
           :class="cn('grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none', !(can.images || can.files) && 'opacity-40')"
-          :disabled="!(can.images || can.files) || (!store.selected && !draft)"
+          :disabled="cut || !(can.images || can.files) || (!store.selected && !draft)"
           :title="attachTitle"
           :aria-label="attachTitle"
           data-attach
@@ -618,7 +627,7 @@ function removePaste(p: Paste) {
             v-if="store.speech && store.speech.is !== 'unsupported'"
             type="button"
             class="ml-1 grid size-6 shrink-0 touch-none select-none place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-            :disabled="!canSpeak || (speaking !== 'off' && speaking !== 'failed')"
+            :disabled="cut || !canSpeak || (speaking !== 'off' && speaking !== 'failed')"
             :title="hears ? t('dictation.title', { keys: isMac ? '⇧⌘D' : 'Ctrl+Shift+D' }) : t('dictation.insecure')"
             :aria-label="hears ? t('dictation.label') : t('dictation.insecure')"
             data-mic

@@ -89,6 +89,7 @@ export const coreFr = {
     attach: "Joindre une image ou un fichier (ou collez, ou déposez-le ici)",
     attachImagesOnly: "Joindre une image (cet agent n'accepte pas d'autres fichiers)",
     attachFilesOnly: "Joindre un fichier (cet agent n'accepte pas les images)",
+    offline: "Hors ligne : saisie suspendue",
     attachNone: "Cet agent n'accepte ni images ni fichiers joints",
     attachments: "Pièces jointes",
     removeAttachment: "Retirer {name}",

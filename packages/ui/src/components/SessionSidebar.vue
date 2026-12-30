@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight, Plus, ShieldQuestion } from "@lucide/vue";
 import { computed, ref } from "vue";
+import LinkNotice from "./LinkNotice.vue";
 import MessagesPanel from "./MessagesPanel.vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
@@ -28,6 +29,8 @@ const title = computed(() => extPanel.value?.label ?? (activePanel.value === "ex
     </div>
 
     <div class="flex border-b px-3 py-1.5"><WorkspaceSelect /></div>
+
+    <LinkNotice v-if="store.linkHealth.state !== 'ok'" :health="store.linkHealth" class="justify-center border-b px-3 py-1.5" />
 
     <div v-if="store.pendingTotal" class="flex items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
       <ShieldQuestion class="size-4" />

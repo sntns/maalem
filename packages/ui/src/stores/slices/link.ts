@@ -5,7 +5,7 @@ import type { createRelay } from "./relay";
 import { t } from "@/i18n";
 import { beforeLeaving } from "@/lib/backstack";
 import { isTyping, judgeBuild, shouldReloadForProtocol } from "@/lib/buildcheck";
-import { Connection } from "@/lib/connection";
+import { Connection, PROBE_EVERY_MS, type LinkHealth } from "@/lib/connection";
 import { writePlace } from "@/lib/place";
 import { routeOfAddress, type Route } from "@/lib/route";
 import type { createRpc } from "@/lib/rpc";
@@ -162,6 +162,19 @@ export function createLink(d: {
     window.addEventListener("online", checkAlive);
     window.addEventListener("pageshow", checkAlive);
     setInterval(() => document.visibilityState === "visible" && checkAlive(), 20_000);
+    let probed = 0;
+    let downSince: number | undefined;
+    setInterval(() => {
+      if (document.visibilityState !== "visible" || auth.value !== "ready" || !conn) return void ((downSince = undefined), conn?.forgetProbe());
+      if (Date.now() - probed >= PROBE_EVERY_MS) ((probed = Date.now()), conn.probe());
+      let health = conn.health();
+      // a socket replaced at once is not worth a word
+      if (health.state === "offline") {
+        downSince ??= Date.now();
+        if (Date.now() - downSince < 1500) health = { state: "ok" };
+      } else downSince = undefined;
+      if (JSON.stringify(health) !== JSON.stringify(linkHealth.value)) linkHealth.value = health;
+    }, 1000);
   }
 
   async function login(token: string): Promise<boolean> {
@@ -183,6 +196,8 @@ export function createLink(d: {
     auth.value = "ready";
     connect();
   }
+  /** Whether what is on screen is late: the connection lags or is lost. */
+  const linkHealth = ref<LinkHealth>({ state: "ok" });
   /** The daemon on screen, when the page goes through the hosted service. */
   const currentDaemon = ref<string>();
   /**
@@ -289,5 +304,5 @@ export function createLink(d: {
     if (ok) await start();
     else auth.value = "anonymous";
   }
-  return { send, onIncompatible, incompatible, unreachable, loginError, login, logout, init, chooseDaemon, switchDaemon, createWorkspaceOn, createPendingWorkspace, leaveDaemon, currentDaemon, route, remoteName, isRemote };
+  return { send, onIncompatible, incompatible, unreachable, loginError, login, logout, init, chooseDaemon, switchDaemon, createWorkspaceOn, createPendingWorkspace, leaveDaemon, currentDaemon, route, remoteName, isRemote, linkHealth };
 }

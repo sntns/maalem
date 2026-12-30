@@ -143,6 +143,41 @@ describe("Connection", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(s.closed).toBe(false);
   });
+  test("an answer that is late is told, and forgotten once one comes back in time", async () => {
+    const { c, last } = make({ deadAfterMs: 15_000 });
+    c.connect();
+    expect(c.health()).toEqual({ state: "offline" });
+    last().open();
+    const s = last();
+    c.probe();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(c.health()).toEqual({ state: "ok" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(c.health()).toEqual({ state: "slow", seconds: 4 });
+    c.probe(); // no second ping while one is out
+    expect(s.sent).toHaveLength(1);
+    s.say({ t: "pong" });
+    expect(c.health()).toEqual({ state: "slow", seconds: 4 });
+    c.probe();
+    s.say({ t: "pong" });
+    expect(c.health()).toEqual({ state: "ok" });
+  });
+  test("a probe nobody answers ends the socket, one with traffic behind it does not", async () => {
+    const { c, last } = make({ deadAfterMs: 5000 });
+    c.connect();
+    last().open();
+    const s = last() as FakeSocket & SocketLike;
+    c.probe();
+    await vi.advanceTimersByTimeAsync(4000);
+    s.onactivity?.();
+    await vi.advanceTimersByTimeAsync(4000);
+    c.probe();
+    expect(s.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    c.probe();
+    expect(s.closed).toBe(true);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
   test("a socket found closed while nobody looked is replaced at once", () => {
     const { c, last } = make({ onClosed: () => false });
     c.connect();

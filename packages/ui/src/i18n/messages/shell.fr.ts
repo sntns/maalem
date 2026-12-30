@@ -286,7 +286,14 @@ export const shellFr = {
   sessionPanel: {
     empty: "Créez ou sélectionnez une session.",
   },
+  linkHealth: {
+    slow: "Réseau lent",
+    offline: "Hors ligne",
+    slowDetail: "Connexion lente ({seconds} s sans réponse) : l'affichage est en retard, ce n'est pas l'agent qui réfléchit.",
+    offlineDetail: "Connexion perdue, reconnexion… L'affichage est figé ; la session continue sur la machine.",
+  },
   statusBar: {
+    slow: "lent · {seconds} s",
     label: "Connexion à la machine distante",
     lan: "Réseau local",
     internet: "Internet",

@@ -13,10 +13,11 @@ export function useRoute() {
   const label = computed(() => {
     if (!up.value) return t("statusBar.reconnecting");
     if (!route.value) return t("statusBar.connecting");
+    if (store.linkHealth.state === "slow") return t("statusBar.slow", { seconds: store.linkHealth.seconds });
     const base = t(`statusBar.${route.value.kind}`);
     return route.value.via === "turn" ? `${base} · ${t("statusBar.viaTurn")}` : route.value.via === "frames" ? `${base} · ${t("statusBar.viaFrames")}` : base;
   });
-  const tone = computed(() => (!up.value ? "text-muted-foreground" : kind.value === "lan" ? "text-emerald-600 dark:text-emerald-400" : kind.value === "relay" ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"));
+  const tone = computed(() => (!up.value ? "text-muted-foreground" : store.linkHealth.state === "slow" ? "text-amber-600 dark:text-amber-400" : kind.value === "lan" ? "text-emerald-600 dark:text-emerald-400" : kind.value === "relay" ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"));
   const icon = computed(() => (kind.value === "lan" ? House : kind.value === "relay" ? Waypoints : Globe));
   /** The long explanation: the path, its protection, what each end uses. */
   const detail = computed(() => {

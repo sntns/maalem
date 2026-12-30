@@ -2,6 +2,7 @@
 import { formatTag } from "@/i18n";
 import { openThread } from "@/lib/thread";
 import { useI18n } from "vue-i18n";
+import LinkNotice from "./LinkNotice.vue";
 import WorkingIndicator from "./WorkingIndicator.vue";
 import Loading from "./Loading.vue";
 import { Brain, CheckCircle2, Circle, ChevronRight, CircleDot, Info, Loader2, MessageCircleMore, X } from "@lucide/vue";
@@ -327,7 +328,8 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           </div>
         </template>
       </template>
-      <WorkingIndicator v-if="working" :since="turnStart" />
+      <LinkNotice v-if="store.linkHealth.state !== 'ok'" :health="store.linkHealth" />
+      <WorkingIndicator v-else-if="working" :since="turnStart" />
       <p v-else-if="waits" class="flex items-baseline gap-2 text-[0.8125rem] text-muted-foreground"><span :class="cn('size-[7px] shrink-0 self-center rounded-full', TONE_CLASS.working.dot)" aria-hidden="true" />{{ waits }}</p>
     </div>
   </div>

@@ -15,6 +15,13 @@ const OPEN = 1;
 /** Generous on purpose: a busy machine answers late, and reconnecting costs it far more than waiting. */
 export const DEAD_AFTER_MS = 15_000;
 
+/** How late an answer is before the page says the connection lags, and how often it asks while someone looks. */
+export const LAG_AFTER_MS = 2500;
+export const PROBE_EVERY_MS = 4000;
+
+/** What the page says of the way to the daemon: `seconds` is how late what is shown may be. */
+export type LinkHealth = { state: "ok" } | { state: "slow"; seconds: number } | { state: "offline" };
+
 export interface ConnectionOptions {
   url: () => string;
   makeSocket?: (url: string) => SocketLike;
@@ -39,11 +46,16 @@ export interface ConnectionOptions {
 export class Connection {
   private ws?: SocketLike;
   private lastHeard = Date.now();
+  /** When the ping still unanswered was sent, and how long the last answered one took. */
+  private pingAt: number | undefined;
+  private latency = 0;
   /** True while the socket is open. */
   connected = false;
 
   private setConnected(v: boolean): void {
     this.connected = v;
+    this.pingAt = undefined;
+    this.latency = 0;
     this.o.onConnected?.(v);
   }
 
@@ -83,6 +95,10 @@ export class Connection {
       } catch {
         return;
       }
+      if (this.pingAt !== undefined && (msg as { t?: unknown } | null)?.t === "pong") {
+        this.latency = Date.now() - this.pingAt;
+        this.pingAt = undefined;
+      }
       this.o.onMessage(msg);
     };
   }
@@ -112,16 +128,45 @@ export class Connection {
     }
     if (this.ws.readyState !== OPEN) return;
     const asked = Date.now();
-    this.send({ t: "ping" });
+    this.ping();
     setTimeout(() => {
-      const dead = this.ws;
-      if (!dead || this.lastHeard >= asked || dead.readyState !== OPEN) return;
-      // do not wait for a close handshake that may never come
-      this.ws = undefined;
-      dead.onclose = null;
-      dead.close();
-      this.setConnected(false);
-      this.connect();
+      if (this.lastHeard < asked) this.replace();
     }, this.o.deadAfterMs ?? DEAD_AFTER_MS);
+  }
+
+  /** Asks how late the daemon answers, to be read with `health`. One ping at a time; one left without any traffic too long ends the socket. */
+  probe(): void {
+    if (this.ws?.readyState !== OPEN) return;
+    if (this.pingAt === undefined) return this.ping();
+    if (Date.now() - Math.max(this.pingAt, this.lastHeard) >= (this.o.deadAfterMs ?? DEAD_AFTER_MS)) this.replace();
+  }
+
+  /** Forgets the ping under way: a page that was hidden cannot tell how long the answer really took. */
+  forgetProbe(): void {
+    this.pingAt = undefined;
+    this.latency = 0;
+  }
+
+  health(): LinkHealth {
+    if (!this.connected) return { state: "offline" };
+    const waited = this.pingAt === undefined ? 0 : Date.now() - this.pingAt;
+    const late = Math.max(waited, this.latency);
+    return late > LAG_AFTER_MS ? { state: "slow", seconds: Math.round(late / 1000) } : { state: "ok" };
+  }
+
+  private ping(): void {
+    this.pingAt ??= Date.now();
+    this.send({ t: "ping" });
+  }
+
+  /** Drops an open socket that says nothing any more and dials again, without waiting for a close handshake that may never come. */
+  private replace(): void {
+    const dead = this.ws;
+    if (!dead || dead.readyState !== OPEN) return;
+    this.ws = undefined;
+    dead.onclose = null;
+    dead.close();
+    this.setConnected(false);
+    this.connect();
   }
 }

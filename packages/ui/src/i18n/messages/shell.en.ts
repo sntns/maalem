@@ -288,7 +288,14 @@ export const shellEn: typeof shellFr = {
   sessionPanel: {
     empty: "Create or select a session.",
   },
+  linkHealth: {
+    slow: "Slow network",
+    offline: "Offline",
+    slowDetail: "Slow connection (no answer for {seconds} s): what you see is late, this is not the agent thinking.",
+    offlineDetail: "Connection lost, reconnecting… What you see is frozen; the session goes on on its machine.",
+  },
   statusBar: {
+    slow: "slow · {seconds} s",
     label: "Connection to the remote machine",
     lan: "Local network",
     internet: "Internet",

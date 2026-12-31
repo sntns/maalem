@@ -21,12 +21,26 @@ class FakeWs implements RelayWs {
   kinds() { return this.sent.map((m) => m.t); }
 }
 
+/** A socket with control frames, as Bun's has. */
+class PingingWs extends FakeWs {
+  pings = 0;
+  terminated = false;
+  answering = true;
+  private listeners: (() => void)[] = [];
+  ping() {
+    this.pings++;
+    if (this.answering) for (const l of this.listeners) l();
+  }
+  terminate() { this.terminated = true; }
+  addEventListener(type: "ping" | "pong", heard: () => void) { if (type === "pong") this.listeners.push(heard); }
+}
+
 const ana = { id: "u1", name: "Ana", role: "admin" } as UserInfo;
 let dir: string;
 beforeEach(() => void (dir = mkdtempSync(path.join(os.tmpdir(), "maalem-relay-client-"))));
 afterEach(() => void 0);
 
-function make(o: { workspaces?: () => WorkspaceBrief[]; account?: UserInfo | undefined; poll?: () => unknown } = {}) {
+function make(o: { workspaces?: () => WorkspaceBrief[]; account?: UserInfo | undefined; poll?: () => unknown; pinging?: boolean } = {}) {
   const rtcs: { deps: RtcPeerDeps; signals: unknown[]; ended: boolean; connected: boolean }[] = [];
   const sockets: FakeWs[] = [];
   const statuses: RelayStatus[] = [];
@@ -44,9 +58,10 @@ function make(o: { workspaces?: () => WorkspaceBrief[]; account?: UserInfo | und
       if (String(url).endsWith("/api/pair")) return Response.json({ code: "ABCD-EFGH", deviceSecret: "secretsecretsecret", verifyUrl: "http://relay.test/pair?code=ABCD-EFGH", expiresInSeconds: 600 });
       return Response.json(o.poll ? o.poll() : { status: "pending" });
     }) as unknown as typeof fetch,
-    makeSocket: (url, headers) => { const w = new FakeWs(url, headers); sockets.push(w); return w; },
+    makeSocket: (url, headers) => { const w = new (o.pinging ? PingingWs : FakeWs)(url, headers); sockets.push(w); return w; },
     makeRtc: (deps): RtcLike => { const r = { deps, signals: [] as unknown[], ended: false, connected: false, signal: async (x: unknown) => void r.signals.push(x), end() { r.ended = true; } }; rtcs.push(r); return r; },
     pollMs: 5, retryMinMs: 5, retryMaxMs: 20, briefsMs: 10_000,
+    probeMs: o.pinging ? 5 : undefined,
   });
   return { client, sockets, statuses, attached, calls, rtcs, setWorkspaces: (b: WorkspaceBrief[]) => void (workspaces = b) };
 }
@@ -126,6 +141,25 @@ describe("RelayClient connection", () => {
     expect(sockets[1]!.headers.authorization).toBe("Bearer mld_tok");
     sockets[1]!.deliver({ t: "ready", daemonId: "d1", ice: { stun: [], relayFallback: true } });
     expect(sockets[1]!.kinds()).toEqual(["hello"]);
+    await client.disconnect(false);
+  });
+  test("a connection that answers the probes is kept", async () => {
+    const { client, sockets } = await online({ pinging: true });
+    const ws = sockets[0] as PingingWs;
+    await until(() => ws.pings >= 10);
+    expect(sockets).toHaveLength(1);
+    expect(ws.terminated).toBe(false);
+    await client.disconnect(false);
+  });
+  test("a connection that went silent without closing is dropped and made again", async () => {
+    const { client, sockets, statuses } = await online({ pinging: true });
+    const ws = sockets[0] as PingingWs;
+    ws.answering = false;
+    await until(() => sockets.length === 2);
+    expect(ws.terminated).toBe(true);
+    expect(statuses.at(-1)).toMatchObject({ state: "connecting" });
+    ws.drop(1006); // the close that arrives late changes nothing
+    expect(sockets).toHaveLength(2);
     await client.disconnect(false);
   });
   test("being removed from the account on the service forgets the token and does not retry", async () => {

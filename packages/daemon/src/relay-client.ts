@@ -24,6 +24,11 @@ export interface RelayWs {
   onmessage: ((e: { data: unknown }) => void) | null;
   onclose: ((e: { code: number; reason?: string }) => void) | null;
   onerror: ((e: unknown) => void) | null;
+  /** Control frames (Bun's WebSocket has them). Without `ping`, the connection is not probed. */
+  ping?(): void;
+  /** Drops the connection without waiting for the other end to answer. */
+  terminate?(): void;
+  addEventListener?(type: "ping" | "pong", heard: () => void): void;
 }
 
 export interface RelayClientDeps {
@@ -48,9 +53,14 @@ export interface RelayClientDeps {
   retryMinMs?: number;
   retryMaxMs?: number;
   briefsMs?: number;
+  probeMs?: number;
 }
 
 const FILE = "relay.json";
+
+const PROBE_MS = 20_000;
+/** Probes in a row that nothing answered before the connection is given up (generous: the machine may be loaded). */
+const PROBES_UNANSWERED = 3;
 
 /** What the client needs from a WebRTC peer. */
 export interface RtcLike {
@@ -81,6 +91,7 @@ export class RelayClient {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private briefTimer: ReturnType<typeof setInterval> | undefined;
   private lastBriefs = "";
+  private probeTimer: ReturnType<typeof setInterval> | undefined;
   private pairing: { cancelled: boolean } | undefined;
   private others: SiblingDaemon[] = [];
   private readonly links: DaemonLinks;
@@ -174,6 +185,7 @@ export class RelayClient {
     this.timers.clear();
     if (this.briefTimer) clearInterval(this.briefTimer);
     this.briefTimer = undefined;
+    this.stopProbe();
     this.dropAll();
     this.forgetDaemons();
     const ws = this.ws;
@@ -216,23 +228,68 @@ export class RelayClient {
     this.ws = ws;
     ws.onmessage = (e) => this.onMessage(ws, e.data);
     ws.onerror = () => {};
-    ws.onclose = (e) => {
-      if (this.ws !== ws) return;
-      this.ws = undefined;
-      if (this.briefTimer) clearInterval(this.briefTimer);
-      this.briefTimer = undefined;
-      this.dropAll();
-      if (this.stopped) return;
-      if (e.code === 4001 || e.code === 4003) {
-        // removed from the account on the service: nothing to reconnect to
-        this.persist(undefined);
-        this.stopped = true;
-        this.forgetDaemons();
-        return this.set({ state: "error", message: "this daemon was removed from the account", url: s.url });
-      }
-      this.set({ state: "connecting", url: s.url });
-      this.reconnect();
+    ws.onclose = (e) => this.closed(ws, s.url, e.code);
+    this.probe(ws, s.url);
+  }
+
+  private closed(ws: RelayWs, url: string, code: number): void {
+    if (this.ws !== ws) return;
+    this.ws = undefined;
+    if (this.briefTimer) clearInterval(this.briefTimer);
+    this.briefTimer = undefined;
+    this.stopProbe();
+    this.dropAll();
+    if (this.stopped) return;
+    if (code === 4001 || code === 4003) {
+      // removed from the account on the service: nothing to reconnect to
+      this.persist(undefined);
+      this.stopped = true;
+      this.forgetDaemons();
+      return this.set({ state: "error", message: "this daemon was removed from the account", url });
+    }
+    this.set({ state: "connecting", url });
+    this.reconnect();
+  }
+
+  /**
+   * A connection can die without a close ever arriving (a network change, a sleep, a router that forgets it): the daemon would
+   * believe it is online for good while the service no longer has it. So it pings, and gives up on one that stays silent.
+   * Probes are counted, not time, so that waking from a sleep does not condemn a connection that still works.
+   */
+  private probe(ws: RelayWs, url: string): void {
+    this.stopProbe();
+    if (!ws.ping) return;
+    let unanswered = 0;
+    const heard = () => {
+      unanswered = 0;
     };
+    ws.addEventListener?.("pong", heard);
+    ws.addEventListener?.("ping", heard);
+    const onmessage = ws.onmessage;
+    ws.onmessage = (e) => {
+      heard();
+      onmessage?.(e);
+    };
+    this.probeTimer = setInterval(() => {
+      if (unanswered++ < PROBES_UNANSWERED) {
+        try {
+          ws.ping!();
+        } catch {
+          /* not open (yet, or any more): counted as unanswered */
+        }
+        return;
+      }
+      console.warn(`maalem: ${new Date().toISOString()} the connection to the hosted service no longer answers: reconnecting`);
+      // a close frame cannot get through a dead connection, so do not wait for one
+      this.closed(ws, url, 1006);
+      if (ws.terminate) ws.terminate();
+      else ws.close();
+    }, this.d.probeMs ?? PROBE_MS);
+  }
+
+  private stopProbe(): void {
+    if (this.probeTimer) clearInterval(this.probeTimer);
+    this.probeTimer = undefined;
   }
 
   /**

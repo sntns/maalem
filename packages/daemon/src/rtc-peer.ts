@@ -38,10 +38,10 @@ function transportState(pc: RTCPeerConnection): string {
 }
 
 /** How long a connection may take to open before it is given up: a loaded machine or a slow path takes a while. Longer than the page waits. */
-export const RTC_OPEN_TIMEOUT_MS = 60_000;
+export const RTC_OPEN_TIMEOUT_MS = 120_000;
 
 /** How long a connection that stopped answering has to come back before it is closed. */
-export const RTC_DISCONNECT_GRACE_MS = 30_000;
+export const RTC_DISCONNECT_GRACE_MS = 60_000;
 
 /**
  * Ends a connection that is lost for good. `disconnected` is passing (checks went unanswered for a moment, as on a loaded machine) and

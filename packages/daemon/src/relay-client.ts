@@ -60,7 +60,7 @@ const FILE = "relay.json";
 
 const PROBE_MS = 20_000;
 /** Probes in a row that nothing answered before the connection is given up (generous: the machine may be loaded). */
-const PROBES_UNANSWERED = 3;
+const PROBES_UNANSWERED = 6;
 
 /** What the client needs from a WebRTC peer. */
 export interface RtcLike {

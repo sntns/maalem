@@ -90,7 +90,7 @@ export class RtcSocket implements SocketLike {
     if (this.readyState !== 0) return;
     if (!this.ice.relayFallback) {
       // nothing else to try: a loaded machine gets the rest of the time
-      const rest = (this.o.directTimeoutMs ?? 45_000) - (this.o.openTimeoutMs ?? 20_000);
+      const rest = (this.o.directTimeoutMs ?? 90_000) - (this.o.openTimeoutMs ?? 20_000);
       this.timer = setTimeout(() => this.end(4408), Math.max(0, rest));
       return;
     }

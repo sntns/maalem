@@ -152,12 +152,12 @@ describe("Connection", () => {
     c.probe();
     await vi.advanceTimersByTimeAsync(1000);
     expect(c.health()).toEqual({ state: "ok" });
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(c.health()).toEqual({ state: "slow", seconds: 4 });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(c.health()).toEqual({ state: "slow", seconds: 6 });
     c.probe(); // no second ping while one is out
     expect(s.sent).toHaveLength(1);
     s.say({ t: "pong" });
-    expect(c.health()).toEqual({ state: "slow", seconds: 4 });
+    expect(c.health()).toEqual({ state: "slow", seconds: 6 });
     c.probe();
     s.say({ t: "pong" });
     expect(c.health()).toEqual({ state: "ok" });

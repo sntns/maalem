@@ -13,10 +13,10 @@ export interface SocketLike {
 const OPEN = 1;
 
 /** Generous on purpose: a busy machine answers late, and reconnecting costs it far more than waiting. */
-export const DEAD_AFTER_MS = 15_000;
+export const DEAD_AFTER_MS = 60_000;
 
 /** How late an answer is before the page says the connection lags, and how often it asks while someone looks. */
-export const LAG_AFTER_MS = 2500;
+export const LAG_AFTER_MS = 5000;
 export const PROBE_EVERY_MS = 4000;
 
 /** What the page says of the way to the daemon: `seconds` is how late what is shown may be. */

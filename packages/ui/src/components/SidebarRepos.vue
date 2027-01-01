@@ -94,7 +94,9 @@ const isCurrentSession = (path: string) => {
 const searchRef = ref<InstanceType<typeof ExplorerSearch> | null>(null);
 const searching = computed(() => !!searchRef.value?.active);
 /** In the panel a lone repository has no line of its own: the title above already names it, its files come at once. */
-const lone = computed(() => (props.only === "repos" && store.wsRepos.length === 1 ? store.wsRepos[0]!.id : undefined));
+/** Those whose folder is there: the others are told above the tree, with what to do. */
+const repos = computed(() => store.wsRepos.filter((r) => !r.missing));
+const lone = computed(() => (props.only === "repos" && repos.value.length === 1 ? repos.value[0]!.id : undefined));
 watch(lone, (id) => { if (id && !store.repoFiles[id]) store.refreshRepo(id); }, { immediate: true });
 const repoOpen = (id: string) => id === lone.value || openRepos.value.has(id);
 /** The row with the keyboard cursor, as `repo\0path`. */
@@ -113,7 +115,7 @@ const rowsOf = (id: string): Row[] => {
   const l = store.repoFiles[id];
   return l ? flatten(buildTree(l.files, l.changed), openDirs.value[id] ?? new Set()) : [];
 };
-const rows = computed(() => Object.fromEntries(store.wsRepos.map((r) => [r.id, rowsOf(r.id)])));
+const rows = computed(() => Object.fromEntries(repos.value.map((r) => [r.id, rowsOf(r.id)])));
 function setDir(id: string, path: string, open: boolean) {
   const s = new Set(openDirs.value[id] ?? []);
   if (open) s.add(path);
@@ -202,7 +204,7 @@ const isCurrent = (id: string, path: string) => {
       <span class="truncate">{{ store.selected.mounts.map((m) => m.name).join(", ") }} · {{ store.selected.mounts[0]?.branch }}</span>
       <button type="button" class="ml-auto shrink-0 rounded p-0.5 hover:bg-accent" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
     </p>
-    <ExplorerSearch v-if="only !== 'repos' || store.wsRepos.length" ref="searchRef" :mode="mode" :pick="pick" :class="searching ? 'min-h-0 flex-1' : 'shrink-0'" />
+    <ExplorerSearch v-if="only !== 'repos' || repos.length" ref="searchRef" :mode="mode" :pick="pick" :class="searching ? 'min-h-0 flex-1' : 'shrink-0'" />
 
     <!-- the worktree of the selected session, changes coloured -->
     <section v-if="mode === 'session'" v-show="!searching" class="flex min-h-0 flex-1 flex-col">
@@ -239,7 +241,7 @@ const isCurrent = (id: string, path: string) => {
   <section v-else v-show="!searching" class="flex min-h-0 flex-1 flex-col">
     <p v-if="!store.wsRepos.length" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("explorer.noRepo") }} <button type="button" class="underline" @click="store.showWorkspace('repos')">{{ t("explorer.addRepo") }}</button></p>
     <div class="min-h-0 flex-1 overflow-y-auto pb-1">
-      <div v-for="r in store.wsRepos" :key="r.id">
+      <div v-for="r in repos" :key="r.id">
         <div v-if="r.id !== lone" class="group flex h-[1.375rem] items-center pr-2 hover:bg-accent/40" @contextmenu="repoMenu($event, r.id)">
           <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 pl-[26px] text-left text-[0.8125rem]" @click="toggleRepo(r.id)">
             <ChevronRight :class="cn('size-3.5 shrink-0 transition-transform', repoOpen(r.id) && 'rotate-90')" />

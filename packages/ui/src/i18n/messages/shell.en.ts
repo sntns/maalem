@@ -127,6 +127,20 @@ export const shellEn: typeof shellFr = {
     addressHint: "Only to change if you host your own.",
     addressLocked: "Turn the access off to change it.",
   },
+  machineAway: {
+    title: "{name} is not answering",
+    titleUnnamed: "Maalem is not answering on this machine",
+    offline: "This machine is off, asleep or without network, or Maalem no longer runs on it.",
+    silent: "It is said to be online, but the connection does not open. The network may be slow or filtered.",
+    seen: "Last heard from: {when}.",
+    safe: "Your sessions stay on that machine. Maalem keeps trying and will open as soon as it answers.",
+    others: "Your other machines online",
+    openOne: "Open {name}",
+    empty: "No workspace",
+    retry: "Try again",
+    trying: "Trying again…",
+    all: "All my machines",
+  },
   relay: {
     title: "Your machines",
     none: "No machine yet",
@@ -335,6 +349,7 @@ export const shellEn: typeof shellFr = {
     turns: "{count} turn | {count} turns",
   },
   sessionNow: {
+    missing: "Folder not found",
     approval: "Waits for your approval",
     pull: "Pull request stuck",
     handoff: "Waits for your approval",

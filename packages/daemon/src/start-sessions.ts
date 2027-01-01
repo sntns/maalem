@@ -40,6 +40,8 @@ export interface PlanDeps {
   workspaceById(id: string): WorkspaceInfo;
   registerRepo(path: string): Promise<RepoInfo>;
   defaultRepo: string;
+  /** Whether a registered repository still has its folder. */
+  isThere(repo: RepoInfo): boolean;
   provider(id: string): AgentProvider | undefined;
 }
 
@@ -70,6 +72,8 @@ export async function planStart(m: StartRequest, me: UserInfo, d: PlanDeps, titl
   }
   if (new Set(repos.map((r) => r.id)).size !== repos.length) throw new Error("a repository can only be mounted once per session");
   if (workspace && repos.some((r) => !workspace.repoIds.includes(r.id))) throw new Error("a repository of the session is not in the workspace");
+  const gone = repos.filter((r) => !d.isThere(r));
+  if (gone.length) throw notFound(`${gone.map((r) => `the folder of "${r.name}" is not on this machine any more (${r.path})`).join("; ")}: an admin can give its new place in the workspace's settings`);
   // without a workspace one is found or made for the repositories, and making one is an admin's
   if (!workspace && !can.manageRepos(me)) throw forbidden("choose a workspace");
   // a recipe of this workspace supplies what the request leaves out (agent, model, mode, prompt, task)

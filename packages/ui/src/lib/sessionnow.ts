@@ -57,10 +57,11 @@ export function sinceWhen(ts: number | undefined, now: number): string {
 }
 
 /** The state of a session in words with since when; what it waits on (`item`, its entry in `attentionItems`) first. */
-export function sessionLine(s: Pick<SessionSummary, "state" | "turnStartedAt" | "turnEndedAt" | "pendingApprovals" | "ownTurn" | "background">, o: { item?: AttentionItem; span: { start?: number; end?: number }; unread: number; now: number }): string {
+export function sessionLine(s: Pick<SessionSummary, "missing" | "state" | "turnStartedAt" | "turnEndedAt" | "pendingApprovals" | "ownTurn" | "background">, o: { item?: AttentionItem; span: { start?: number; end?: number }; unread: number; now: number }): string {
   const since = (what: string, ts?: number) => [t(`sessionNow.${what}`), sinceWhen(ts, o.now)].filter(Boolean).join(", ");
   if (s.state === "closed") return t("sessionNow.closed");
   if (o.item?.kind === "approval" || s.state === "waiting-approval" || s.pendingApprovals > 0) return t("sessionNow.approval");
+  if (s.missing) return t("sessionNow.missing");
   if (s.state === "failed") return t("sessionNow.failed");
   if (o.item?.kind === "pull") return t("sessionNow.pull");
   if (o.item?.kind === "handoff") return t("sessionNow.handoff");

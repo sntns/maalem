@@ -50,8 +50,10 @@ const draftText = defineModel<string>("text", { default: "" });
 const store = useMaalem();
 const { t } = useI18n();
 
-/** The connection is lost: nothing goes into the field, and the line above it says why. */
-const cut = computed(() => store.linkHealth.state === "offline");
+/** Its folders are gone: it cannot be resumed, so nothing written here would reach the agent. */
+const stranded = computed(() => !props.draft && !!store.selected?.missing && !busy.value);
+/** Nothing goes into the field, and what stands just above it says why: the line of a lost connection, or the card of the missing folders. */
+const cut = computed(() => store.linkHealth.state === "offline" || stranded.value);
 const root = ref<HTMLElement>();
 followComposer(root);
 

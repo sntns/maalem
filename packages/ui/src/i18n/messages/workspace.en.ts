@@ -2,6 +2,37 @@ import type { workspaceFr } from "./workspace.fr";
 
 /** English messages of the "workspace" area: same shape as the French file. */
 export const workspaceEn: typeof workspaceFr = {
+  repoPlace: {
+    gone: "Folder not found:",
+    find: "Find it…",
+    folder: "New folder of {name}, on the machine",
+    url: "Or its address, to clone it again",
+    urlHint: "A clone only holds what was pushed: branches left on the old machine will not be in it.",
+    use: "Use this folder",
+    clone: "Clone",
+    checking: "Checking…",
+    cloning: "Cloning…",
+    unsure: "{path} does not look like {name}: its history is not there, or its name is different.",
+    anyway: "Use it anyway",
+  },
+  missingRepos: {
+    title: "The folder of {names} is not on this machine | The folders of {names} are not on this machine",
+    why: "A repository may have been moved, or this data comes from another machine. The sessions can still be read.",
+    askAdmin: "The sessions can still be read. An admin can give the new folder.",
+    fix: "Find the folders",
+  },
+  missingFolders: {
+    title: "This session cannot be resumed for now",
+    repository: "{name}: the repository's folder is not on this machine ({dir}).",
+    branch: "{name}: the repository is there, but not this session's branch {branch}. If another machine has it, fetch it into this repository, then try again.",
+    elsewhere: "{name}: its branch {branch} is already checked out in {dir}. Free it there, then try again.",
+    worktree: "{name}: the session's working folder is gone ({dir}), but its branch {branch} is still there.",
+    lost: "Maalem can make this folder again from the branch. What was not committed will not come back.",
+    askOwner: "The person who started this session, or an admin, can make it again.",
+    remake: "Make it again and resume",
+    still: "Still not found.",
+    retry: "Try again",
+  },
   workspaceView: {
     none: "No workspace to show yet.",
     noRepos: "No repository. Add one or more (already committed): a session will be able to change them together.",

@@ -3,6 +3,7 @@ import type { HandoffInfo } from "@maalem/protocol";
 import { computed, toRaw, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import Counts from "./Counts.vue";
+import MissingRepos from "./MissingRepos.vue";
 import PageSection from "./PageSection.vue";
 import RequestAnswer from "./RequestAnswer.vue";
 import { Button } from "@/components/ui/button";
@@ -73,7 +74,7 @@ const rows = computed(() =>
     const call = item?.kind !== "approval" ? (calls.value.get(s.id) ?? "") : "";
     const parent = depth ? parentOf(s, store.wsSessions) : undefined;
     const asked = parent ? "" : askedOf(s.id, events);
-    const changes = store.diffs[s.id] ? countChanges(store.diffs[s.id]!) : undefined;
+    const changes = store.diffs[s.id] && !s.missing ? countChanges(store.diffs[s.id]!) : undefined;
     return {
       s, depth: Math.min(depth, 3), tone: sessionTone(s, item), unread,
       under: parent ? t("overview.openedBy", { title: parent.title }) : asked ? t("overview.asked", { text: asked }) : "",
@@ -103,6 +104,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
 
 <template>
   <div class="w-full max-w-[90rem] px-4 pb-10 md:px-5">
+    <MissingRepos class="mt-4 md:mt-5" />
     <PageSection class="max-md:mt-4 md:mt-5" :title="t('overview.decide')" :empty="waiting.length || besides.length ? undefined : t('overview.nothing')">
       <div v-for="i in waiting" :key="i.sessionId" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
         <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', i.kind === 'error' ? TONE_CLASS.error.dot : TONE_CLASS.waiting.dot)" aria-hidden="true" />

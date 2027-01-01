@@ -137,6 +137,21 @@ export interface RepoInfo {
   name: string;
   path: string;
   createdAt: number;
+  /** Its folder is not on the daemon's machine any more (moved, deleted, data brought from another machine). */
+  missing?: true;
+}
+
+/** A worktree of a session that is gone, and what stands in the way of making it again (`worktree`: nothing does). */
+export interface MissingFolder {
+  /** The repository's name in the session. */
+  name: string;
+  repoId: string;
+  dir: string;
+  branch: string;
+  /** `repository`: its own folder is gone too. `branch`: the repository no longer has the session's branch. `elsewhere`: another folder has it checked out. */
+  why: "repository" | "branch" | "elsewhere" | "worktree";
+  /** The folder of the repository that is gone, or the one that has the branch. */
+  at?: string;
 }
 
 /** An allowance usage counts against (plan, per-model weekly limit, extra usage credits), as the agent reports it. */
@@ -342,6 +357,8 @@ export interface SessionSummary {
   lastSeq: number;
   /** The agent process is not running but can be restarted with its context. */
   resumable: boolean;
+  /** Worktrees of it that are gone: it can be read, not resumed, until they are back (`session_folders`). */
+  missing?: MissingFolder[];
 }
 
 /** Append-only log entry. `data` depends on `kind` (see the typed payloads below). */

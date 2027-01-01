@@ -9,7 +9,7 @@ import { searchCheckout } from "../search.js";
 import type { Handlers } from "./types.js";
 
 /** Repositories and workspaces: registering, naming, composing. Mostly admin-only. */
-export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clone" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_update" | "recipe_delete"> = {
+export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clone" | "repo_relocate" | "repo_files" | "repo_search" | "repo_file" | "repo_add" | "repo_remove" | "workspace_create" | "workspace_rename" | "workspace_delete" | "workspace_add_repo" | "workspace_remove_repo" | "rule_add" | "rule_delete" | "check_add" | "check_delete" | "recipe_add" | "recipe_update" | "recipe_delete"> = {
   async dir_list(m, { me, reply }) {
     if (!can.manageRepos(me)) throw forbidden("only an admin can browse folders to register repositories");
     reply({ t: "dir_list", ...(await listDirs(m.path)) });
@@ -29,6 +29,17 @@ export const workspaceHandlers: Handlers<"dir_list" | "agent_check" | "repo_clon
       reply({ t: "clone_result", url: m.url, repoId: repo.id });
     } catch (e) {
       reply({ t: "clone_result", url: m.url, error: e instanceof Error ? e.message : String(e) });
+    }
+  },
+  async repo_relocate(m, { app, me, reply }) {
+    if (!can.manageRepos(me)) throw forbidden("only an admin can change the folder of a repository");
+    try {
+      const { url } = m;
+      const to = m.path ?? (url ? () => cloneRepo(app.store.dataDir, url) : undefined);
+      if (!to) throw new Error("give a folder or an address to clone");
+      reply({ t: "repo_relocated", id: m.id, ...(await app.moveRepo(m.id, to, m.anyway)) });
+    } catch (e) {
+      reply({ t: "repo_relocated", id: m.id, error: e instanceof Error ? e.message : String(e) });
     }
   },
   async repo_files(m, { app, reply }) {

@@ -8,10 +8,13 @@ import { useMaalem } from "@/stores/maalem";
 const store = useMaalem();
 const { t } = useI18n();
 const state = computed(() => store.linkHealth.state);
+/** The machine this page is on, when the hosted service says it is not there: its name says more than "connection lost". */
+const gone = computed(() => store.relay?.daemons.find((d) => d.id === store.currentDaemon && !d.online)?.name);
+const said = computed(() => (state.value === "slow" ? t("linkHealth.slow") : gone.value ? t("machineAway.title", { name: gone.value }) : t("linkHealth.offline")));
 </script>
 
 <template>
   <p v-if="state !== 'ok'" role="status" class="flex items-center gap-2 text-[0.8125rem]" :class="state === 'offline' ? 'text-red-400' : 'text-amber-300'">
-    <WifiOff class="size-4 shrink-0" aria-hidden="true" />{{ t(state === "offline" ? "linkHealth.offline" : "linkHealth.slow") }}
+    <WifiOff class="size-4 shrink-0" aria-hidden="true" />{{ said }}
   </p>
 </template>

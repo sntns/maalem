@@ -14,7 +14,7 @@ import type { AgentCheckStep, AgentSummary, ApiResult, ApiSpec, ContractVersion,
 export const SERVER_MESSAGE_TYPES = {
   sessions: 1, event: 1, events: 1, older: 1, log_earlier: 1, repos: 1, workspaces: 1, quota: 1, tasks: 1, handoffs: 1, rules: 1, recipes: 1, links: 1, history: 1, history_open: 1, remote_sessions: 1, history_done: 1, kept: 1, folder_changes: 1, folder_diff: 1, checks: 1,
   preview: 1, preview_state: 1, ext: 1, extensions: 1, settings: 1, container_logs: 1, api_spec: 1, api_response: 1, web_response: 1, web_ws: 1, me: 1, users: 1, user_token: 1, relay_status: 1, delivery: 1, session_delivery: 1,
-  contract: 1, diff: 1, review_diff: 1, agent_check_result: 1, account_hint: 1, clone_result: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, ci_list: 1, ci_run: 1, ci_log: 1, voice_state: 1, voice_text: 1, repo_file: 1, file: 1, tool_images: 1, attachment: 1, artifact_content: 1,
+  contract: 1, diff: 1, review_diff: 1, agent_check_result: 1, account_hint: 1, clone_result: 1, repo_relocated: 1, created: 1, search_result: 1, files: 1, dir_list: 1, repo_files: 1, ci_list: 1, ci_run: 1, ci_log: 1, voice_state: 1, voice_text: 1, repo_file: 1, file: 1, tool_images: 1, attachment: 1, artifact_content: 1,
   comments: 1, pong: 1, waiting: 1, ui_file: 1, incompatible: 1, error: 1,
 } as const satisfies Record<ServerMessage["t"], 1>;
 
@@ -103,6 +103,8 @@ export type ServerMessage =
   /** Answers a `create` that had a `ref`: the session (the first one of a race), or none when it failed (an `error` says why). */
   | { t: "created"; ref: string; session?: string }
   | { t: "clone_result"; url: string; repoId?: string; error?: string }
+  /** Answers `repo_relocate`. `unsure`: nothing was changed, the folder (`path`) does not look like the same repository. */
+  | { t: "repo_relocated"; id: string; path?: string; unsure?: true; error?: string }
   | { t: "search_result"; id: string; hits: SearchHit[]; truncated: boolean; error?: string }
   /** `files` is left out when it is the list the page said it has (`known`). `tag` names the list. */
   | { t: "files"; session: string; files?: string[]; tag?: string; changed?: Record<string, "A" | "M"> }

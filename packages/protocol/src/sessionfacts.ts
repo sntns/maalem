@@ -5,7 +5,7 @@ import type { SessionEvent } from "./index.js";
 export interface SessionFacts {
   title?: string;
   mode?: string;
-  /** The agent-side session id of the latest `session_created`. */
+  /** The agent-side session id of the latest `session_created`, or the one it took when its folders were made again elsewhere. */
   acpSessionId?: string;
   /** The state of the latest `state` event. */
   state?: string;
@@ -28,6 +28,8 @@ export function foldSessionFacts(events: SessionEvent[]): SessionFacts {
     if (mode && typeof mode.data.mode === "string" && mode.data.mode) f.mode = mode.data.mode;
     const created = eventAs(e, "session_created");
     if (created && typeof created.data.acpSessionId === "string" && created.data.acpSessionId) f.acpSessionId = created.data.acpSessionId;
+    const remade = eventAs(e, "folders_remade");
+    if (remade && typeof remade.data.acpSessionId === "string" && remade.data.acpSessionId) f.acpSessionId = remade.data.acpSessionId;
     const state = eventAs(e, "state");
     if (state && typeof state.data.state === "string") f.state = state.data.state;
     const spawned = eventAs(e, "spawned");

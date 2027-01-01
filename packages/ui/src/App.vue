@@ -279,8 +279,8 @@ function leavePage() {
     </ResizablePanelGroup>
     </div>
     </div>
-    <!-- a page without a message field: see lib/linkplace.ts -->
-    <LinkNotice v-if="store.auth === 'ready' && !composerShown" class="pointer-events-none fixed bottom-20 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full border bg-popover px-3.5 py-1.5 shadow-lg md:bottom-5" />
+    <!-- a page without a message field (see lib/linkplace.ts); before the first workspaces, WorkspaceGate says it -->
+    <LinkNotice v-if="store.auth === 'ready' && !composerShown && (store.workspacesLoaded || store.view.kind === 'settings')" class="pointer-events-none fixed bottom-20 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full border bg-popover px-3.5 py-1.5 shadow-lg md:bottom-5" />
     <!-- a picture shown large: scroll to look around, click to close -->
     <div v-if="lightbox" class="fixed inset-0 z-[60] overflow-auto bg-black/90 p-2" role="dialog" :aria-label="t('artifacts.image')" @click="lightbox = null">
       <img :src="lightbox" alt="" class="m-auto max-w-none md:max-w-full" />

@@ -125,6 +125,20 @@ export const shellFr = {
     addressHint: "À changer seulement si vous hébergez le vôtre.",
     addressLocked: "Désactivez l'accès pour la changer.",
   },
+  machineAway: {
+    title: "{name} ne répond pas",
+    titleUnnamed: "Maalem ne répond pas sur cette machine",
+    offline: "Cette machine est éteinte, en veille ou sans réseau, ou Maalem n'y tourne plus.",
+    silent: "Elle est annoncée en ligne, mais la connexion ne s'ouvre pas. Le réseau est peut-être lent ou filtré.",
+    seen: "Dernier signe de vie : {when}.",
+    safe: "Vos sessions restent sur cette machine. Maalem continue d'essayer et s'ouvrira dès qu'elle répondra.",
+    others: "Vos autres machines en ligne",
+    openOne: "Ouvrir {name}",
+    empty: "Aucun workspace",
+    retry: "Réessayer",
+    trying: "Nouvel essai…",
+    all: "Toutes mes machines",
+  },
   relay: {
     title: "Vos machines",
     none: "Aucune machine pour l'instant",
@@ -333,6 +347,7 @@ export const shellFr = {
     turns: "{count} tour | {count} tours",
   },
   sessionNow: {
+    missing: "Dossier introuvable",
     approval: "Attend votre accord",
     pull: "Pull request bloquée",
     handoff: "Attend votre accord",

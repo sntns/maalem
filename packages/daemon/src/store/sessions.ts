@@ -83,6 +83,14 @@ export class SessionRepo extends Repo {
       .run(toParams({ sessionId, ...m }));
   }
 
+  /** Its worktrees were made again somewhere else. */
+  moveFolders(sessionId: string, cwd: string, mounts: { name: string; dir: string }[]): void {
+    this.transaction(() => {
+      this.db.query("UPDATE sessions SET cwd = $cwd, worktree_dir = $dir WHERE id = $id").run({ $cwd: cwd, $dir: mounts[0]!.dir, $id: sessionId });
+      for (const m of mounts) this.db.query("UPDATE mounts SET worktree_dir = $dir WHERE session_id = $id AND name = $name").run({ $dir: m.dir, $id: sessionId, $name: m.name });
+    });
+  }
+
   listMounts(sessionId: string): MountRow[] {
     return this.db.query("SELECT name, repo_id, worktree_dir, branch, base FROM mounts WHERE session_id = $s ORDER BY name").all({ $s: sessionId }) as MountRow[];
   }

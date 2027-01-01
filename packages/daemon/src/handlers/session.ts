@@ -1,3 +1,4 @@
+import { FoldersMissing } from "../missing-folders.js";
 import { earlierBatches } from "../replay.js";
 import { toolImages } from "../tool-images.js";
 import { readAttachment } from "../attachments.js";
@@ -19,7 +20,10 @@ function ownQueued(s: Session, id: string, me: UserInfo): void {
 }
 
 /** Starting, driving and closing sessions, and reading what they produced. */
-export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "prompt_now" | "check_run" | "permission" | "cancel" | "resume" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "attachment" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
+/** The session's page explains missing folders by itself, with what can be done: no error over it. */
+const unlessSaid = (fail: (e: unknown) => void) => (e: unknown): void => { if (!(e instanceof FoldersMissing)) fail(e); };
+
+export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "prompt" | "prompt_cancel" | "prompt_move" | "prompt_now" | "check_run" | "permission" | "cancel" | "resume" | "session_folders" | "agent_login" | "diff" | "review_diff" | "files" | "search" | "file" | "tool_images" | "attachment" | "artifact_open" | "log_earlier" | "session_config" | "ping" | "quota_status" | "session_task" | "session_rename" | "close" | "watch"> = {
   hello(m, { app, ws, reply }) {
     // a page built for another protocol must not be served: it would misread what it gets (no version = a script, accepted)
     if (m.protocol !== undefined && m.protocol !== PROTOCOL_VERSION) {
@@ -94,7 +98,14 @@ export const sessionHandlers: Handlers<"hello" | "create" | "race_keep" | "promp
     await s.cancel();
   },
   resume(_m, { s, fail }) {
-    s.resume().catch(fail);
+    s.resume().catch(unlessSaid(fail));
+  },
+  async session_folders(_m, { app, me, s, fail }) {
+    if (!can.removeSession(me, s.createdBy)) throw forbidden("only the person who started a session (or an admin) can have its folders made again");
+    const said = unlessSaid(fail);
+    if (!(await s.remakeFolders(me.id).then(() => true, said))) return;
+    app.broadcast({ t: "sessions", list: app.listSessions() });
+    s.resume().catch(said);
   },
   agent_login(m, { me, s }) {
     if (!isAdminRole(me.role)) throw forbidden("only an admin can sign an agent in on this machine");

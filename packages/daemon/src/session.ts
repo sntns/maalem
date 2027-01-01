@@ -6,7 +6,7 @@ import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentProvider } from "@maalem/ext-api";
-import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, startsTurn, endsTurn, announcesEnd, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
+import { DEFAULT_AGENT, UNTITLED, applyQueueEvent, describeGate, foldGrantedMode, foldSessionFacts, isAdminRole, unattendedRank, type MissingFolder, type PendingAsk, type EventData, type EventKind, type NoteKind, type CheckDef, type GateOutcome, type ApprovalRule, foldPromptQueue, startsTurn, endsTurn, announcesEnd, MAX_QUEUED_PROMPTS, type MountInfo, type PeerOrigin, type QueuedPrompt, type AttachmentRef, type AttachmentUpload, type PromptCaps, type QuotaPoolInfo, type RepoInfo, type SessionEvent, type SessionState, type SessionSummary } from "@maalem/protocol";
 import type { CheckoutFiles } from "./browse.js";
 import type { SearchOpts } from "./search.js";
 import { Approvals } from "./session-approvals.js";
@@ -23,6 +23,7 @@ import { baseOf } from "./folder-changes.js";
 import { carryPending, refuseTooLarge } from "./carry.js";
 import { commitOf, createWorktree, gitDirOf, removeWorktree } from "./git.js";
 import { dropTrees } from "./snapshots.js";
+import { FoldersMissing, isGone, missingFolders, remakeFolders } from "./missing-folders.js";
 import { startPoints } from "./start-point.js";
 import { attachmentBlocks, attachmentsDir, removeAttachments, saveAttachments } from "./attachments.js";
 import type { SessionRow, SessionRowPatch, Store } from "./store.js";
@@ -118,7 +119,7 @@ export class Session {
   queued: QueuedPrompt[] = [];
   readonly mounts: Mount[];
   /** Where the agent runs: the worktree (one repo) or a folder with one worktree per repo. */
-  readonly cwd: string;
+  cwd: string;
   taskId?: string;
   workspaceId?: string;
   raceId?: string;
@@ -143,6 +144,7 @@ export class Session {
   private replaying = false; // true while `session/load` re-sends history we already have
   private deleted = false;
   private resuming?: Promise<void>;
+  private remaking = false;
 
   private files: WorktreeFiles;
   private approvals: Approvals;
@@ -444,6 +446,7 @@ export class Session {
   }
 
   summary(): SessionSummary {
+    const missing = this.missingNow();
     return {
       id: this.id,
       state: this.state,
@@ -468,8 +471,25 @@ export class Session {
       ...(this.approvals.first ? { ask: this.approvals.first } : {}),
       inboxPending: this.store.coordination.pendingInbox(this.id).length,
       lastSeq: this.events[this.events.length - 1]?.seq ?? 0,
-      resumable: isResumable(this.state, this.mounts.every((m) => existsSync(m.dir))),
+      resumable: isResumable(this.state, !missing.length),
+      ...(missing.length && this.state !== "closed" ? { missing } : {}),
     };
+  }
+
+  /** What is gone, without asking git: why it cannot be made again is known once somebody tried. */
+  private missingNow(): MissingFolder[] {
+    return this.mounts.filter(isGone).map((m) => {
+      const is = { name: m.name, repoId: m.repoId, dir: m.dir, branch: m.branch };
+      if (!existsSync(m.repoRoot)) return { ...is, why: "repository", at: m.repoRoot };
+      return this.stuck.find((f) => f.name === m.name && f.why !== "repository") ?? { ...is, why: "worktree" };
+    });
+  }
+  private stuck: MissingFolder[] = [];
+  /** Finds out why, when folders of it are gone. Nothing is written nor made again. True when there is something to tell. */
+  async lookForFolders(): Promise<boolean> {
+    if (this.state === "closed" || !this.mounts.some(isGone)) return false;
+    this.stuck = await missingFolders(this.mounts);
+    return true;
   }
 
   /** The agent works in a turn it took by itself (the state is then `idle`). */
@@ -761,9 +781,10 @@ export class Session {
   resume(): Promise<void> {
     if (this.state === "closed") return Promise.reject(new Error("session is closed"));
     if (this.link) return Promise.resolve();
+    const was = this.state;
     this.resuming ??= (async () => {
       try {
-        for (const m of this.mounts) if (!existsSync(m.dir)) throw new Error(`worktree is missing: ${m.dir}`);
+        if (this.mounts.some(isGone)) throw new FoldersMissing(await missingFolders(this.mounts));
         this.setState("starting");
         await this.launch();
         await this.openAgentSession();
@@ -773,13 +794,45 @@ export class Session {
       } catch (err) {
         this.kill();
         if ((this.state as SessionState) !== "closed") this.reportFailure(err);
-        this.setState("failed");
+        // without its folders nothing was tried: it stays as it was, to be read, and is not an error somebody has to look at
+        this.setState(err instanceof FoldersMissing ? was : "failed");
         throw err;
       } finally {
         this.resuming = undefined;
       }
     })();
     return this.resuming;
+  }
+
+  /** A person has the missing worktrees made again, on the branches the session left: what was not committed in them is lost. */
+  async remakeFolders(by: string): Promise<void> {
+    if (this.state === "closed") throw new Error("session is closed");
+    if (this.link || this.resuming || this.remaking) throw new Error("the session is starting or already at work");
+    this.remaking = true;
+    try {
+      const names = this.mounts.filter(isGone).map((m) => m.name);
+      if (!names.length) return;
+      const was = this.cwd;
+      const { cwd, dirs } = await remakeFolders(this, this.services.dataDir);
+      for (const [i, m] of this.mounts.entries()) m.dir = dirs[i]!;
+      this.stuck = [];
+      let acpSessionId: string | undefined;
+      if (cwd !== was) {
+        this.cwd = cwd;
+        this.files = new WorktreeFiles(this.mounts, cwd);
+        this.store.sessions.moveFolders(this.id, cwd, this.mounts);
+        // an agent may keep its conversations by folder: give it a copy it finds from the new one. Without it, it starts afresh and says so
+        const history = this.services.agentFor(this.agentId)?.history;
+        if (history && this.acpSessionId) acpSessionId = await history.prepare(this.acpSessionId, cwd).catch((e) => void console.warn(`[${this.id}] its conversation could not be taken to ${cwd}: ${errMsg(e)}`));
+        if (acpSessionId) this.acpSessionId = acpSessionId;
+      }
+      this.emit("folders_remade", { names, cwd, moved: cwd !== was, by, ...(acpSessionId ? { acpSessionId } : {}) }, acpSessionId ? { acp_session_id: acpSessionId } : undefined);
+    } catch (err) {
+      this.reportFailure(err);
+      throw err;
+    } finally {
+      this.remaking = false;
+    }
   }
 
   /** Stop the agent process but keep everything: the session can be resumed later. */
@@ -1076,6 +1129,14 @@ export class Session {
 
   /** An error of the agent's, in the log; when it is the agent asking to be signed in again, the ways to do it as well. */
   private reportFailure(err: unknown): void {
+    // in place of the error: the page names what is missing and offers what can be done
+    if (err instanceof FoldersMissing) {
+      this.stuck = err.folders;
+      // said once as long as it is so: what wakes sessions by itself (the CI's results, messages) may ask again and again
+      const last = this.events.findLast((e) => e.kind === "folders_missing" || e.kind === "folders_remade" || e.kind === "session_resumed" || e.kind === "session_created");
+      if (last?.kind === "folders_missing" && JSON.stringify(last.data) === JSON.stringify({ folders: err.folders })) return;
+      return void this.emit("folders_missing", { folders: err.folders });
+    }
     this.emit("error", { message: errMsg(err) });
     if (this.logins.length && isAuthRequired(err)) this.emit("auth_required", { methods: this.logins.map((m) => ({ id: m.id, name: m.name, ...(m.description ? { description: m.description } : {}) })) });
   }

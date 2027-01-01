@@ -133,7 +133,7 @@ export const useMaalem = defineStore("maalem", () => {
     openWorkspace,
     createWorkspace,
   });
-  const { incompatible, unreachable, loginError, login, logout, init, chooseDaemon, switchDaemon, createWorkspaceOn, leaveDaemon, currentDaemon, route, remoteName, isRemote, linkHealth } = link;
+  const { incompatible, unreachable, loginError, login, logout, init, chooseDaemon, switchDaemon, createWorkspaceOn, leaveDaemon, retryConnection, currentDaemon, route, remoteName, isRemote, linkHealth } = link;
   // the connection dropped: what was asked may never have arrived, and its answer went to the old socket. The list that comes with the next one says what is true
   watch(connected, (on) => {
     if (on) return;
@@ -141,7 +141,7 @@ export const useMaalem = defineStore("maalem", () => {
     if (creating.value) rpc.answer(creating.value, undefined);
   });
   const { externalSessions, setHistory, withHistory, historyAgent, loadHistory, recentExternal, loadRecent, showExternal, kept, keeping, wsKept, recover, forgetKept, restoreKept, openExternal, folderChanges, folderDiff } = createExternal({ send, rpc, connected, isAdmin, agents, workspace, showView: (v) => (view.value = v) });
-  const { checkAgent, accountHint, cloneRepo, search } = createMachine({ send, rpc });
+  const { checkAgent, accountHint, cloneRepo, relocateRepo, search } = createMachine({ send, rpc });
   const { speech, warmSpeech, installSpeech, writeDown } = createVoice({ send, rpc, connected: () => connected.value });
   const { ciRepos, loadCi, ciRun, rerunCi, ciLog } = createCi({ send, rpc, workspaceId: computed(() => workspace.value?.id) });
   const selected = computed(() => sessions.value.find((s) => s.id === selectedId.value) ?? null);
@@ -256,6 +256,9 @@ export const useMaalem = defineStore("maalem", () => {
         rpc.answer(msg.url, { repoId: msg.repoId, error: msg.error });
         break;
       }
+      case "repo_relocated":
+        rpc.answer(`place:${msg.id}`, { ...(msg.path ? { path: msg.path } : {}), ...(msg.unsure ? { unsure: true } : {}), ...(msg.error ? { error: msg.error } : {}) });
+        break;
       case "ci_list":
         rpc.answer(msg.id, msg.list);
         break;
@@ -564,6 +567,8 @@ export const useMaalem = defineStore("maalem", () => {
   function decide(permissionId: string, optionId: string | null) {
     if (selectedId.value) send({ t: "permission", session: selectedId.value, id: permissionId, optionId });
   }
+  /** Make a session's missing worktrees again, then resume it. */
+  const remakeFolders = (session: string) => send({ t: "session_folders", session });
   function resume() {
     if (selectedId.value) send({ t: "resume", session: selectedId.value });
   }
@@ -587,5 +592,5 @@ export const useMaalem = defineStore("maalem", () => {
     if (session) notificationOpened.value = { session };
   });
 
-  return { speech, warmSpeech, installSpeech, writeDown, ciRepos, loadCi, ciRun, rerunCi, ciLog, showOverview, reviewLeft, checksOf, checkStateOf, spanOf, unreadTurnsOf, thread, liveTurn, turnOffered, markOffered, turns, seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, partial, older, unfilled, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, published, openArtifact, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, linkHealth, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, remoteSessions, loadRemoteSessions, checkAgent, accountHint, cloneRepo, search, showUsage, wsRecipes, addRecipe, updateRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, sendQueuedNow, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, currentDaemon, switchDaemon, countsOf, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, outside, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume, drafting, startDraft, attachmentData, loadAttachment };
+  return { speech, warmSpeech, installSpeech, writeDown, ciRepos, loadCi, ciRun, rerunCi, ciLog, showOverview, reviewLeft, checksOf, checkStateOf, spanOf, unreadTurnsOf, thread, liveTurn, turnOffered, markOffered, turns, seenTurns, turnsSeenFrom, markTurnsSeen, unseenTurns, defaultReviewTarget, pinReviewScope, partial, older, unfilled, loadEarlier, reviewScope, setReviewScope, reviewDiff, previewStates, agentPreview, previewOrigin, listenWeb, toolImages, loadToolImages, published, openArtifact, openHandoff, openAttention, notificationOpened, withHistory, kept, keeping, wsKept, recover, forgetKept, restoreKept, recentExternal, loadRecent, showExternal, openExternal, folderChanges, folderDiff, creating, createdId, removeSession, route, remoteName, isRemote, linkHealth, agentLogin, incompatible, workspacesLoaded, links, renaming, renameSession, wsLinks, linksOf, externalSessions, loadHistory, addLink, deleteLink, linkContext, remoteSessions, loadRemoteSessions, checkAgent, accountHint, cloneRepo, relocateRepo, search, showUsage, wsRecipes, addRecipe, updateRecipe, deleteRecipe, startReview, proposedComments, send, keepRacer, raceOf, showRace, wsChecks, checkResults, requireChecks, gateFor, runChecks, addCheck, deleteCheck, wsRules, addRule, deleteRule, queue, cancelQueued, sendQueuedNow, moveQueued, attention, markSeen, settingSchema, settingsApp, settingsUser, settingsWs, setting, setSetting, showSettings, extensions, agents, openWorkspaceWindow, meta, quota, fetchQuota, setConfig, workspaces, workspace, wsRepos, wsSessions, wsTasks, showWorkspace, openWorkspace, createWorkspace, renameWorkspace, deleteWorkspace, addWorkspaceRepo, removeWorkspaceRepo, dirListing, listDirs, repoFiles, refreshRepo, loadRepoFile, repoFile, loadSessionFile, sessionFile, previews, containerLogs, apiSpecs, scanPreview, dockerLogs, dockerAction, loadApi, apiRequest, changedFiles, historyAgent, auth, unreachable, relay, relayLink, connectRelay, disconnectRelay, chooseDaemon, leaveDaemon, retryConnection, currentDaemon, switchDaemon, countsOf, elsewhere, openElsewhere, answer, createWorkspaceOn, refreshDaemons, loginError, me, users, issued, login, logout, userName, isAdmin, teamAction, dismissIssued, delivery, sessionDelivery, inspectSessionDelivery, inspectDelivery, setTaskOrder, deliver, handoffs, contracts, pendingHandoffs, decideHandoff, saveContract, sessionLabel, repos, tasks, view, showTask, addRepo, removeRepo, createTask, updateTask, deleteTask, setSessionTask, taskOf, connected, sessions, selectedId, selected, events, diffs, outside, files, sessionComments, openComments, addComment, removeComment, setCommentStatus, sendReview, loadFiles, transcript, pendingTotal, loading, init, select, refreshDiff, createSession, prompt, decide, cancel, resume, remakeFolders, drafting, startDraft, attachmentData, loadAttachment };
 });

@@ -14,6 +14,14 @@ export class WorkspaceRepo extends Repo {
     );
   }
 
+  /** Another folder for a repository, and for the sessions that go by its path. */
+  moveRepo(id: string, from: string, to: string): void {
+    this.transaction(() => {
+      this.db.query("UPDATE repos SET path = $to WHERE id = $id").run({ $to: to, $id: id });
+      this.db.query("UPDATE sessions SET repo_root = $to WHERE repo_root = $from").run({ $to: to, $from: from });
+    });
+  }
+
   /** Throws if a session still mounts the repo (foreign key). */
   deleteRepo(id: string): void {
     this.db.query("DELETE FROM repos WHERE id = $id").run({ $id: id });

@@ -74,6 +74,11 @@ only and rejects cross-origin WebSocket connections (`MAALEM_ALLOWED_ORIGINS` ad
 - Same flow checked by hand in the Vue UI (suspendue badge, Reprendre button, agent remembers "kumquat").
 
 **An idle session is not always a finished one** (`session-background.ts`). Claude hands its turn back while a subagent, a watch or a wake-up still runs, then takes a turn by itself when it is told of its end; the adapter only answers `session/prompt`, so neither is a turn over ACP. What was verified on real logs and with the real agent (`bun run e2e:background`): the starts are in the tools' `toolResponse`; such a turn closes with a `usage_update` whose `_claude/origin` is not `human`; the end of a task is only in Claude Code's own transcript (`<task-notification>` with a status, or `[Monitor expired`). The adapter's `asyncTasks` capability would tell all of it, but only to a client that says it is JetBrains AIR, which changes a dozen other behaviours: not used. Limits: a background shell command never holds a session back (it may be a server), and an agent without `watchBackground` still reads as done when its turn is.
+- **Missing folders**: a session whose worktree, or whose repository, is not on the machine any more (data copied from another one, a
+  repository moved) is not resumed and is not an error: it stays readable, the page says why, and a person gives the repository its new
+  folder or has the worktree made again from its branch. What was not committed in a lost worktree is lost. Git's word is taken for
+  "the same repository" (a first commit of one of its sessions is there), an admin can overrule it. Run by hand with the scripted agent
+  and invented repositories; taking Claude's conversation to another folder (`history.prepare`) is only tested with a fake provider.
 
 ## Syntax highlighting, Markdown, code browser
 

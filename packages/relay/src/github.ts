@@ -26,13 +26,15 @@ export class GithubOAuth {
     };
   }
 
-  authorizeUrl(state: string, redirectUri: string): string {
+  /** `pick`: GitHub asks which account, instead of going on with the one the browser is signed in to. */
+  authorizeUrl(state: string, redirectUri: string, pick = false): string {
     const u = new URL(this.c.authorizeUrl);
     u.searchParams.set("client_id", this.c.clientId);
     u.searchParams.set("redirect_uri", redirectUri);
     u.searchParams.set("state", state);
     u.searchParams.set("scope", "read:user");
     u.searchParams.set("allow_signup", "true");
+    if (pick) u.searchParams.set("prompt", "select_account");
     return u.toString();
   }
 

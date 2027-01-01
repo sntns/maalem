@@ -33,6 +33,16 @@ export interface PairingDoc {
   status: "pending" | "approved" | "consumed";
 }
 
+/** A code the browser hands to the desktop app (`desktop-sign-in.ts`). */
+export interface SignInCodeDoc {
+  /** SHA-256 of the code. */
+  hash: string;
+  userId: string;
+  /** The S256 challenge of the app it was made for. */
+  challenge: string;
+  expiresAt: number;
+}
+
 export interface GithubProfile {
   id: number;
   login: string;
@@ -56,6 +66,10 @@ export interface RelayStore {
   /** Takes an approved pairing for good (so its daemon is created once). Returns it, or undefined when it was not approved. */
   consumePairing(code: string): Promise<PairingDoc | undefined>;
 
+  createSignInCode(c: SignInCodeDoc): Promise<void>;
+  /** Takes a code for good: of two callers at the same time, one gets it. Expired ones may still be returned. */
+  takeSignInCode(hash: string): Promise<SignInCodeDoc | undefined>;
+
   createDaemon(d: DaemonDoc): Promise<void>;
   daemonByTokenHash(hash: string): Promise<DaemonDoc | undefined>;
   daemon(id: string): Promise<DaemonDoc | undefined>;
@@ -72,6 +86,7 @@ export class MemoryStore implements RelayStore {
   private users = new Map<string, UserDoc>();
   private pairings = new Map<string, PairingDoc>();
   private daemons = new Map<string, DaemonDoc>();
+  private signInCodes = new Map<string, SignInCodeDoc>();
   private seq = 0;
 
   async upsertGithubUser(p: GithubProfile, now: number): Promise<UserDoc> {
@@ -110,6 +125,16 @@ export class MemoryStore implements RelayStore {
     if (!p || p.status !== "approved") return undefined;
     p.status = "consumed";
     return { ...p };
+  }
+  async createSignInCode(c: SignInCodeDoc) {
+    // those nobody collected, an hour after their end as in MongoDB
+    for (const [hash, old] of this.signInCodes) if (old.expiresAt < c.expiresAt - 3_600_000) this.signInCodes.delete(hash);
+    this.signInCodes.set(c.hash, { ...c });
+  }
+  async takeSignInCode(hash: string) {
+    const c = this.signInCodes.get(hash);
+    this.signInCodes.delete(hash);
+    return c;
   }
   async createDaemon(d: DaemonDoc) {
     this.daemons.set(d.id, { ...d, workspaces: [...d.workspaces] });

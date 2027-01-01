@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { RelayConfig } from "./config.js";
+import { challengeOf } from "./crypto.js";
+import { SIGN_IN_CODE_TTL_MS } from "./desktop-sign-in.js";
 import { GithubOAuth } from "./github.js";
 import { startRelayServer, type RelayServer } from "./server.js";
 import { MemoryStore } from "./store.js";
@@ -24,11 +26,11 @@ beforeAll(() => {
 afterAll(() => gh.stop(true));
 
 const PUBLIC = "http://relay.test";
-function boot(o: { relay?: boolean; uiDir?: string } = {}) {
+function boot(o: { relay?: boolean; uiDir?: string; now?: () => number } = {}) {
   const store = new MemoryStore();
   const config: RelayConfig = { port: 0, publicUrl: PUBLIC, github: { clientId: "cid", clientSecret: "sec" }, sessionSecret: "test-secret", mongoUri: undefined, mongoDb: undefined, ice: { stun: ["stun:relay.test:3478"], relayFallback: o.relay ?? true }, stunPort: 0, ...(o.uiDir ? { uiDir: o.uiDir } : {}) };
   const github = new GithubOAuth({ clientId: "cid", clientSecret: "sec", authorizeUrl: `http://127.0.0.1:${gh.port}/authorize`, tokenUrl: `http://127.0.0.1:${gh.port}/token`, apiUrl: `http://127.0.0.1:${gh.port}` });
-  const server = startRelayServer({ config, store, github });
+  const server = startRelayServer({ config, store, github, ...(o.now ? { now: o.now } : {}) });
   return { server, store, base: `http://127.0.0.1:${server.port}` };
 }
 const setCookie = (r: Response, name: string) => r.headers.getSetCookie().map((c) => c.split(";")[0]!).find((c) => c.startsWith(`${name}=`));
@@ -109,6 +111,107 @@ describe("sign-in with GitHub", () => {
     const id = async (cookie: string) => ((await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as { user: { id: string } }).user.id;
     expect(await id(a.cookie)).toBe(await id(b.cookie));
     expect(await store.user(await id(a.cookie))).toBeDefined();
+    server.stop();
+  });
+});
+
+describe("sign-in of the desktop app from the system's browser", () => {
+  const verifier = "v".repeat(43);
+  const asked = { port: "50123", challenge: challengeOf(verifier), state: "s".repeat(22) };
+  const ask = (base: string, o: Record<string, string> = {}, cookie = "") => fetch(`${base}/auth/desktop?${new URLSearchParams({ ...asked, ...o })}`, { redirect: "manual", headers: { cookie } });
+  const approve = (base: string, cookie: string, o: { origin?: string; fields?: Record<string, string> } = {}) =>
+    fetch(`${base}/auth/desktop`, { method: "POST", redirect: "manual", headers: { cookie, origin: o.origin ?? PUBLIC }, body: new URLSearchParams({ ...asked, ...o.fields }) });
+  const trade = (base: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${base}/auth/desktop/token`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const codeOf = (r: Response) => new URL(r.headers.get("location")!).searchParams.get("code")!;
+
+  test("browser: GitHub, a click, a code to this machine; app: the code becomes its session cookie", async () => {
+    const { server, base } = boot();
+    expect(await (await fetch(`${base}/auth/desktop/token`)).json()).toEqual({ desktopSignIn: 1 });
+    const first = await ask(base);
+    expect(first.status).toBe(302);
+    const back = new URL(first.headers.get("location")!, base).searchParams.get("return")!;
+    const { cb, cookie } = await signIn(base, back);
+    expect(cb.headers.get("location")).toBe(back);
+
+    const consent = await fetch(`${base}${back}`, { redirect: "manual", headers: { cookie } });
+    expect(consent.status).toBe(200); // signed in already, and still nothing goes to the app by itself
+    expect(await consent.text()).toContain("Continue as ana");
+
+    const yes = await approve(base, cookie);
+    expect(yes.status).toBe(303);
+    const to = new URL(yes.headers.get("location")!);
+    expect(to.origin + to.pathname).toBe("http://127.0.0.1:50123/callback");
+    expect([...to.searchParams.keys()].sort()).toEqual(["code", "state"]); // neither a session nor a token
+    expect(to.searchParams.get("state")).toBe(asked.state);
+    expect(yes.headers.getSetCookie()).toEqual([]);
+
+    const done = await trade(base, { code: codeOf(yes), verifier });
+    const session = setCookie(done, "maalem_relay")!;
+    expect(done.headers.getSetCookie().join(";")).toContain("HttpOnly");
+    expect(await done.text()).not.toContain(session.split("=")[1]!);
+    expect(((await (await fetch(`${base}/api/me`, { headers: { cookie: session } })).json()) as { user: { login: string } }).user.login).toBe("ana");
+    server.stop();
+  });
+  test("a code works once, for the app that asked, for a minute", async () => {
+    let t = 1_800_000_000_000;
+    const { server, base } = boot({ now: () => t });
+    const { cookie } = await signIn(base);
+    const code = async () => codeOf(await approve(base, cookie));
+    const refused = async (c: string, v = verifier) => {
+      const r = await trade(base, { code: c, verifier: v });
+      expect(r.status).toBe(400);
+      expect(r.headers.getSetCookie()).toEqual([]);
+    };
+    const once = await code();
+    expect((await trade(base, { code: once, verifier })).status).toBe(200);
+    await refused(once);
+    const stolen = await code();
+    await refused(stolen, "x".repeat(43));
+    await refused(stolen); // spent by the wrong try
+    const late = await code();
+    t += SIGN_IN_CODE_TTL_MS;
+    await refused(late);
+    await refused("n".repeat(43));
+    server.stop();
+  });
+  test("only the hash of the code is stored", async () => {
+    const { server, store, base } = boot();
+    const kept: string[] = [];
+    const create = store.createSignInCode.bind(store);
+    store.createSignInCode = (c) => (kept.push(JSON.stringify(c)), create(c));
+    const { cookie } = await signIn(base);
+    const code = codeOf(await approve(base, cookie));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).not.toContain(code);
+    server.stop();
+  });
+  test("no page of another site approves, nor signs a browser in with its own code", async () => {
+    const { server, base } = boot();
+    const { cookie } = await signIn(base);
+    for (const origin of ["https://evil.test", "http://preview.relay.test", "null"]) expect((await approve(base, cookie, { origin })).status).toBe(403);
+    expect((await fetch(`${base}/auth/desktop`, { method: "POST", redirect: "manual", headers: { cookie }, body: new URLSearchParams(asked) })).status).toBe(403);
+    expect((await approve(base, "")).status).toBe(400); // nobody signed in
+    const code = codeOf(await approve(base, cookie));
+    expect((await trade(base, { code, verifier }, { origin: "https://evil.test" })).status).toBe(403);
+    expect((await trade(base, { code, verifier }, { "content-type": "text/plain" })).status).toBe(403); // what a form can send
+    expect((await trade(base, { code, verifier })).status).toBe(200);
+    server.stop();
+  });
+  test("the code only goes to a port of this machine, for a well-formed question", async () => {
+    const { server, base } = boot();
+    const { cookie } = await signIn(base);
+    const wrong: Record<string, string>[] = [{ port: "80" }, { port: "70000" }, { port: "1@evil.test" }, { challenge: "short" }, { state: "" }, { state: "<script>alert(1)</script>" }];
+    for (const o of wrong) {
+      expect((await ask(base, o, cookie)).status).toBe(400);
+      expect((await approve(base, cookie, { fields: o })).status).toBe(400);
+    }
+    server.stop();
+  });
+  test("another account can be picked; an ordinary sign-in asks nothing more than before", async () => {
+    const { server, base } = boot();
+    const prompt = async (q: string) => new URL((await fetch(`${base}/auth/github${q}`, { redirect: "manual" })).headers.get("location")!).searchParams.get("prompt");
+    expect(await prompt("?switch=1")).toBe("select_account");
+    expect(await prompt("")).toBeNull();
     server.stop();
   });
 });

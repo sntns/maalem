@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { MongoClient, type Collection, type Db } from "mongodb";
 import type { WorkspaceBrief } from "@maalem/protocol";
-import type { DaemonDoc, GithubProfile, PairingDoc, RelayStore, UserDoc } from "./store.js";
+import type { DaemonDoc, GithubProfile, PairingDoc, RelayStore, SignInCodeDoc, UserDoc } from "./store.js";
 
 // Stored documents use `_id` for our ids; the interface exposes `id`.
 type UserRow = Omit<UserDoc, "id"> & { _id: string };
 type DaemonRow = Omit<DaemonDoc, "id"> & { _id: string };
 type PairingRow = Omit<PairingDoc, "code"> & { _id: string };
+// a date, not our usual number: MongoDB only removes by itself what has a date
+type SignInCodeRow = Omit<SignInCodeDoc, "hash" | "expiresAt"> & { _id: string; expiresAt: Date };
 
 const toUser = (r: UserRow): UserDoc => {
   const { _id, ...rest } = r;
@@ -21,13 +23,14 @@ const toPairing = (r: PairingRow): PairingDoc => {
   return { code: _id, ...rest };
 };
 
-/** The service's database: four small collections, indexed for what the service looks up. */
+/** The service's database: five small collections, indexed for what the service looks up. */
 export class MongoStore implements RelayStore {
   private constructor(
     private readonly client: MongoClient,
     private readonly users: Collection<UserRow>,
     private readonly pairings: Collection<PairingRow>,
     private readonly daemons: Collection<DaemonRow>,
+    private readonly signInCodes: Collection<SignInCodeRow>,
   ) {}
 
   /** `dbName` defaults to the one in the URI, else `maalem_relay`. */
@@ -35,12 +38,14 @@ export class MongoStore implements RelayStore {
     const client = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });
     await client.connect();
     const db: Db = client.db(dbName);
-    const s = new MongoStore(client, db.collection<UserRow>("users"), db.collection<PairingRow>("pairings"), db.collection<DaemonRow>("daemons"));
+    const s = new MongoStore(client, db.collection<UserRow>("users"), db.collection<PairingRow>("pairings"), db.collection<DaemonRow>("daemons"), db.collection<SignInCodeRow>("sign_in_codes"));
     await s.users.createIndex({ githubId: 1 }, { unique: true });
     await s.daemons.createIndex({ tokenHash: 1 }, { unique: true });
     await s.daemons.createIndex({ ownerId: 1 });
     // pairings clean themselves up: a day after they expired nobody needs them
     await s.pairings.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 24 * 3600 });
+    // a code that was never collected
+    await s.signInCodes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 3600 });
     return s;
   }
 
@@ -73,6 +78,13 @@ export class MongoStore implements RelayStore {
   async consumePairing(code: string) {
     const r = await this.pairings.findOneAndUpdate({ _id: code, status: "approved" }, { $set: { status: "consumed" } }, { returnDocument: "after" });
     return r ? toPairing(r) : undefined;
+  }
+  async createSignInCode(c: SignInCodeDoc) {
+    await this.signInCodes.insertOne({ _id: c.hash, userId: c.userId, challenge: c.challenge, expiresAt: new Date(c.expiresAt) });
+  }
+  async takeSignInCode(hash: string) {
+    const r = await this.signInCodes.findOneAndDelete({ _id: hash });
+    return r ? { hash: r._id, userId: r.userId, challenge: r.challenge, expiresAt: r.expiresAt.getTime() } : undefined;
   }
   async createDaemon(d: DaemonDoc) {
     const { id, ...rest } = d;

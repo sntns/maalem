@@ -129,3 +129,19 @@ export interface PairStarted {
 /** `POST /api/pair/poll` */
 export const pairPoll = z.object({ code: z.string().min(1).max(20), deviceSecret: z.string().min(10).max(200) });
 export type PairPolled = { status: "pending" } | { status: "expired" } | { status: "approved"; daemonId: string; daemonToken: string };
+
+/**
+ * Signing in the desktop app through the system's browser (RFC 8252, PKCE). `GET /auth/desktop`: what the app puts in the address it
+ * opens there. `port` is the one it listens on, on 127.0.0.1; `challenge` is the SHA-256 (base64url) of the verifier it keeps; `state`
+ * comes back with the code, so the app knows the answer is to its own question.
+ */
+export const desktopSignIn = z.object({
+  port: z.coerce.number().int().min(1024).max(65535),
+  challenge: z.string().regex(/^[\w-]{43}$/),
+  state: z.string().regex(/^[\w-]{16,128}$/),
+});
+export type DesktopSignIn = z.infer<typeof desktopSignIn>;
+/** `POST /auth/desktop/token`: the app trades the code for the session cookie, which only ever travels in `Set-Cookie`. */
+export const desktopExchange = z.object({ code: z.string().regex(/^[\w-]{43}$/), verifier: z.string().regex(/^[\w.~-]{43,128}$/) });
+/** `GET /auth/desktop/token`: what a service that knows this way of signing in answers; an older one says 404. */
+export const DESKTOP_SIGN_IN_VERSION = 1;

@@ -40,6 +40,10 @@ const TEXTS = {
     openInBrowser: "Ouvrir dans mon navigateur",
     reload: "Recharger",
     closePane: "Fermer le volet",
+    signedIn: "Vous êtes connecté",
+    signedInDetail: "Vous pouvez fermer cet onglet et revenir à Maalem.",
+    notSignedIn: "La connexion n'a pas abouti",
+    notSignedInDetail: "Revenez à Maalem et cliquez à nouveau sur la connexion avec GitHub.",
   },
   en: {
     ready: (v: string) => `Maalem ${v} is ready`,
@@ -81,6 +85,10 @@ const TEXTS = {
     openInBrowser: "Open in My Browser",
     reload: "Reload",
     closePane: "Close Pane",
+    signedIn: "You are signed in",
+    signedInDetail: "You can close this tab and go back to Maalem.",
+    notSignedIn: "The sign-in did not go through",
+    notSignedInDetail: "Go back to Maalem and click the GitHub sign-in again.",
   },
 };
 

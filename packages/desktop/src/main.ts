@@ -19,6 +19,7 @@ import { app, BrowserWindow, dialog, Menu, screen, session, shell, systemPrefere
 import { DAEMON_STDIO, STDIN_CONTROL, stopDaemon } from "./daemon-process.js";
 import { actionOf, type Failure, failurePage, NEWER_DATA_EXIT } from "./failure.js";
 import { BROWSER_PARTITION, browserMayGo, browserMayUse, browserTitle, draggedRatio, opensInBrowser, PANE_RATIO, paneChrome, paneLayout, popupStays, type PaneOrder } from "./browser.js";
+import { BrowserSignIn, endPage, signInAsked } from "./sign-in.js";
 import { releasesPage, setupUpdates } from "./updater.js";
 import { windowLook } from "./window-look.js";
 import { texts } from "./texts.js";
@@ -222,15 +223,13 @@ async function signInLocally(base: string) {
 }
 
 /** Asked once per page: the interface it serves decides how the windows look. */
-let look: { base: string; options: Electron.BrowserWindowConstructorOptions } | undefined;
+let look: { base: string; options: Electron.BrowserWindowConstructorOptions; /** With the system's title bar. */ plain: Electron.BrowserWindowConstructorOptions } | undefined;
 async function lookOf(base: string): Promise<Electron.BrowserWindowConstructorOptions> {
   if (look?.base !== base) {
     // with the windows' cookies: the service gives the interface only to who is signed in
     const html = await session.defaultSession.fetch(base, { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), () => "");
-    look = {
-      base,
-      options: { ...DEFAULT_SIZE, title: "Maalem", backgroundColor: "#0a0a0a", ...windowLook(process.platform, html), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } },
-    };
+    const plain = { ...DEFAULT_SIZE, title: "Maalem", backgroundColor: "#0a0a0a", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } };
+    look = { base, plain, options: { ...plain, ...windowLook(process.platform, html) } };
   }
   return look.options;
 }
@@ -323,6 +322,59 @@ async function openWindow(search: string, saved?: SavedWindow): Promise<void> {
   w.on("session-end", () => void (stopping || stopLocalDaemon()));
   load(w, search);
   if (saved?.browser) openPane(w, saved.browser, saved.ratio);
+}
+
+/** Windows that wait for the sign-in, with the page they asked for. */
+const waiting = new Map<Electron.WebContents, string>();
+/** Signing in in the window itself: what remains for a service that does not know the other way, or without a browser. */
+const signingInHere = new Set<Electron.WebContents>();
+const signIn = new BrowserSignIn({
+  fetch: (url, init) => session.defaultSession.fetch(url, init),
+  open: (url) => shell.openExternal(url),
+  page: (ok) => {
+    const t = texts(app.getLocale());
+    return endPage(ok ? t.signedIn : t.notSignedIn, ok ? t.signedInDetail : t.notSignedInDetail);
+  },
+  signedIn: (service) => {
+    for (const [wc, back] of waiting) if (!wc.isDestroyed() && back !== "/") void wc.loadURL(`${service}${back}`);
+    waiting.clear();
+    // the person is in the browser: this is what they wait for
+    if (process.platform === "darwin") app.focus({ steal: true });
+    bringForward(front());
+    afterSignIn(service);
+  },
+});
+
+/** A window on its way to GitHub's sign-in: the system's browser does it. True when the window stays where it is. */
+function signInOutside(wc: Electron.WebContents, url: string): boolean {
+  const asked = signInAsked(url, ownOrigins());
+  if (!asked) return false;
+  waiting.set(wc, asked.back);
+  wc.once("destroyed", () => waiting.delete(wc));
+  void signIn.begin(asked.service).then((outside) => {
+    if (outside || wc.isDestroyed()) return;
+    waiting.delete(wc);
+    signingInHere.add(wc);
+    void wc.loadURL(url);
+  });
+  return true;
+}
+
+/** The windows share the session: all of them were signed out. They were also made for the sign-in page, which has the system's title bar. */
+function afterSignIn(service: string) {
+  if (!appBase || origin() !== service || failing) return;
+  void renewWindows().catch((e: unknown) => console.error("maalem: the windows could not be renewed after the sign-in:", e));
+}
+async function renewWindows() {
+  const before = look?.options.titleBarStyle;
+  look = undefined;
+  if ((await lookOf(appBase!)).titleBarStyle === before) return pages.forEach((w) => load(w, searchOf(urlOf(w), origin()) ?? ""));
+  // a window cannot change its title bar: others take their place
+  saveWindows();
+  const old = pages;
+  pages = [];
+  await openWindows();
+  for (const w of old) w.destroy();
 }
 
 /** For the callers that do not wait: a window that could not open is said, not lost. */
@@ -462,11 +514,25 @@ function harden(wc: Electron.WebContents) {
       openPane(from, url);
       return { action: "deny" };
     }
-    if (URL.canParse(url) && ownOrigins().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look?.options };
+    if (URL.canParse(url) && ownOrigins().includes(new URL(url).origin)) return { action: "allow", overrideBrowserWindowOptions: look?.plain }; // not the interface (pairing a daemon): it makes no room for the buttons
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
+  // the service sends there by itself who opens a page of its own signed out (`/pair`)
+  wc.on("will-redirect", (e) => {
+    if (!e.isMainFrame || !signInOutside(wc, e.url)) return;
+    e.preventDefault();
+    if (!wc.getURL()) void wc.loadURL(new URL(e.url).origin); // a new window would stay blank
+  });
+  wc.on("did-navigate", (_e, url) => {
+    // (a page under `/auth/` says what went wrong: it stays)
+    if (signingInHere.has(wc) && url.startsWith(`${origin()}/`) && !url.startsWith(`${origin()}/auth/`)) {
+      signingInHere.delete(wc);
+      afterSignIn(origin());
+    }
+  });
   wc.on("will-navigate", (e, url) => {
+    if (signInOutside(wc, url)) return e.preventDefault();
     if (!staysInApp(wc.getURL(), url, ownOrigins())) {
       e.preventDefault();
       const from = BrowserWindow.fromWebContents(wc) ?? front();

@@ -7,6 +7,7 @@ import FolderPicker from "./FolderPicker.vue";
 import PageField from "./PageField.vue";
 import PageForm from "./PageForm.vue";
 import PageRow from "./PageRow.vue";
+import RepoPlace from "./RepoPlace.vue";
 import RecipeForm from "./RecipeForm.vue";
 import PageSection from "./PageSection.vue";
 import SettingRow from "./SettingRow.vue";
@@ -34,7 +35,7 @@ const path = ref("");
 const available = computed(() => store.repos.filter((r) => !ws.value.repoIds.includes(r.id)));
 const sessionsOn = (repoId: string) => store.wsSessions.filter((s) => s.mounts.some((m) => m.repoId === repoId)).length;
 // what the repositories' own folders hold is read when the page opens
-watch(() => ws.value.repoIds.join(), () => store.wsRepos.forEach((r) => store.refreshRepo(r.id)), { immediate: true });
+watch(() => store.wsRepos.map((r) => `${r.id}${r.missing ?? ""}`).join(), () => store.wsRepos.forEach((r) => r.missing || store.refreshRepo(r.id)), { immediate: true });
 function repoState(repoId: string): string {
   const files = store.repoFiles[repoId];
   const n = Object.keys(files?.changed ?? {}).length;
@@ -42,6 +43,8 @@ function repoState(repoId: string): string {
   const sessions = sessionsOn(repoId);
   return [sessions ? t("workspaceView.sessionsCount", { count: sessions }, sessions) : "", git].filter(Boolean).join(", ");
 }
+/** The repository whose folder is gone and being given another one: the form takes the place of its row. */
+const placing = ref("");
 function addRepo(what: { path: string } | { repoId: string }) {
   store.addWorkspaceRepo(ws.value.id, what);
   path.value = "";
@@ -54,8 +57,8 @@ function browse(repoId: string) {
 }
 function repoMenu(r: (typeof store.wsRepos)[number]): (MenuItem | false)[] {
   return [
-    { label: t("workspacePage.browse"), icon: FolderSearch, action: () => browse(r.id) },
-    store.isAdmin && { label: t("workspacePage.folderChanges"), icon: GitCompareArrows, action: () => store.showExternal(store.historyAgent) },
+    !r.missing && { label: t("workspacePage.browse"), icon: FolderSearch, action: () => browse(r.id) },
+    !r.missing && store.isAdmin && { label: t("workspacePage.folderChanges"), icon: GitCompareArrows, action: () => store.showExternal(store.historyAgent) },
     { label: t("workspacePage.copyPath"), icon: Copy, action: () => copyText(r.path) },
     { separator: true },
     store.isAdmin && { label: t("workspaceView.removeRepo"), icon: X, danger: true, disabled: sessionsOn(r.id) > 0, ...(sessionsOn(r.id) ? { hint: t("workspaceView.usedBySession") } : {}), action: () => store.removeWorkspaceRepo(ws.value.id, r.id) },
@@ -118,10 +121,14 @@ const others = computed(() => otherSettings(store.settingSchema));
         </PageField>
       </PageForm>
     </template>
-    <PageRow v-for="r in store.wsRepos" :key="r.id" :label="r.name" :menu="repoMenu(r)">
-      <template #hint><span class="block truncate" :title="r.path">{{ shortHome(r.path) }}</span></template>
-      <span class="max-w-40 text-right text-[0.8125rem] text-muted-foreground md:max-w-none">{{ repoState(r.id) }}</span>
-    </PageRow>
+    <template v-for="r in store.wsRepos" :key="r.id">
+      <RepoPlace v-if="r.missing && placing === r.id" :repo="r" @done="placing = ''" />
+      <PageRow v-else :label="r.name" :menu="repoMenu(r)">
+        <template #hint><span class="block truncate" :title="r.path"><span v-if="r.missing" class="text-amber-300">{{ t("repoPlace.gone") }}</span>{{ r.missing ? " " : "" }}{{ shortHome(r.path) }}</span></template>
+        <Button v-if="r.missing && store.isAdmin" size="sm" variant="outline" @click="placing = r.id">{{ t("repoPlace.find") }}</Button>
+        <span v-else class="max-w-40 text-right text-[0.8125rem] text-muted-foreground md:max-w-none">{{ r.missing ? "" : repoState(r.id) }}</span>
+      </PageRow>
+    </template>
   </PageSection>
 
   <PageSection :title="t('workspacePage.sections.start')" place="start">

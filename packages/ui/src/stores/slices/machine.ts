@@ -21,6 +21,10 @@ export function createMachine(d: { send: (m: ClientMessage) => void; rpc: Return
     // the answer repeats the url, so the url is the key
     return rpc.expect<{ repoId?: string; error?: string }>(url, 310_000, { error: t("store.cloneExpired") }, () => send({ t: "repo_clone", url, ...(workspaceId ? { workspaceId } : {}) }));
   }
+  /** Give a repository whose folder is gone another one, or a new clone (admin only). `unsure`: nothing was done, `path` does not look like it. */
+  function relocateRepo(id: string, to: { path?: string; url?: string; anyway?: boolean }) {
+    return rpc.expect<{ path?: string; unsure?: true; error?: string }>(`place:${id}`, 310_000, { error: t("store.cloneExpired") }, () => send({ t: "repo_relocate", id, anyway: false, ...to }));
+  }
   /** Text search in the selected session's worktree, or in a repository's checkout. Resolves with the daemon's answer (an error is in the result). */
   type SearchOptsIn = { id: string; query: string; regex: boolean; caseSensitive: boolean; wholeWord: boolean; include: string; exclude: string };
   function search(scope: { session: string } | { repo: string }, o: Omit<SearchOptsIn, "id">) {
@@ -29,5 +33,5 @@ export function createMachine(d: { send: (m: ClientMessage) => void; rpc: Return
       send("session" in scope ? { t: "search", session: scope.session, id, ...o } : { t: "repo_search", repo: scope.repo, id, ...o }),
     );
   }
-  return { checkAgent, accountHint, cloneRepo, search };
+  return { checkAgent, accountHint, cloneRepo, relocateRepo, search };
 }

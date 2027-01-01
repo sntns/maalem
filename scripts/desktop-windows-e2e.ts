@@ -63,18 +63,27 @@ const file = path.join(profile, "windows.json");
 type Saved = { daemon: string; windows: { search: string; bounds: { x: number; y: number; width: number; height: number } }[] };
 const saved = (): Saved => JSON.parse(readFileSync(file, "utf8")) as Saved;
 const gone = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
-/** In the workspace menu of a page: the line of `name`, by its own button, or the line itself (`plain`). A menu that closed meanwhile is said: a click on what is no longer on the page does nothing. */
+/**
+ * In the workspace menu of a page: the line of `name`, by its own button, or the line itself (`plain`). The menu closes when its window
+ * loses the focus, which moves for a moment after another window closed: it is then opened again, a few times at most. A menu that never
+ * stays is said: a click on what is no longer on the page does nothing.
+ */
 const openFromMenu = (page: Page, name: string, plain = false) => run<string>(page, `(async () => {
   const pause = () => new Promise((r) => setTimeout(r, 400));
-  const there = (el, what) => { if (!el?.isConnected) throw new Error(what + " is not on the page (did the menu close?)"); return el; };
-  document.querySelector(".window-nav-title button[aria-haspopup=menu]").click();
-  await pause();
-  const line = there([...document.querySelectorAll("[role=menu] [data-line]")].find((x) => x.innerText.startsWith(${JSON.stringify(name)})), "the line");
-  line.dispatchEvent(new MouseEvent("mouseenter"));
-  await pause();
-  const button = there(line.querySelectorAll("button")[${plain ? 0 : 1}], "its button"), said = button.innerText.trim();
-  button.click();
-  return said;
+  const lineOf = () => [...document.querySelectorAll("[role=menu] [data-line]")].find((x) => x.innerText.startsWith(${JSON.stringify(name)}));
+  for (let i = 0; i < 5; i++) {
+    if (!document.querySelector("[role=menu]")) document.querySelector(".window-nav-title button[aria-haspopup=menu]").click();
+    await pause();
+    const line = lineOf();
+    line?.dispatchEvent(new MouseEvent("mouseenter"));
+    await pause();
+    const button = line?.querySelectorAll("button")[${plain ? 0 : 1}];
+    if (!button?.isConnected) continue;
+    const said = button.innerText.trim();
+    button.click();
+    return said;
+  }
+  throw new Error("the line is not on the page (the menu does not stay open)");
 })()`, true);
 
 let app: ChildProcess | undefined;

@@ -224,6 +224,8 @@ export const transcriptFr = {
     attachment: "[pièce jointe]",
     importedCut: "Le début de cette conversation n'est pas affiché.",
     importedEnd: "Conversation récupérée. La suite se passe dans Maalem.",
+    foldersMissing: "Dossiers introuvables : {names}",
+    foldersRemade: "Dossiers recréés à partir de leur branche : {names}",
     authRequired: "L'agent demande à être reconnecté (connexion expirée ou absente). Choisissez comment vous connecter :",
     loginStarted: "Connexion lancée sur cette machine : terminez-la dans le navigateur qui s'ouvre.",
     loginDone: "Connecté. La session reprend avec le nouvel accès.",

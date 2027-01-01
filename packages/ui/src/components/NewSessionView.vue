@@ -33,20 +33,22 @@ const preferred = (list: { id: string }[]) => list.find((a) => a.id === store.se
 watch(usable, (list) => { if (!list.some((a) => a.id === agent.value)) agent.value = preferred(list); }, { immediate: true });
 watch(() => store.setting<string>("sessions.defaultAgent"), () => { agent.value = preferred(usable.value); });
 
+/** Those a session can be started on: the others have no folder on the machine any more. */
+const usableRepos = computed(() => store.wsRepos.filter((r) => !r.missing));
 const task = computed(() => store.taskOf(taskId.value || undefined));
 const openTasks = computed(() => store.wsTasks.filter((x) => x.status === "open"));
 // Picking a task preselects its repository scope.
 watch(
-  [() => store.wsRepos, taskId],
+  [usableRepos, taskId],
   () => {
-    const known = new Set(store.wsRepos.map((r) => r.id));
+    const known = new Set(usableRepos.value.map((r) => r.id));
     chosen.value = chosen.value.filter((id) => known.has(id));
-    if (!chosen.value.length) chosen.value = (task.value?.repoIds?.length ? task.value.repoIds : store.wsRepos.map((r) => r.id)).filter((id) => known.has(id));
+    if (!chosen.value.length) chosen.value = (task.value?.repoIds?.length ? task.value.repoIds : usableRepos.value.map((r) => r.id)).filter((id) => known.has(id));
   },
   { immediate: true, deep: true },
 );
 watch([taskId, () => task.value?.repoIds.join()], () => {
-  if (task.value?.repoIds.length) chosen.value = [...task.value.repoIds];
+  if (task.value?.repoIds.length) chosen.value = task.value.repoIds.filter((id) => usableRepos.value.some((r) => r.id === id));
 });
 // `@` in the composer: the chosen repositories' checkouts, read when first asked; named as the session's worktrees will be (a repository's
 // own folder first when there are several)
@@ -140,9 +142,10 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
         {{ t("newSession.noRepos") }}
         <button type="button" class="underline" @click="store.showWorkspace('repos')">{{ t("newSession.addRepo") }}</button>
       </p>
+      <MissingRepos />
       <div class="flex flex-wrap items-center gap-1">
         <div v-if="store.wsRepos.length" role="group" :aria-label="t('newSession.sessionRepos')" class="contents">
-          <button v-for="r in store.wsRepos" :key="r.id" type="button" :class="chip(chosen.includes(r.id))" :aria-pressed="chosen.includes(r.id)" :title="task?.repoIds.includes(r.id) ? `${r.name} ${t('newSession.fromTask')}` : r.name" @click="toggle(r.id)">
+          <button v-for="r in usableRepos" :key="r.id" type="button" :class="chip(chosen.includes(r.id))" :aria-pressed="chosen.includes(r.id)" :title="task?.repoIds.includes(r.id) ? `${r.name} ${t('newSession.fromTask')}` : r.name" @click="toggle(r.id)">
             <FolderGit2 class="size-3.5 shrink-0" /><span class="truncate font-mono">{{ r.name }}</span>
           </button>
         </div>
@@ -151,7 +154,7 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
         <SelectMenu v-if="store.wsRecipes.length" v-model="recipeId" class="h-7 max-w-48" :label="recipe?.description || t('newSession.recipe')" :options="[{ value: '', label: t('newSession.noRecipe') }, ...store.wsRecipes.map((r) => ({ value: r.id, label: r.name }))]" />
         <button type="button" :class="chip(race)" :aria-pressed="race" :title="t('newSession.race')" @click="race = !race"><Swords class="size-3.5" /> {{ t("newSession.raceShort") }}</button>
       </div>
-      <p v-if="store.wsRepos.length && !chosen.length" class="text-xs text-amber-500">{{ t("newSession.noRepoChosen") }}</p>
+      <p v-if="usableRepos.length && !chosen.length" class="text-xs text-amber-500">{{ t("newSession.noRepoChosen") }}</p>
       <input v-if="needsInput" v-model="input" class="h-8 rounded-md border bg-background px-2 text-xs" :placeholder="t('newSession.askInput')" />
       <div v-if="race" class="grid gap-1">
         <div v-for="(r, i) in racers" :key="i" class="flex items-center gap-1">

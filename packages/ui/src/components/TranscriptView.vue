@@ -3,6 +3,7 @@ import { formatTag } from "@/i18n";
 import { openThread } from "@/lib/thread";
 import { useI18n } from "vue-i18n";
 import LinkNotice from "./LinkNotice.vue";
+import MissingFolders from "./MissingFolders.vue";
 import WorkingIndicator from "./WorkingIndicator.vue";
 import Loading from "./Loading.vue";
 import { Brain, CheckCircle2, Circle, ChevronRight, CircleDot, Info, Loader2, MessageCircleMore, X } from "@lucide/vue";
@@ -250,7 +251,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
 <template>
   <div ref="box" class="relative h-full overflow-y-auto overscroll-contain px-4 py-3" @scroll.passive="onScroll" @wheel.passive="scrolledSince" @touchmove.passive="scrolledSince" @pointerdown="scrolledSince" @keydown="scrolledSince">
     <Loading v-if="store.loading && (store.loading.step === 'events' || !store.transcript.length)" :label="loadingLabel" :progress="loadingProgress" />
-    <p v-else-if="!store.transcript.length" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
+    <p v-else-if="!store.transcript.length && !store.selected?.missing" class="text-sm text-muted-foreground">{{ t("transcriptView.empty") }}</p>
     <div v-show="store.loading?.step !== 'events'" ref="content" class="mx-auto flex max-w-3xl flex-col gap-3.5">
       <div v-if="tail.hiddenTurns" class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{{ t("transcriptView.hiddenTurns", { count: tail.hiddenTurns }) }}</span>
@@ -328,6 +329,7 @@ const planIcon = (s: string) => (s === "completed" ? CheckCircle2 : s === "in_pr
           </div>
         </template>
       </template>
+      <MissingFolders v-if="store.selected?.missing" :key="store.selected.id" :session="store.selected" :missing="store.selected.missing" />
       <LinkNotice v-if="store.linkHealth.state !== 'ok'" :health="store.linkHealth" />
       <WorkingIndicator v-else-if="working" :since="turnStart" />
       <p v-else-if="waits" class="flex items-baseline gap-2 text-[0.8125rem] text-muted-foreground"><span :class="cn('size-[7px] shrink-0 self-center rounded-full', TONE_CLASS.working.dot)" aria-hidden="true" />{{ waits }}</p>

@@ -3,6 +3,7 @@ import { computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import FileTab from "./FileTab.vue";
 import SideColumn from "./SideColumn.vue";
+import MissingRepos from "./MissingRepos.vue";
 import SidebarRepos from "./SidebarRepos.vue";
 import { isMobile } from "@/lib/mobile";
 import { useEditor } from "@/stores/editor";
@@ -25,13 +26,13 @@ function pick(repo: string, path: string, line?: number) {
   store.view = { kind: "repos", repo, path };
 }
 // a terminal or an editor changes these folders without a word: read again each time the page opens
-watch(() => store.wsRepos.map((r) => r.id).join(), () => store.wsRepos.forEach((r) => store.refreshRepo(r.id)), { immediate: true });
+watch(() => store.wsRepos.map((r) => r.id).join(), () => store.wsRepos.forEach((r) => r.missing || store.refreshRepo(r.id)), { immediate: true });
 </script>
 
 <template>
   <div class="flex h-full min-h-0">
     <SideColumn name="repos" :width="288">
-      <template #side><div v-if="!isMobile || !file" class="flex min-h-0 flex-1 flex-col pt-3"><SidebarRepos only="repos" :pick="pick" /></div></template>
+      <template #side><div v-if="!isMobile || !file" class="flex min-h-0 flex-1 flex-col pt-3"><MissingRepos class="mx-3 mb-3 shrink-0" /><SidebarRepos only="repos" :pick="pick" /></div></template>
       <FileTab v-if="file" :key="`${file.repo}:${file.path}`" scope="repo" :owner="file.repo" :path="file.path" :pick="pick" />
       <p v-else-if="!isMobile && store.wsRepos.length" class="m-auto max-w-80 p-6 text-center text-[0.8125rem] leading-relaxed text-muted-foreground">{{ t("workspacePage.pickAFile") }}</p>
     </SideColumn>

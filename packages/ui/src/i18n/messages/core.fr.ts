@@ -58,6 +58,7 @@ export const coreFr = {
     mute: "Aucun son du micro",
   },
   composer: {
+    stranded: "Les dossiers de cette session sont introuvables",
     busy: "L’agent travaille… votre message sera mis en file d'attente",
     resume: "Envoyer un message reprend la session…",
     ask: "Demandez quelque chose à l’agent… (/ pour les commandes, {'@'} pour un fichier)",

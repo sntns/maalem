@@ -370,6 +370,12 @@ export function buildTranscript(events: SessionEvent[], { foreign = false, whole
       case "error":
         out.push({ kind: "note", key, text: String(d.message), tone: "error" });
         break;
+      case "folders_missing": // why, and what to do, is at the end of the conversation as long as it is so
+        out.push({ kind: "note", key, text: t("transcriptLib.foldersMissing", { names: ((d.folders ?? []) as { name?: unknown }[]).map((f) => String(f.name)).join(", ") }), tone: "warn" });
+        break;
+      case "folders_remade":
+        out.push({ kind: "note", key, text: t("transcriptLib.foldersRemade", { names: ((d.names ?? []) as unknown[]).join(", ") }) });
+        break;
       case "auth_required": {
         const methods = Array.isArray(d.methods) ? (d.methods as { id?: unknown; name?: unknown }[]).filter((m) => typeof m.id === "string").map((m) => ({ id: String(m.id), name: String(m.name ?? m.id) })) : [];
         out.push({ kind: "note", key, text: t("transcriptLib.authRequired"), tone: "warn", action: "login", logins: methods });

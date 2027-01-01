@@ -226,6 +226,8 @@ export const transcriptEn: typeof transcriptFr = {
     attachment: "[attachment]",
     importedCut: "The beginning of this conversation is not shown.",
     importedEnd: "Recovered conversation. What follows happens in Maalem.",
+    foldersMissing: "Folders not found: {names}",
+    foldersRemade: "Folders made again from their branch: {names}",
     authRequired: "The agent asks to be signed in again (the login expired or is missing). Choose how to sign in:",
     loginStarted: "Login started on this machine: finish it in the browser that opens.",
     loginDone: "Signed in. The session continues with the new access.",

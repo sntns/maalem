@@ -35,7 +35,7 @@ const places = computed<Place[]>(() => {
     const id = store.selectedId;
     return id ? [{ key: id, label: "", open: (p, l) => editor.openSessionFile(id, p, l), files: store.files[id] ?? [], run: (o) => store.search({ session: id }, o) }] : [];
   }
-  return store.wsRepos.map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p, l) => (props.pick ? props.pick(r.id, p, l) : editor.openRepoFile(r.id, p, l)), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
+  return store.wsRepos.filter((r) => !r.missing).map((r) => ({ key: r.id, label: store.wsRepos.length > 1 ? r.name : "", open: (p, l) => (props.pick ? props.pick(r.id, p, l) : editor.openRepoFile(r.id, p, l)), files: store.repoFiles[r.id]?.files ?? [], run: (o) => store.search({ repo: r.id }, o) }));
 });
 
 const active = computed(() => query.value.trim().length > 0);

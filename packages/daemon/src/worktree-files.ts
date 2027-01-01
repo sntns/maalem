@@ -1,6 +1,7 @@
 import path from "node:path";
 import { listCheckout, readConfined, type CheckoutFiles } from "./browse.js";
 import { diffAgainstBase, statusShort, type Worktree } from "./git.js";
+import { isGone } from "./missing-folders.js";
 import { pendingDiff, pendingOf } from "./review-diff.js";
 import { MAX_HITS, searchCheckout, type SearchOpts } from "./search.js";
 
@@ -42,6 +43,11 @@ export class WorktreeFiles {
     return abs;
   }
 
+  /** Those that can be read: what is gone is told by the session itself (`missing`), not by an error for each thing asked of it. */
+  private there(): Mount[] {
+    return this.mounts.filter((m) => !isGone(m));
+  }
+
   private qualify(m: Mount): (f: string) => string {
     const multi = this.mounts.length > 1;
     return (f) => (multi ? `${m.name}/${f}` : f);
@@ -49,7 +55,7 @@ export class WorktreeFiles {
 
   /** Tracked + untracked (not ignored) files of every worktree; `changed`: what the default branch does not have, as `diff` says it. */
   async list(): Promise<CheckoutFiles> {
-    const lists = await Promise.all(this.mounts.map(async (m) => {
+    const lists = await Promise.all(this.there().map(async (m) => {
       const { from, only } = await pendingOf(m).catch(() => ({ from: m.base, only: undefined }));
       return listCheckout(m.dir, from, this.qualify(m), only && new Set(only));
     }));
@@ -58,7 +64,7 @@ export class WorktreeFiles {
 
   /** Text search in the worktree(s). */
   async search(o: SearchOpts) {
-    const parts = await Promise.all(this.mounts.map((m) => searchCheckout(m.dir, o, this.qualify(m))));
+    const parts = await Promise.all(this.there().map((m) => searchCheckout(m.dir, o, this.qualify(m))));
     const hits = parts.flatMap((p) => p.hits);
     return { hits: hits.slice(0, MAX_HITS), truncated: hits.length > MAX_HITS || parts.some((p) => p.truncated), error: parts.find((p) => p.error)?.error };
   }
@@ -75,7 +81,7 @@ export class WorktreeFiles {
    */
   async diff(scope: "pending" | "all" = "pending"): Promise<{ mount: string; diff: string; status: string }[]> {
     return Promise.all(
-      this.mounts.map(async (m) => {
+      this.there().map(async (m) => {
         const [diff, status] = await Promise.all([scope === "all" ? diffAgainstBase(m) : pendingDiff(m), statusShort(m)]);
         return { mount: m.name, diff, status };
       }),

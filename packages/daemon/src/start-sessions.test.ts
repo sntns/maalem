@@ -10,7 +10,7 @@ const task = (o: Partial<TaskInfo> = {}): TaskInfo => ({ id: "t1", title: "T", d
 const recipe = (o: Partial<Recipe> = {}): Recipe => ({ id: "rc", workspaceId: "w1", name: "Fix", createdAt: 1, ...o });
 const provider = (o: object = {}) => ({ id: "x", label: "X", launch: () => ({ command: "x", args: [] }), ...o });
 
-const deps = (o: { tasks?: TaskInfo[]; recipes?: Recipe[]; provider?: PlanDeps["provider"] } = {}): PlanDeps => ({
+const deps = (o: { tasks?: TaskInfo[]; recipes?: Recipe[]; provider?: PlanDeps["provider"]; gone?: string[] } = {}): PlanDeps => ({
   tasks: () => o.tasks ?? [task()],
   repos: () => [repo("a"), repo("b"), repo("c")],
   recipes: () => o.recipes ?? [],
@@ -20,6 +20,7 @@ const deps = (o: { tasks?: TaskInfo[]; recipes?: Recipe[]; provider?: PlanDeps["
   },
   registerRepo: async (p) => repo(p.split("/").pop()!),
   defaultRepo: "",
+  isThere: (r) => !o.gone?.includes(r.id),
   provider: (id) => (id === "claude-code" || id === "other" ? (provider({ id }) as never) : undefined),
   ...(o.provider ? { provider: o.provider } : {}),
 });
@@ -49,6 +50,10 @@ describe("planStart", () => {
     await expect(planStart(req({}), member, deps())).rejects.toThrow("choose a workspace");
     await expect(planStart(req({ taskId: "t1", workspaceId: "w2" }), member, deps({ tasks: [task()] }))).rejects.toThrow("unknown workspace");
     await expect(planStart(req({ workspaceId: "w1", agent: "ghost" }), member, deps())).rejects.toThrow('unknown agent "ghost"');
+  });
+  test("a repository whose folder is gone is named, with where it was; the others can still be worked on", async () => {
+    await expect(planStart(req({ workspaceId: "w1" }), member, deps({ gone: ["b"] }))).rejects.toThrow(/the folder of "b" is not on this machine any more \(.*b\)/);
+    expect((await planStart(req({ workspaceId: "w1", repoIds: ["a"] }), member, deps({ gone: ["b"] }))).repos.map((r) => r.id)).toEqual(["a"]);
   });
   test("an agent that says it is unavailable is refused with its reason", async () => {
     const d = deps({ provider: () => provider({ availability: async () => ({ ok: false, reason: "not signed in" }) }) as never });

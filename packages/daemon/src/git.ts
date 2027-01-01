@@ -14,7 +14,11 @@ export const setHookGuard = (guard: (cwd: string) => boolean) => void (noHooks =
 export const hookArgs = (cwd: string): string[] => (noHooks(cwd) ? ["-c", "core.hooksPath=/dev/null"] : []);
 
 export async function git(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
-  const { stdout } = await execFileP("git", [...hookArgs(cwd), ...args], { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) });
+  const { stdout } = await execFileP("git", [...hookArgs(cwd), ...args], { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) }).catch((err: NodeJS.ErrnoException) => {
+    // a working folder that is gone fails as if git itself were: "ENOENT: no such file or directory, posix_spawn 'git'"
+    if (err.code === "ENOENT" && !existsSync(cwd)) throw new Error(`the folder ${cwd} is not on this machine any more`, { cause: err });
+    throw err;
+  });
   return stdout;
 }
 

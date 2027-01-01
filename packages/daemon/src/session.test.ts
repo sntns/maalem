@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ApprovalRule } from "@maalem/protocol";
@@ -69,6 +69,66 @@ describe("Session lifecycle", () => {
     expect(existsSync(s.mounts[0]!.dir)).toBe(true);
     expect(kinds(s)).toEqual(expect.arrayContaining(["worktree", "confinement", "initialized", "session_created", "mode"]));
     expect(s.events.map((e) => e.seq)).toEqual(s.events.map((_, i) => i + 1));
+  });
+
+  test("a session whose folder is gone says so, and goes on once a person has it made again", async () => {
+    const s = await start();
+    await s.suspend();
+    const { dir } = s.mounts[0]!;
+    rmSync(dir, { recursive: true });
+    expect(s.summary()).toMatchObject({ resumable: false, missing: [{ name: "app", why: "worktree", dir }] });
+    await expect(s.resume()).rejects.toThrow("its folder for \"app\" is missing");
+    expect(existsSync(dir)).toBe(false); // nothing is made by itself
+    expect(kinds(s).at(-1)).toBe("folders_missing");
+    expect(s.state).toBe("suspended"); // to be read: nothing failed
+    await expect(s.resume()).rejects.toThrow("is missing");
+    expect(kinds(s).filter((k) => k === "folders_missing")).toHaveLength(1); // not said again
+    expect(await s.diff()).toEqual([]);
+    expect(kinds(s)).not.toContain("error");
+    await s.remakeFolders("tester");
+    expect(s.summary().missing).toBeUndefined();
+    expect(s.events.find((e) => e.kind === "folders_remade")!.data).toMatchObject({ names: ["app"], moved: false, by: "tester" });
+    await s.resume();
+    expect(s.state).toBe("idle");
+  });
+
+  test("made again elsewhere (another machine's folders), the agent gets a copy of its conversation there, and a restart knows it", async () => {
+    const s = await start();
+    await s.suspend();
+    await waitFor("the agent's exit in the log", () => kinds(s).includes("agent_exit"));
+    const { dir } = s.mounts[0]!;
+    rmSync(dir, { recursive: true });
+    writeFileSync(path.join(root, "file"), ""); // nothing can be made under a file, as under a home that is not on this machine
+    const old = path.join(root, "file", "x");
+    store.sessions.moveFolders(s.id, old, [{ name: "app", dir: old }]);
+    const asked: string[] = [];
+    const before = services.agentFor;
+    services.agentFor = (id) => ({ ...before(id)!, history: { prepare: async (from: string, cwd: string) => (asked.push(from, cwd), "copy-1") } }) as never;
+    const row = () => store.sessions.listSessions().find((r) => r.id === s.id)!;
+    const was = row().acp_session_id!;
+    try {
+      const back = Session.restore(row(), store, services);
+      await back.remakeFolders("tester");
+      const at = back.cwd;
+      expect(realpathSync(at)).toBe(realpathSync(dir)); // macOS hides /private behind /var
+      expect(asked).toEqual([was, at]);
+      expect(row()).toMatchObject({ cwd: at, worktree_dir: at, acp_session_id: "copy-1" });
+      expect(store.sessions.listMounts(s.id)[0]!.worktree_dir).toBe(at);
+      Session.restore(row(), store, services);
+      expect(row().acp_session_id).toBe("copy-1"); // the log agrees: nothing is put back
+    } finally {
+      services.agentFor = before;
+    }
+  });
+
+  test("a folder that cannot be made again tells why", async () => {
+    const s = await start();
+    await s.suspend();
+    rmSync(s.mounts[0]!.dir, { recursive: true });
+    execFileSync("git", ["-C", repo, "worktree", "prune"]);
+    execFileSync("git", ["-C", repo, "branch", "-q", "-D", s.mounts[0]!.branch]);
+    await expect(s.remakeFolders("tester")).rejects.toThrow("cannot go on");
+    expect(s.summary().missing).toMatchObject([{ why: "branch" }]);
   });
 
   test("a prompt runs a turn: working, then idle, with the title taken from the prompt", async () => {

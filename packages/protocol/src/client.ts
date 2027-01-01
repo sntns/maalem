@@ -106,6 +106,11 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("account_hint"), id: z.string().min(1).max(100) }),
   /** Clone a remote repository into the daemon's data folder and register it; with `workspaceId`, add it to that workspace (admin). */
   z.object({ t: z.literal("repo_clone"), url: z.string().trim().min(1).max(500), workspaceId: z.string().optional() }),
+  /**
+   * A registered repository whose folder is gone goes on in another one (admin): `path` on the daemon's machine, or `url`, cloned first.
+   * Answered with `repo_relocated`. `anyway`: the person confirmed a folder that does not look like the same repository.
+   */
+  z.object({ t: z.literal("repo_relocate"), id: z.string().min(1).max(100), path: z.string().trim().min(1).max(2000).optional(), url: z.string().trim().min(1).max(500).optional(), anyway: z.boolean().default(false) }),
   /** Repository registry. A repo is registered once and reused by any number of sessions and tasks. */
   /** Browse a registered repository as it is on disk (its own checkout), without any session. Read-only. */
   z.object({ t: z.literal("repo_files"), repo: z.string() }),
@@ -268,6 +273,8 @@ export const ClientMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("prompt_now"), session: sessionId, id: z.string().min(1).max(100) }),
   /** Restart the agent of a suspended/failed session and restore its context. */
   z.object({ t: z.literal("resume"), session: sessionId }),
+  /** Make the missing worktrees of a session again, on their branches, then resume it (see the `folders_missing` event). */
+  z.object({ t: z.literal("session_folders"), session: sessionId }),
   /** Admins: sign the session's agent in again by running the login method it advertised (see the `auth_required` event). */
   z.object({ t: z.literal("agent_login"), session: sessionId, method: z.string().min(1).max(100) }),
   z.object({ t: z.literal("diff"), session: sessionId }),

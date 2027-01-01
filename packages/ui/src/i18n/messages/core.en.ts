@@ -59,6 +59,7 @@ export const coreEn: typeof coreFr = {
     mute: "No sound from the microphone",
   },
   composer: {
+    stranded: "This session's folders are missing",
     busy: "The agent is working… what you send is queued",
     resume: "Sending a message resumes the session…",
     ask: "Ask the agent something… (/ for commands, {'@'} for a file)",

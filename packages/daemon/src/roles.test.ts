@@ -108,6 +108,8 @@ describe("a member", () => {
   test("cannot touch someone else's session, open a folder of the machine or make a workspace", async () => {
     const refused: [object, string][] = [
       [{ t: "session_config", session, configId: "mode", value: "bypassPermissions" }, "only an admin"],
+      [{ t: "session_folders", session }, "only the person who started"],
+      [{ t: "repo_relocate", id: repoId, path: root }, "only an admin"],
       [{ t: "close", session }, "only the person who started"],
       [{ t: "close", session, remove: true }, "only the person who started"],
       [{ t: "session_task", session, taskId: null }, "only the person who started"],

@@ -15,7 +15,7 @@ beforeEach(() => {
   sent.length = 0;
   for (const k of Object.keys(store)) delete store[k];
   Object.assign(store, {
-    connected: true, isAdmin: true, attention: [], elsewhere: [], pendingHandoffs: [], events: {}, wsTasks: [],
+    connected: true, isAdmin: true, attention: [], elsewhere: [], pendingHandoffs: [], events: {}, wsTasks: [], wsRepos: [],
     wsSessions: [session("a"), session("b", { parentId: "a", state: "working" })],
     outside: { b: [{ dir: "/w/side", name: "side", mount: "app", files: 3 }] },
     diffs: { a: [{ path: "x", diff: "--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-old\n+new\n+more\n" }] },

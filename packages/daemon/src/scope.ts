@@ -75,6 +75,7 @@ export function scopeMessage(msg: ServerMessage, scope: string | undefined, look
     case "agent_check_result":
     case "account_hint": // only ever a reply to the admin who asked
     case "clone_result":
+    case "repo_relocated": // only ever a reply to the admin who asked
     case "created":
     case "search_result":
     case "dir_list":

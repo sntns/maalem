@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { KeyRound } from "@lucide/vue";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,11 +19,13 @@ async function submit() {
 
 <template>
   <div class="grid h-full place-items-center overflow-y-auto p-6">
-    <form class="flex w-full max-w-sm flex-col gap-3 rounded-lg border bg-card p-6" @submit.prevent="submit">
-      <div class="flex items-center gap-2"><KeyRound class="size-5" /><h1 class="text-lg font-semibold tracking-tight">Maalem</h1></div>
-      <i18n-t keypath="login.intro" tag="p" class="text-sm text-muted-foreground"><template #file><code>owner.token</code></template></i18n-t>
-      <Input v-model="token" type="password" autocomplete="off" placeholder="mlm_…" class="font-mono text-xs" autofocus />
-      <p v-if="store.loginError" class="text-sm text-red-400">{{ store.loginError }}</p>
+    <form class="flex w-full max-w-sm flex-col gap-4" @submit.prevent="submit">
+      <h1 class="text-[1.3125rem] font-semibold tracking-tight">{{ t("login.title") }}</h1>
+      <label class="flex flex-col gap-1.5 text-sm">{{ t("login.token") }}
+        <Input v-model="token" type="password" autocomplete="off" placeholder="mlm_…" class="font-mono text-xs" autofocus />
+      </label>
+      <p v-if="store.loginError" class="text-sm text-red-400" role="alert">{{ store.loginError }}</p>
+      <i18n-t v-else keypath="login.intro" tag="p" class="text-[0.8125rem] leading-normal text-muted-foreground"><template #file><code>owner.token</code></template></i18n-t>
       <Button type="submit" :disabled="busy || !token.trim()">{{ t("login.submit") }}</Button>
     </form>
   </div>

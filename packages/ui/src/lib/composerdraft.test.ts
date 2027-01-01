@@ -85,3 +85,10 @@ describe("drafts of deleted sessions", () => {
     expect(listWorkspace([])).toBeUndefined();
   });
 });
+
+it("spaces and empty lines are not a draft: neither stored nor given back", async () => {
+  const { parseDraft, serializeDraft } = await import("./composerdraft");
+  expect(serializeDraft({ text: "  \n\n ", pastes: [] })).toBeNull();
+  expect(parseDraft(JSON.stringify({ text: "  \n\n ", pastes: [] }))).toBeUndefined();
+  expect(parseDraft(JSON.stringify({ text: " a\n", pastes: [] }))?.text).toBe(" a\n");
+});

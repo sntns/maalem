@@ -73,6 +73,9 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
 export const heldBesides = (handoffs: HandoffInfo[], items: AttentionItem[]): HandoffInfo[] =>
   handoffs.filter((h) => h.status === "pending" && !items.some((i) => i.kind === "handoff" && i.sessionId === waitsUnder(h)));
 
+/** How many things wait on the person in this workspace: what the Overview lists under "to decide", and the number beside its name. */
+export const decisions = (handoffs: HandoffInfo[], items: AttentionItem[]): number => items.filter((i) => i.kind !== "done").length + heldBesides(handoffs, items).length;
+
 /** One thing waiting where the page does not look: on another machine, or in another workspace. */
 export interface ElsewhereItem extends AttentionItem {
   daemon: string;
@@ -104,11 +107,6 @@ export function elsewhereItems(
 
 /** Something waits on the person that is not on screen: in another session (`shown` = the one on screen), or elsewhere. A turn that ended does not wait. */
 export const waitsAway = (here: AttentionItem[], elsewhere: AttentionItem[], shown?: string): boolean => [...here.filter((i) => i.sessionId !== shown), ...elsewhere].some((i) => i.kind !== "done");
-
-/** How many of each kind, most urgent first: the summary of what happened while the person was away. */
-export function attentionCounts(items: AttentionItem[]): [AttentionKind, number][] {
-  return (Object.keys(ORDER) as AttentionKind[]).map((k): [AttentionKind, number] => [k, items.filter((i) => i.kind === k).length]).filter(([, n]) => n > 0);
-}
 
 /** The two answers that can be given from a list, without reading the whole request: once, never "always". */
 export function quickAnswers(ask: PendingAsk | undefined): { allow?: string; reject?: string } {

@@ -22,11 +22,12 @@ import SessionPalette from "@/components/SessionPalette.vue";
 import SessionPanel from "@/components/SessionPanel.vue";
 import NavColumn from "@/components/NavColumn.vue";
 import ShowColumn from "@/components/ShowColumn.vue";
-import StatusBar from "@/components/StatusBar.vue";
 import MobileNav from "@/components/MobileNav.vue";
 import MobileSession from "@/components/MobileSession.vue";
 import { isMobile, mobileDetail } from "@/lib/mobile";
 import { useAppBackLayers } from "@/lib/backlayers";
+import LinkNotice from "@/components/LinkNotice.vue";
+import { composerShown } from "@/lib/linkplace";
 import { covered, lightbox } from "@/lib/lightbox";
 import { activate, navShown, overviewTabs, toggleNav } from "@/lib/activity";
 import { columnWidth, escapeRestoresPane } from "@/lib/layout";
@@ -52,7 +53,8 @@ watchTurnReview();
 const { t } = useI18n();
 const reloadPage = () => location.reload();
 // the interface language follows the user setting (`auto` = the browser's)
-watch(() => store.setting<string>("ui.language"), (l) => setLocale(l), { immediate: true });
+// not before the daemon gave the settings: the default would replace the language kept for the pages before sign-in
+watch(() => (store.settingSchema.length && store.connected ? store.setting<string>("ui.language") : undefined), (l) => l !== undefined && setLocale(l), { immediate: true });
 const editor = useEditor();
 useAppBackLayers();
 const closeLightbox = (e: KeyboardEvent) => e.key === "Escape" && (lightbox.value = null);
@@ -276,8 +278,9 @@ function leavePage() {
       </ResizablePanel>
     </ResizablePanelGroup>
     </div>
-    <StatusBar v-if="store.isRemote" />
     </div>
+    <!-- a page without a message field (see lib/linkplace.ts); before the first workspaces, WorkspaceGate says it -->
+    <LinkNotice v-if="store.auth === 'ready' && !composerShown && (store.workspacesLoaded || store.view.kind === 'settings')" class="pointer-events-none fixed bottom-20 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full border bg-popover px-3.5 py-1.5 shadow-lg md:bottom-5" />
     <!-- a picture shown large: scroll to look around, click to close -->
     <div v-if="lightbox" class="fixed inset-0 z-[60] overflow-auto bg-black/90 p-2" role="dialog" :aria-label="t('artifacts.image')" @click="lightbox = null">
       <img :src="lightbox" alt="" class="m-auto max-w-none md:max-w-full" />

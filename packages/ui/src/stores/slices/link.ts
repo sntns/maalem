@@ -101,7 +101,7 @@ export function createLink(d: {
     else if (verdict === "reload") location.reload();
     // "wait": the person is typing; asked again within a minute
   }
-  /** How the page reaches its daemon, and the name to show for it; nothing for the machine's own daemon (the status bar stays hidden). */
+  /** How the page reaches its daemon, and the name to show for it; nothing for the machine's own daemon (nothing is said of it). */
   const route = ref<Route>();
   const remoteName = ref("");
   const viaRelayService = ref(false);
@@ -115,6 +115,7 @@ export function createLink(d: {
   function connect() {
     const viaDaemon = chosenDaemon();
     rtc = undefined;
+    route.value = undefined; // the path of the daemon left, if any, says nothing of this one
     viaRelayService.value = !!viaDaemon;
     currentDaemon.value = viaDaemon;
     remoteName.value = (viaDaemon && relay.value?.daemons.find((d) => d.id === viaDaemon)?.name) || location.host;

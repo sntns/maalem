@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { HandoffInfo } from "@maalem/protocol";
 import { computed, toRaw, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import Counts from "./Counts.vue";
@@ -35,7 +36,12 @@ const waiting = computed(() => store.attention.filter((i) => i.kind !== "done"))
 const besides = computed(() => heldBesides(store.pendingHandoffs, store.attention));
 const answers = (i: AttentionItem) => (i.kind === "approval" ? quickAnswers(i.ask) : {});
 const handoffOf = (i: AttentionItem) => (i.kind === "handoff" ? store.pendingHandoffs.find((h) => waitsUnder(h) === i.sessionId) : undefined);
-const proposal = (i: AttentionItem) => ((h) => (h ? requestSaid(h) : ""))(handoffOf(i));
+const proposal = (i: AttentionItem) => ((h) => (h ? told(h) : ""))(handoffOf(i));
+/** The request itself: a message's own text, else what it asks for. */
+const told = (h: HandoffInfo) => (h.kind === "message" ? `« ${h.text.split("\n").find((l) => l.trim())?.trim() ?? ""} »` : requestSaid(h));
+/** What is asked, after the session's name. */
+const waits = (kind: AttentionItem["kind"], count: number, h?: HandoffInfo) =>
+  h?.kind === "message" && count === 1 ? t("overview.waits.message", { to: store.sessionLabel(h.to) }) : t(`overview.waits.${kind}`, { count }, count);
 
 /** Where it is dealt with: a pull request in its tab, the rest where the store says. */
 function see(i: AttentionItem) {
@@ -57,14 +63,14 @@ const calls = computed(() => {
   const logs = toRaw(store.events);
   return new Map(store.wsSessions.filter(atWork).map((s) => [s.id, doing(toRaw(logs[s.id] ?? []), [s.cwd])]));
 });
-const askedOf = byLog(lastAsked), hasTurns = byLog((events) => events.some((e) => e.kind === "turn_changes"));
+const askedOf = byLog(lastAsked);
 const rows = computed(() =>
   sessionTree(railSessions(store.wsSessions)).map(({ session: s, depth }) => {
     const item = store.attention.find((a) => a.sessionId === s.id);
     const events = store.events[s.id] ?? [];
     const unread = store.unreadTurnsOf(s);
     const now = Math.max(beat.value, Date.now());
-    const line = sessionLine(s, { ...(item ? { item } : {}), span: store.spanOf(s), unread, now });
+    const line = sessionLine(s, { ...(item ? { item } : {}), span: store.spanOf(s), unread: 0, now }); // the turns to read have their own place
     const call = item?.kind !== "approval" ? (calls.value.get(s.id) ?? "") : "";
     const parent = depth ? parentOf(s, store.wsSessions) : undefined;
     const asked = parent ? "" : askedOf(s.id, events);
@@ -75,7 +81,6 @@ const rows = computed(() =>
       now: call || line, since: call ? line : "", said: sessionSaid(s, item),
       elsewhere: (store.outside[s.id] ?? []).reduce((n, w) => n + w.files, 0), folders: (store.outside[s.id] ?? []).map((w) => w.dir).join("\n"),
       changes, nothing: !!changes && !changes.adds && !changes.dels,
-      read: !unread && hasTurns(s.id, events),
       checks: checksSaid(store.checkStateOf(s)),
       pull: currentPull(s), morePulls: Math.max(0, openPulls(s).length - 1),
     };
@@ -90,7 +95,8 @@ watch(
   (ids) => { for (const id of ids) if (!asked.has(id)) { asked.add(id); store.send({ t: "diff", session: id }); } },
   { immediate: true },
 );
-const NOW: Record<string, string> = { waiting: TONE_CLASS.waiting.text, error: TONE_CLASS.error.text, done: TONE_CLASS.done.text, working: "", idle: "text-muted-foreground" };
+/** What waits is said above, in its colour, and by the dot: here only the work in progress stands out. */
+const nowClass = (tone: string) => (tone === "working" ? "" : "text-muted-foreground");
 const CHECK: Record<string, string> = { good: "text-emerald-400", bad: "text-red-400", quiet: "text-muted-foreground" };
 const TH = "px-4 py-2 text-left text-xs font-normal text-muted-foreground";
 const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
@@ -103,7 +109,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
       <div v-for="i in waiting" :key="i.sessionId" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
         <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', i.kind === 'error' ? TONE_CLASS.error.dot : TONE_CLASS.waiting.dot)" aria-hidden="true" />
         <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="i.ask?.title ?? proposal(i)">
-          <b class="font-semibold">{{ i.title }}</b> <template v-if="!mergeOf(i)">{{ t(`overview.waits.${i.kind}`, { count: i.count }, i.count) }}</template>
+          <b class="font-semibold">{{ i.title }}</b> <template v-if="!mergeOf(i)">{{ waits(i.kind, i.count, handoffOf(i)) }}</template>
           <code v-if="i.ask?.title" class="ml-1 font-mono text-xs">{{ i.ask.title }}</code><span v-else-if="proposal(i)" :class="mergeOf(i) ? '' : 'ml-1 text-muted-foreground'">{{ proposal(i) }}</span>
         </p>
         <span class="flex shrink-0 gap-2 max-md:ml-auto">
@@ -115,7 +121,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
       </div>
       <div v-for="h in besides" :key="h.id" class="flex min-h-[3.25rem] items-center gap-2.5 px-4 py-2 max-md:flex-wrap max-md:items-start max-md:py-3">
         <span :class="cn('size-[7px] shrink-0 rounded-full max-md:mt-[7px]', TONE_CLASS.waiting.dot)" aria-hidden="true" />
-        <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="requestSaid(h)"><b class="font-semibold">{{ store.sessions.find((s) => s.id === waitsUnder(h))?.title ?? h.from }}</b> {{ t("overview.waits.handoff", { count: 1 }, 1) }} <span class="ml-1 text-muted-foreground">{{ requestSaid(h) }}</span></p>
+        <p class="min-w-0 flex-1 text-[0.84375rem] max-md:line-clamp-3 max-md:basis-[80%] md:truncate" :title="told(h)"><b class="font-semibold">{{ store.sessions.find((s) => s.id === waitsUnder(h))?.title ?? h.from }}</b> {{ waits("handoff", 1, h) }} <span class="ml-1 text-muted-foreground">{{ told(h) }}</span></p>
         <span class="flex shrink-0 gap-2 max-md:ml-auto"><Button size="sm" variant="outline" @click="store.openHandoff(h)">{{ t("overview.see") }}</Button><RequestAnswer v-if="mergeAsked(h)" :request="h" /></span>
       </div>
     </PageSection>
@@ -126,7 +132,7 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
           <span :class="cn('mt-[7px] size-[7px] shrink-0 rounded-full', TONE_CLASS[r.tone].dot)" aria-hidden="true" />
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-semibold">{{ r.s.title }}</span>
-            <span :class="cn('block truncate text-[0.8125rem]', NOW[r.tone])">{{ r.now }}</span>
+            <span :class="cn('block truncate text-[0.8125rem]', nowClass(r.tone))">{{ r.now }}</span>
             <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs empty:hidden"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.elsewhere" class="text-amber-300">{{ t("overview.elsewhere", { count: r.elsewhere }, r.elsewhere) }}</span><span v-if="r.unread" class="font-semibold text-sky-400">{{ t("sessionTabs.toReview", { count: r.unread }) }}</span><span v-if="r.checks" :class="CHECK[r.checks.tone]">{{ t("sessionTabs.checksTitle") }} {{ r.checks.text }}</span><span v-if="r.pull" :class="CHECK[pullSaid(r.pull).tone]">#{{ r.pull.number }} {{ pullSaid(r.pull).text }}<template v-if="r.morePulls"> +{{ r.morePulls }}</template></span></span>
           </span>
         </button>
@@ -154,11 +160,11 @@ const TD = "truncate px-4 py-2.5 text-[0.8125rem]";
                 </div>
               </div>
             </td>
-            <td :class="TD"><span :class="cn('block truncate', NOW[r.tone])" :title="r.now">{{ r.now }}</span><span v-if="r.since" class="block truncate text-xs text-muted-foreground">{{ r.since }}</span></td>
-            <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-else class="text-muted-foreground">{{ r.nothing ? t("overview.noChange") : "–" }}</span><span v-if="r.elsewhere" class="block truncate text-xs text-amber-300" :title="`${t('overview.elsewhereWhat')}\n${r.folders}`">{{ t("overview.elsewhere", { count: r.elsewhere }, r.elsewhere) }}</span></td>
-            <td :class="TD"><b v-if="r.unread" class="font-semibold text-sky-400">{{ t("overview.turns", { count: r.unread }, r.unread) }}</b><span v-else class="text-muted-foreground">{{ r.read ? t("overview.allRead") : "–" }}</span></td>
-            <td :class="TD"><span v-if="r.checks" :class="cn('inline-block first-letter:uppercase', CHECK[r.checks.tone])">{{ r.checks.text }}</span><span v-else class="text-muted-foreground">–</span></td>
-            <td v-if="hasPulls" :class="TD"><button v-if="r.pull" type="button" class="max-w-full truncate hover:underline" :title="r.pull.title ?? r.pull.url" @click.stop="openPull(r.s.id)">#{{ r.pull.number }} <span :class="CHECK[pullSaid(r.pull).tone]">{{ pullSaid(r.pull).text }}</span><span v-if="r.morePulls" class="ml-1.5 text-muted-foreground">+{{ r.morePulls }}</span></button><span v-else class="text-muted-foreground">–</span></td>
+            <td :class="TD"><span :class="cn('block truncate', nowClass(r.tone))" :title="r.now">{{ r.now }}</span><span v-if="r.since" class="block truncate text-xs text-muted-foreground">{{ r.since }}</span></td>
+            <td :class="TD"><Counts v-if="r.changes && !r.nothing" :adds="r.changes.adds" :dels="r.changes.dels" /><span v-if="r.elsewhere" class="block truncate text-xs text-amber-300" :title="`${t('overview.elsewhereWhat')}\n${r.folders}`">{{ t("overview.elsewhere", { count: r.elsewhere }, r.elsewhere) }}</span></td>
+            <td :class="TD"><b v-if="r.unread" class="font-semibold text-sky-400">{{ t("overview.turns", { count: r.unread }, r.unread) }}</b></td>
+            <td :class="TD"><span v-if="r.checks" :class="cn('inline-block first-letter:uppercase', CHECK[r.checks.tone])">{{ r.checks.text }}</span></td>
+            <td v-if="hasPulls" :class="TD"><button v-if="r.pull" type="button" class="max-w-full truncate hover:underline" :title="r.pull.title ?? r.pull.url" @click.stop="openPull(r.s.id)">#{{ r.pull.number }} <span :class="CHECK[pullSaid(r.pull).tone]">{{ pullSaid(r.pull).text }}</span><span v-if="r.morePulls" class="ml-1.5 text-muted-foreground">+{{ r.morePulls }}</span></button></td>
           </tr>
         </tbody>
       </table>

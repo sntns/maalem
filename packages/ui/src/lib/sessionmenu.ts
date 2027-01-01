@@ -1,7 +1,7 @@
 import { CircleDot, Copy, CornerLeftUp, ExternalLink, GitBranch, GitCompareArrows, Pencil, Play, ShieldCheck, Square, SquareTerminal, Trash2 } from "@lucide/vue";
 import type { SessionSummary } from "@maalem/protocol";
 import { t } from "@/i18n";
-import { stateSaid } from "@/lib/attention";
+import { stateSaid, stateTone } from "@/lib/attention";
 import { copyText, type MenuItem } from "@/lib/contextmenu";
 import { isMobile } from "@/lib/mobile";
 import { sessionActions } from "@/lib/sessionactions";
@@ -25,7 +25,7 @@ export function sessionMenu(s: SessionSummary, o: { where: "list" | "page"; resu
   const reach = page && s.id === store.selectedId && store.meta.confinement?.mode === "files" ? store.meta.confinement : undefined;
   const tells = { disabled: true, action: () => {} };
   return [
-    page && !isMobile.value && { label: stateSaid(s), icon: CircleDot, ...(s.createdBy && s.createdBy !== store.me?.id ? { hint: t("app.by", { name: store.userName(s.createdBy) }) } : {}), ...tells },
+    page && !isMobile.value && (stateTone(s) !== "idle" || (!!s.createdBy && s.createdBy !== store.me?.id)) && { label: stateSaid(s), icon: CircleDot, ...(s.createdBy && s.createdBy !== store.me?.id ? { hint: t("app.by", { name: store.userName(s.createdBy) }) } : {}), ...tells },
     // a phone's page has a shield of its own for it
     !!reach && !isMobile.value && { label: t("app.confinedTitle", { writable: reach.writable?.join(", ") ?? "", denyRead: reach.denyRead?.join(", ") ?? "" }), icon: ShieldCheck, ...tells },
     !!s.parentId && page && { label: t("sessionHeader.subSessionOf", { title: parent?.title ?? store.sessionLabel(s.parentId) }), icon: CornerLeftUp, disabled: !parent, action: () => parent && store.select(parent.id) },

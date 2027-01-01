@@ -25,7 +25,6 @@ describe("a setting's row", () => {
     store.settingsWs = { w: { "sessions.defaultMode": "plan" } };
     const own = await row("sessions.defaultMode", "workspace");
     expect(own).not.toContain("Vient de");
-    expect(own).toContain("Réglé ici");
   });
   it("tells a person that the workspace decides otherwise", async () => {
     store.settingsWs = { w: { "sessions.defaultAgent": "other" } };

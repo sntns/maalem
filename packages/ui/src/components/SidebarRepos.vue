@@ -200,7 +200,7 @@ const isCurrent = (id: string, path: string) => {
   <div class="flex min-h-0 flex-1 flex-col">
 
     <p v-if="only === 'session' && store.selected" class="flex min-w-0 shrink-0 items-center gap-1.5 pb-1.5 pl-4 pr-3.5 text-[0.6875rem] max-md:pt-2 text-muted-foreground" :title="t('explorer.worktreeTitle')">
-      <span class="inline-flex shrink-0 items-center gap-1 rounded border px-1"><GitBranch class="size-3" /> {{ t("explorer.worktree", store.selected.mounts.length) }}</span>
+      <GitBranch class="size-3 shrink-0" />
       <span class="truncate">{{ store.selected.mounts.map((m) => m.name).join(", ") }} · {{ store.selected.mounts[0]?.branch }}</span>
       <button type="button" class="ml-auto shrink-0 rounded p-0.5 hover:bg-accent" :title="t('explorer.refresh')" :aria-label="t('explorer.refresh')" @click="store.loadFiles()"><RefreshCw class="size-3" /></button>
     </p>

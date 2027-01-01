@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ArrowUp, ChevronRight, ChevronsUp, ClipboardList, FileText, Maximize2, Mic, Paperclip, SendHorizontal, Slash, Square, Trash2, X } from "@lucide/vue";
+import LinkNotice from "./LinkNotice.vue";
+import { followComposer } from "@/lib/linkplace";
 import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -48,11 +50,12 @@ const draftText = defineModel<string>("text", { default: "" });
 const store = useMaalem();
 const { t } = useI18n();
 
-/** The connection to the daemon, as seen around the field: amber while late, red when lost, and then nothing goes into it. */
-const link = computed(() => store.linkHealth.state);
-/** Its folders are gone: it cannot be resumed, so nothing written here would reach the agent (the end of the conversation says what to do). */
+/** Its folders are gone: it cannot be resumed, so nothing written here would reach the agent. */
 const stranded = computed(() => !props.draft && !!store.selected?.missing && !busy.value);
-const cut = computed(() => link.value === "offline" || stranded.value);
+/** Nothing goes into the field, and what stands just above it says why: the line of a lost connection, or the card of the missing folders. */
+const cut = computed(() => store.linkHealth.state === "offline" || stranded.value);
+const root = ref<HTMLElement>();
+followComposer(root);
 
 // what is written, kept per session (or per task for a new session)
 const key = computed(() => (props.draft ? newSessionDraftKey(props.draftKey ?? "") : store.selectedId ? sessionDraftKey(store.selectedId) : ""));
@@ -90,11 +93,10 @@ const stoppable = computed(() => busy.value || !!store.selected?.ownTurn);
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
-  if (link.value === "offline") return t("composer.offline");
-  if (stranded.value) return t("composer.stranded");
+  if (cut.value) return ""; // said just above
   if (midSpeech.value) return dictation.phase.value === "listening" ? t("dictation.listening") : "";
   if (props.draft) return props.placeholder ?? t("composer.ask");
-  if (busy.value) return t("composer.busy");
+  if (busy.value) return t(store.selected?.state === "waiting-approval" ? "composer.waits" : "composer.busy");
   if (suggestion.value) return ""; // drawn over the field instead
   if (store.selected?.resumable) return t("composer.resume");
   return t("composer.ask");
@@ -138,16 +140,17 @@ function takeAndFocus() {
   if (take()) area.value?.focus();
 }
 
-// grows with its content, up to about ten lines
+// grows with its content, up to about ten lines; an empty field is one line, however narrow: its placeholder is cut, never wrapped
 function fit() {
   const el = area.value;
   if (!el) return;
   el.style.height = "auto";
+  if (!el.value) return;
   if (!el.scrollHeight) return; // made or changed while another tab is shown: nothing to measure, `onActivated` comes back to it
   el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
 }
 watch(text, () => nextTick(fit));
-// the pane beside it opens, moves or closes: the lines break elsewhere (a first layout can be a few pixels wide, where even the placeholder takes ten)
+// the pane beside it opens, moves or closes: the lines break elsewhere (a first layout can be a few pixels wide)
 let width = 0;
 useResizeObserver(area, ([e]) => {
   if (!e || e.contentRect.width === width) return;
@@ -166,8 +169,13 @@ const dictatedFor = ref("");
 const midSpeech = computed(() => dictatedFor.value === key.value && dictation.phase.value !== "off" && dictation.phase.value !== "failed");
 const sendable = computed(() => !cut.value && !midSpeech.value && (props.draft ? (!!outgoing.value || !!props.emptyOk || attached.value.length > 0) && props.canSend !== false : (!!outgoing.value || attached.value.length > 0) && !!store.selected));
 
+/** Only spaces or empty lines: nothing one can see nor send, but the field would stay tall. */
+function dropBlanks() {
+  if (text.value && !text.value.trim()) text.value = "";
+}
 function submit() {
   if (midSpeech.value || cut.value) return; // kept in the field: sent on a lost connection, it would be gone
+  if (!outgoing.value) dropBlanks();
   const out = outgoing.value;
   const files = toUploads(attached.value);
   if (props.draft) {
@@ -489,7 +497,8 @@ function removePaste(p: Paste) {
 </script>
 
 <template>
-  <div class="px-3 pb-2 pt-1">
+  <div ref="root" class="px-3 pb-2 pt-1">
+    <LinkNotice class="mx-auto mb-1.5 max-w-3xl px-2" />
     <ul v-if="store.queue.length && !draft" class="mx-auto mb-1 max-w-3xl space-y-0.5" :aria-label="t('composer.queueLabel')">
       <li v-for="(q, i) in store.queue" :key="q.id" class="flex items-center gap-1.5 rounded-lg border border-dashed bg-card/30 px-2 py-1 text-[0.75rem] text-muted-foreground">
         <span class="shrink-0 tabular-nums">{{ i + 1 }}</span>
@@ -501,7 +510,7 @@ function removePaste(p: Paste) {
         <button type="button" class="shrink-0 rounded p-1 hover:bg-accent hover:text-red-300" :title="t('composer.removeFromQueue')" :aria-label="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><Trash2 class="size-3.5" /></button>
       </li>
     </ul>
-    <div :class="cn('relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 transition-[box-shadow,border-color] focus-within:ring-1 focus-within:ring-ring', link === 'slow' && 'border-amber-500/70 shadow-[0_0_14px_1px] shadow-amber-500/35 focus-within:ring-amber-500/60', link === 'offline' && 'border-red-500/70 shadow-[0_0_14px_1px] shadow-red-500/40 focus-within:ring-red-500/60')" :data-link="link" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
+    <div :class="cn('relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 focus-within:ring-1 focus-within:ring-ring', cut && 'opacity-70')" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
       <div v-if="dragging" class="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-xl border-2 border-dashed border-primary/60 bg-primary/10 text-[0.8125rem] text-foreground">{{ t("composer.dropHere") }}</div>
       <ul v-if="attached.length" class="flex flex-wrap gap-1.5 px-1 pb-1.5 pt-1" :aria-label="t('composer.attachments')">
         <li v-for="a in attached" :key="a.key" class="relative">
@@ -575,7 +584,7 @@ function removePaste(p: Paste) {
         v-model="text"
         data-composer
         rows="1"
-        :class="cn('block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none [grid-area:1/1] placeholder:text-muted-foreground disabled:opacity-50', live && 'text-transparent caret-transparent placeholder:text-transparent', cut && 'cursor-not-allowed opacity-60')"
+        :class="cn('block max-h-56 w-full resize-none bg-transparent px-1.5 py-0.5 text-[0.8125rem] leading-5 outline-none [grid-area:1/1] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground disabled:opacity-50', live && 'text-transparent caret-transparent placeholder:text-transparent', cut && 'cursor-not-allowed opacity-60')"
         :placeholder="placeholder"
         :disabled="!store.selected && !draft"
         :readonly="cut"
@@ -591,6 +600,7 @@ function removePaste(p: Paste) {
         @keyup="syncCaret"
         @click="syncCaret"
         @focus="syncCaret"
+        @blur="dropBlanks"
       />
       </div>
       <ul v-if="pastes.length" class="flex flex-wrap gap-1 px-1 pb-0.5 pt-1" :aria-label="t('composer.pastes')">

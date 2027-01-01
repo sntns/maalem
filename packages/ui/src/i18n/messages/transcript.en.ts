@@ -31,7 +31,7 @@ export const transcriptEn: typeof transcriptFr = {
       show: "Show the detail",
     },
     load: {
-      connecting: "Connecting to the daemon…",
+      connecting: "Connecting to the machine…",
       sessions: "Fetching the sessions…",
       waiting: "Waiting for the conversation…",
       events: "Receiving the conversation: {got} / {total} events",
@@ -49,7 +49,7 @@ export const transcriptEn: typeof transcriptFr = {
     openTitle: "Continue this session from claude.ai/code or the mobile app",
     dismiss: "Dismiss",
     resumeTurn: "Resume turn",
-    resumePrompt: "The daemon was stopped during your previous turn. Pick up where you left off, after checking the current state of the worktree.",
+    resumePrompt: "Maalem was stopped during your previous turn. Pick up where you left off, after checking the current state of the worktree.",
   },
   permission: {
     allowed: "Allowed",
@@ -119,7 +119,7 @@ export const transcriptEn: typeof transcriptFr = {
   },
   stateBadge: {
     starting: "starting",
-    idle: "idle",
+    idle: "ready",
     working: "working",
     "waiting-approval": "waiting for your approval",
     suspended: "suspended",
@@ -201,12 +201,12 @@ export const transcriptEn: typeof transcriptFr = {
     more: "Show more",
   },
   attention: {
-    allow: "Allow once",
+    allow: "Allow",
     reject: "Reject",
     approval: "waiting for your approval",
     error: "in error",
     pull: "pull request stuck",
-    handoff: "proposal to review",
+    handoff: "waiting for your approval",
     done: "has finished",
   },
   sessionMeta: {
@@ -233,7 +233,7 @@ export const transcriptEn: typeof transcriptFr = {
     loginDone: "Signed in. The session continues with the new access.",
     loginFailed: "The login failed ({reason}). Try again, or sign in with the agent's own command in a terminal.",
     action: "action",
-    interrupted: "Turn interrupted: the daemon was stopped while the agent was working. What it had already done is kept.",
+    interrupted: "Turn interrupted: Maalem was stopped while the agent was working. What it had already done is kept.",
     interruptedWith: "Turn interrupted ({reason})",
     remoteControl: "Remote Control connected",
     budgetScopeWeek: "for the week (workspace)",

@@ -20,8 +20,6 @@ const asked = computed(() => (store.view.kind === "workspace" ? store.view.secti
 const at = computed(() => placeOf(asked.value));
 const tab = computed({ get: () => at.value.tab, set: (key) => store.showWorkspace(key) });
 const tabs = computed(() => WORKSPACE_TABS.map((key) => ({ key, label: t(`workspacePage.tabs.${key}`) })));
-const open = computed(() => store.wsSessions.filter((s) => s.state !== "closed").length);
-const context = computed(() => `${t("workspacePage.repos", { count: store.wsRepos.length }, store.wsRepos.length)}, ${t("workspacePage.openSessions", { count: open.value }, open.value)}`);
 
 // a link to a section or to a setting (`showWorkspace("rules")`, a search of the settings) brings it into view
 const body = ref<HTMLElement>();
@@ -36,7 +34,7 @@ watch(() => store.view, async () => {
 </script>
 
 <template>
-  <PageShell v-if="ws" :title="ws.name" :context="context">
+  <PageShell v-if="ws" :title="ws.name">
     <!-- a phone has no column to change workspace: the title does it -->
     <template v-if="isMobile" #title><div class="-ml-1 flex min-w-0 flex-1"><WorkspaceSelect /></div></template>
     <template #tabs><PageTabs v-model="tab" :tabs="tabs" :label="t('workspacePage.tabsLabel')" /></template>

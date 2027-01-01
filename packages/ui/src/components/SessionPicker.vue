@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, ListChecks, LoaderCircle, Play, Plus, Trash2 } from "@lucide/vue";
+import { ChevronRight, Copy, Ellipsis, ExternalLink, FolderGit2, LoaderCircle, Play, Plus, Trash2 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AttentionList from "./AttentionList.vue";
 import AgentIcon from "./AgentIcon.vue";
-import StateBadge from "./StateBadge.vue";
+import SessionLines from "./SessionLines.vue";
 import { copyText, openMenu } from "@/lib/contextmenu";
-import { sessionMenu } from "@/lib/sessionmenu";
 import { askNewSession } from "@/lib/newsession";
-import { inDesktopApp, modKey } from "@/lib/titlebar";
 import { outsideSessions, repoFor } from "@/lib/history";
 import { keptOpen } from "@/lib/layout";
 import { ago } from "@/lib/sessionmeta";
@@ -15,16 +13,12 @@ import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
 import { useI18n } from "vue-i18n";
 
-/** A phone's list of sessions: what needs the human first, then every session of the workspace. */
-const emit = defineEmits<{ picked: [id: string] }>();
+/** A phone's list of sessions: those of the workspace, as in a desktop's left column, then what runs outside Maalem, then what waits elsewhere. */
 const store = useMaalem();
 const { t } = useI18n();
-// the session asked for here has just been opened
-watch(() => store.createdId, (id) => id && emit("picked", id));
 // reviewer sessions (reviewOf) are reached from the diff; they stay out of the list unless asked
 const showReviewers = ref(false);
 const reviewerCount = computed(() => store.wsSessions.filter((s) => s.reviewOf).length);
-const listed = computed(() => (showReviewers.value ? store.wsSessions : store.wsSessions.filter((s) => !s.reviewOf)));
 // what an agent does outside Maalem in the folders of this workspace: opened to be followed, not moved
 const outside = computed(() => outsideSessions(store.recentExternal, store.wsRepos));
 // what was brought into Maalem and not gone on with yet: a folded group, it may be long
@@ -52,79 +46,50 @@ onBeforeUnmount(() => clearInterval(timer));
 watch([() => store.connected, () => store.wsSessions.length, () => store.withHistory.length], refresh);
 function follow(s: Outside, resume = false) {
   store.showExternal(s.agent, s.id, resume);
-  emit("picked", s.id);
 }
 function recoverPage() {
   store.view = { kind: "history" };
-  emit("picked", "");
 }
 function showFolders() {
   store.showExternal(store.historyAgent);
-  emit("picked", "");
-}
-function pick(id: string) {
-  store.select(id);
-  emit("picked", id);
-}
-function openItem(id: string) {
-  store.openAttention(id);
-  emit("picked", id);
-}
-function sessionMenuAt(e: MouseEvent, s: (typeof store.wsSessions)[number]) {
-  openMenu(e, sessionMenu(s, { where: "list", picked: (id) => emit("picked", id) }));
 }
 </script>
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <AttentionList class="max-h-[40%] shrink-0 border-b" @picked="openItem" />
-    <div class="flex items-center gap-1 px-3 pb-1 pt-1.5 text-[0.6875rem] uppercase tracking-wide text-muted-foreground">
-      {{ t("sessionPicker.sessions") }} <span class="tabular-nums">{{ listed.length }}</span>
-      <button v-if="reviewerCount" type="button" :class="cn('ml-1 rounded px-1 text-[0.625rem] normal-case hover:bg-accent', showReviewers && 'bg-accent')" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
-      <button type="button" :class="cn('ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs normal-case tracking-normal text-foreground hover:bg-accent', store.drafting && 'bg-accent')" :aria-pressed="store.drafting" :title="inDesktopApp ? `${t('sessionPicker.newSession')} (${modKey}N)` : undefined" @click="askNewSession()"><Plus class="size-3.5" /> {{ t("sessionPicker.newSession") }}</button>
+    <div class="flex items-center gap-2 pb-0.5 pl-4 pr-2 pt-2">
+      <h2 id="phone-sessions" class="text-xs text-muted-foreground">{{ t("sessionPicker.sessions") }}</h2>
+      <button v-if="reviewerCount" type="button" :class="cn('rounded px-1.5 py-1 text-xs text-muted-foreground', showReviewers && 'bg-accent')" :aria-pressed="showReviewers" :title="showReviewers ? t('sessionPicker.hideReviewers') : t('sessionPicker.showReviewers')" @click="showReviewers = !showReviewers">{{ t("sessionPicker.reviewers", { count: reviewerCount }, reviewerCount) }}</button>
+      <button type="button" class="ml-auto flex min-h-9 items-center gap-1 rounded-md px-2 text-[0.8125rem] active:bg-accent" @click="askNewSession()"><Plus class="size-4" /> {{ t("sessionPicker.newSession") }}</button>
     </div>
-    <div class="min-h-0 flex-1 overflow-y-auto">
-      <p v-if="store.creating" role="status" class="flex items-center gap-2 px-3 py-2 text-[0.8125rem] text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
-      <p v-if="!listed.length && !store.creating" class="pb-2 pl-[26px] pr-3 text-xs text-muted-foreground">{{ t("sessionPicker.none") }} <button type="button" class="underline" @click="askNewSession()">{{ t("sessionPicker.createOne") }}</button></p>
-      <div v-for="s in listed" :key="s.id" :class="cn('group relative transition-colors hover:bg-accent/50', s.id === store.selectedId && store.view.kind === 'session' && 'bg-accent hover:bg-accent font-medium')" @contextmenu="sessionMenuAt($event, s)">
-        <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-10 text-left" :aria-current="s.id === store.selectedId" @click="pick(s.id)">
-          <StateBadge :session="s" class="mt-[3px] [&_svg]:size-3.5" />
-          <span class="min-w-0 flex-1">
-            <span class="block truncate text-[0.8125rem]">{{ s.title }}</span>
-            <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
-              <span class="shrink-0">{{ ago(s.createdAt) || t("sessionPicker.justNow") }}</span><span aria-hidden="true">·</span>
-              <span class="truncate" :title="t('sessionPicker.onRepos', { repos: s.mounts.map((m) => m.name).join(', ') })">{{ s.mounts.map((m) => m.name).join(", ") }}</span>
-              <template v-if="s.taskId && store.taskOf(s.taskId)"><ListChecks class="ml-1 size-3 shrink-0" /><span class="truncate">{{ store.taskOf(s.taskId)!.title }}</span></template>
-            </span>
-            <span v-if="s.inboxPending" class="block text-[0.6875rem] text-sky-300">{{ t("sessionPicker.inbox", { count: s.inboxPending }) }}</span>
-          </span>
-        </button>
-        <button type="button" class="absolute right-2 top-2 grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('sessionPicker.actions')" :aria-label="t('sessionPicker.actionsFor', { title: s.title })" @click="sessionMenuAt($event, s)"><Ellipsis class="size-4" /></button>
-      </div>
+    <div class="min-h-0 flex-1 overflow-y-auto pb-3">
+      <p v-if="store.creating" role="status" class="flex items-center gap-2 px-4 py-2 text-[0.8125rem] text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
+      <SessionLines phone labelledby="phone-sessions" :reviewers="showReviewers" @pick="store.select" />
       <template v-if="store.isAdmin && store.workspace">
-        <button v-if="store.wsRepos.length" type="button" class="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-[0.8125rem] hover:bg-accent/50" @click="showFolders"><FolderGit2 class="size-4 shrink-0 text-muted-foreground" /> {{ t("folders.menu", { count: store.wsRepos.length }, store.wsRepos.length) }}</button>
-        <button v-if="store.wsKept.length" type="button" class="flex w-full items-center gap-1.5 pb-1 pl-3 pt-3 text-left text-xs text-muted-foreground hover:text-foreground" :aria-expanded="keptOpen" @click="keptOpen = !keptOpen"><ChevronRight :class="cn('size-3 shrink-0 transition-transform', keptOpen && 'rotate-90')" /> {{ t("recover.group") }} <span class="tabular-nums">{{ store.wsKept.length }}</span></button>
+        <button v-if="store.wsRepos.length" type="button" class="flex w-full items-center mt-2 gap-2 border-t px-4 py-2.5 text-left text-[0.8125rem] hover:bg-accent/50" @click="showFolders"><FolderGit2 class="size-4 shrink-0 text-muted-foreground" /> {{ t("folders.menu", { count: store.wsRepos.length }, store.wsRepos.length) }}</button>
+        <button v-if="store.wsKept.length" type="button" class="flex w-full items-center gap-1.5 pb-1 pl-4 pt-3 text-left text-xs text-muted-foreground hover:text-foreground" :aria-expanded="keptOpen" @click="keptOpen = !keptOpen"><ChevronRight :class="cn('size-3 shrink-0 transition-transform', keptOpen && 'rotate-90')" /> {{ t("recover.group") }} <span class="tabular-nums">{{ store.wsKept.length }}</span></button>
         <template v-if="keptOpen">
           <div v-for="s in keptShown" :key="`${s.agent}/${s.id}`" :class="cn('group relative hover:bg-accent/50', isShown(s) && 'bg-accent hover:bg-accent')" @contextmenu="keptMenu($event, s)">
-            <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-10 text-left" @click="follow(s)">
+            <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-4 pr-10 text-left" @click="follow(s)">
               <AgentIcon :agent="s.agent" class="mt-[3px] size-3.5 shrink-0" />
               <span class="min-w-0 flex-1"><span class="block truncate text-[0.8125rem]">{{ s.title }}</span><span class="block truncate text-[0.6875rem] text-muted-foreground" :title="s.at ?? s.cwd">{{ ago(s.updatedAt) || t("sessionPicker.justNow") }} · {{ where(s) }}</span></span>
             </button>
             <button type="button" class="absolute right-2 top-2 grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('sessionPicker.actions')" :aria-label="t('sessionPicker.actionsFor', { title: s.title })" @click="keptMenu($event, s)"><Ellipsis class="size-4" /></button>
           </div>
-          <button v-if="store.wsKept.length > MANY && !allKept" type="button" class="w-full py-1.5 pl-[26px] text-left text-xs text-muted-foreground underline" @click="allKept = true">{{ t("recover.showAll", { count: store.wsKept.length }) }}</button>
+          <button v-if="store.wsKept.length > MANY && !allKept" type="button" class="w-full py-1.5 pl-4 text-left text-xs text-muted-foreground underline" @click="allKept = true">{{ t("recover.showAll", { count: store.wsKept.length }) }}</button>
         </template>
-        <div v-if="outside.length" class="pb-1 pl-[26px] pt-3 text-xs text-muted-foreground">{{ t("recover.outside") }}</div>
+        <div v-if="outside.length" class="pb-1 pl-4 pt-3 text-xs text-muted-foreground">{{ t("recover.outside") }}</div>
         <div v-for="s in outside" :key="`${s.agent}/${s.id}`" :class="cn('group relative hover:bg-accent/50', isShown(s) && 'bg-accent hover:bg-accent')">
-          <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-[26px] pr-3 text-left" :title="t('recover.followIn', { agent: agentName(s.agent) })" @click="follow(s)">
+          <button type="button" class="flex w-full items-start gap-1.5 py-1.5 pl-4 pr-3 text-left" :title="t('recover.followIn', { agent: agentName(s.agent) })" @click="follow(s)">
             <AgentIcon :agent="s.agent" class="mt-[3px] size-3.5 shrink-0" />
             <span class="min-w-0 flex-1"><span class="block truncate pr-16 text-[0.8125rem]">{{ s.title }}</span><span class="block truncate text-[0.6875rem] text-muted-foreground" :title="s.at ?? s.cwd">{{ ago(s.updatedAt) || t("sessionPicker.justNow") }} · {{ where(s) }}{{ s.worktree ? ` · ${t("explorer.worktree", 1)}` : "" }}</span></span>
           </button>
-          <button v-if="s.maalemSession" type="button" class="absolute right-2 top-1.5 rounded px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('folders.importedTitle')" @click="pick(s.maalemSession)">{{ t("folders.imported") }}</button>
+          <button v-if="s.maalemSession" type="button" class="absolute right-2 top-1.5 rounded px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('folders.importedTitle')" @click="store.select(s.maalemSession)">{{ t("folders.imported") }}</button>
           <button v-else type="button" class="absolute right-2 top-1.5 rounded border bg-background px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground hover:bg-accent hover:text-foreground" :title="t('folders.importTitle')" :aria-label="t('folders.importNamed', { title: s.title })" @click="follow(s, true)">{{ t("recover.resumeGo") }}</button>
         </div>
-        <button v-if="store.withHistory.length" type="button" class="w-full py-2 pl-[26px] pr-3 text-left text-xs text-muted-foreground underline hover:text-foreground" @click="recoverPage">{{ t("recover.link") }}</button>
+        <button v-if="store.withHistory.length" type="button" class="w-full py-2 pl-4 pr-3 text-left text-xs text-muted-foreground underline hover:text-foreground" @click="recoverPage">{{ t("recover.link") }}</button>
       </template>
     </div>
+    <AttentionList class="max-h-[40%] shrink-0 border-t px-1.5 pb-1" />
   </div>
 </template>

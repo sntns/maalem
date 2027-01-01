@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { FolderGit2, LoaderCircle, MessageSquarePlus, Swords, X } from "@lucide/vue";
+import { FolderGit2, LoaderCircle, Swords, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { CORE_SETTINGS, DEFAULT_AGENT, canUseMode, recipeAsksInput, type AttachmentUpload } from "@maalem/protocol";
 import AgentSelect from "./AgentSelect.vue";
 import Composer from "./Composer.vue";
+import MissingRepos from "./MissingRepos.vue";
 import SelectMenu from "./SelectMenu.vue";
 import SessionOptions from "./SessionOptions.vue";
 import { clearPending } from "@/lib/attachments";
@@ -125,11 +126,10 @@ const chip = (on: boolean) => cn("inline-flex h-7 max-w-48 shrink-0 items-center
   <div class="flex h-full min-h-0 flex-col">
     <div class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-4 py-3">
       <div class="grid max-w-md justify-items-center gap-2 text-center">
-        <MessageSquarePlus class="size-6 text-muted-foreground" />
         <h2 class="text-base font-semibold">{{ t("newSession.newSession") }}</h2>
         <p v-if="store.creating" role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" /> {{ t("sessionPicker.starting") }}</p>
         <template v-else>
-          <p class="text-sm text-muted-foreground">{{ race ? t("newSession.startRace", { count: racers.length }) : t("newSession.hint") }}</p>
+          <p v-if="race" class="text-sm text-muted-foreground">{{ t("newSession.startRace", { count: racers.length }) }}</p>
           <button v-if="store.wsRepos.length" type="button" class="text-[0.8125rem] text-muted-foreground underline underline-offset-2 hover:text-foreground" @click="store.view = { kind: 'repos' }">{{ t("newSession.readCode") }}</button>
           <p v-if="task" class="text-xs text-muted-foreground">{{ t("newSession.hintFor", { task: task.title }) }}</p>
         </template>

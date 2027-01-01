@@ -19,6 +19,8 @@ export interface RelayDaemonInfo {
   name: string;
   online: boolean;
   lastSeen?: number;
+  /** When it was paired; not given by an older service. */
+  addedAt?: number;
   workspaces: WorkspaceBrief[];
 }
 

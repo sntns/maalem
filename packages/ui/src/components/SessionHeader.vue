@@ -55,8 +55,9 @@ function switchMenu(e: MouseEvent) {
     <h1 v-else data-no-drag class="min-w-16 cursor-default truncate text-sm font-semibold" :title="about" @dblclick="store.renaming = s.id">{{ s.title }}</h1>
     <span class="sr-only">{{ t(`stateBadge.${s.state}`) }}</span>
     <div class="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2">
-      <button v-if="waiting" type="button" :class="cn('px-1 text-[0.8125rem] font-medium hover:underline', TONE_CLASS.waiting.text)" @click="editor.showTranscript()">{{ t("stateBadge.waiting-approval") }}</button>
-      <span v-else-if="s.state === 'failed'" :class="cn('px-1 text-[0.8125rem] font-medium', TONE_CLASS.error.text)">{{ t("stateBadge.failed") }}</span>
+      <!-- the request itself is in the Transcript: said here only while the pane covers it -->
+      <button v-if="waiting && editor.view.maximized" type="button" :class="cn('px-1 text-[0.8125rem] font-medium hover:underline', TONE_CLASS.waiting.text)" @click="editor.showTranscript()">{{ t("stateBadge.waiting-approval") }}</button>
+      <span v-if="s.state === 'failed'" :class="cn('px-1 text-[0.8125rem] font-medium', TONE_CLASS.error.text)">{{ t("stateBadge.failed") }}</span>
       <Button v-if="s.resumable" size="sm" variant="outline" class="shrink-0" @click="store.resume()"><Play class="size-3.5" /> {{ t("app.resume") }}</Button>
       <Button size="icon-sm" variant="ghost" class="-mr-1.5 shrink-0" :title="t('common.more')" :aria-label="t('common.more')" aria-haspopup="menu" @click="(e: MouseEvent) => openMenuUnder(e, sessionMenu(s, { where: 'page' }))"><Ellipsis class="size-4" /></Button>
     </div>

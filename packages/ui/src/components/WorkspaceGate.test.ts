@@ -19,12 +19,12 @@ describe("what stands where a workspace would be", () => {
     expect(html).toContain('aria-label="Ouvrir server"');
     expect(html).toContain("shop");
     for (const words of ["Réessayer", "Toutes mes machines"]) expect(html).toContain(words);
-    expect(html).not.toContain("Connexion au démon");
+    expect(html).not.toContain("Connexion à la machine");
   });
   it("still says it is connecting to a machine that is there", async () => {
     store.relay = { daemons: daemons(true) };
     const html = await render(WorkspaceGate);
-    expect(html).toContain("Connexion au démon");
+    expect(html).toContain("Connexion à la machine");
     expect(html).not.toContain("ne répond pas");
   });
 });

@@ -45,8 +45,20 @@ describe("the Overview's agents", () => {
     store.attention = [{ sessionId: "b", title: "Session b", kind: "approval", count: 1, at: 1, ask: { requestId: "r", title: "git push", options: [{ optionId: "y", name: "Allow", kind: "allow_once" }, { optionId: "n", name: "Reject", kind: "reject_once" }] } }, { sessionId: "a", title: "Session a", kind: "done", count: 1, at: 1 }];
     const words = text(await render(AgentsPanel));
     const first = words.slice(0, words.indexOf("Les agents et leur résultat"));
-    expect(first).toEqual(expect.arrayContaining(["Session b", "git push", "Refuser", "Autoriser une fois"]));
+    expect(first).toEqual(expect.arrayContaining(["Session b", "git push", "Refuser", "Autoriser"]));
     expect(first).not.toContain("Session a"); // a finished turn is to review, not to decide
+  });
+  it("says what a held message is: to whom, and its text", async () => {
+    store.attention = [{ sessionId: "a", title: "Session a", kind: "handoff", count: 1, since: 1 }];
+    store.pendingHandoffs = [{ id: "h", kind: "message", from: "a", to: "b", text: "\nThe discount comes first.\nThen the rest.", summary: "", status: "pending", createdAt: 1 }];
+    store.sessionLabel = (id: string) => `Session ${id}`;
+    expect(text(await render(AgentsPanel))).toEqual(expect.arrayContaining(["veut écrire à « Session b »", "« The discount comes first. »"]));
+  });
+  it("leaves empty what there is nothing to say about", async () => {
+    store.wsSessions = [session("c")];
+    store.diffs = { c: [] };
+    const words = text(await render(AgentsPanel));
+    expect(words.slice(words.indexOf("Session c"))).toEqual(["Session c", expect.stringMatching(/^A fini/)]);
   });
 });
 
@@ -55,7 +67,7 @@ describe("what waits, at the foot of the column", () => {
   it("only tells what waits elsewhere: the Overview and the sessions above tell the rest", async () => {
     store.attention = [here];
     store.elsewhere = [there];
-    const html = await render(AttentionList, { column: true });
+    const html = await render(AttentionList);
     expect(html).not.toContain("Session a");
     expect(html).toContain("Session z");
   });

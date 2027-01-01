@@ -46,7 +46,7 @@ const framed = computed(() => !isMobile.value && inOverview(store.view) && !gate
   <!-- the settings stay reachable with no workspace -->
   <SettingsView v-else-if="store.view.kind === 'settings'" />
   <WorkspaceGate v-else-if="gated(store)" />
-  <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')" :context="t('gettingStarted.context')"><GettingStarted /></PageShell>
+  <PageShell v-else-if="store.view.kind === 'help'" :title="t('gettingStarted.title')"><GettingStarted /></PageShell>
   <AgentHistory v-else-if="store.view.kind === 'history'" />
   <ExternalSession v-else-if="store.view.kind === 'external'" :agent="store.view.agent" :id="store.view.id" :resume="store.view.resume" />
   <WorkspaceView v-else-if="store.view.kind === 'workspace'" />

@@ -193,7 +193,7 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
       <SelectMenu v-model="repoId" class="h-7" :options="repos.map((r) => ({ value: r.id, label: r.name }))" />
       <span v-for="u in remoteUrls" :key="u" class="max-w-[28rem] truncate font-mono text-[0.6875rem] text-muted-foreground" :title="u">{{ u }}</span>
       <span v-if="repoId && !remoteUrls.length && !loading" class="text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.noRemote") }}</span>
-      <span class="ml-auto text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.commitCount", { count: commits.length, plus: hasMore ? "+" : "" }, commits.length) }} · {{ t("gitPanel.autoUpdated") }}</span>
+      <span class="ml-auto text-[0.6875rem] text-muted-foreground">{{ t("gitPanel.commitCount", { count: commits.length, plus: hasMore ? "+" : "" }, commits.length) }}</span>
       <Button size="sm" variant="ghost" :title="t('gitPanel.refresh')" class="h-7 px-2" @click="reload"><RefreshCw :class="cn('size-3.5', loading && 'animate-spin')" /></Button>
     </div>
 
@@ -258,8 +258,8 @@ const blameStart = (i: number) => i === 0 || blame.value[i]!.hash !== blame.valu
               <li :class="cn('cursor-pointer py-1 pl-5 pr-2 hover:bg-muted/50', activeFile === null && 'bg-primary/15 hover:bg-primary/15')" @click="pickFile(null)">{{ t("gitPanel.allFilesCount", { count: detail?.files.length ?? "…" }) }}</li>
               <li v-for="f in detail?.files ?? []" :key="f.path" :class="cn('flex cursor-pointer items-center gap-1 py-1 pl-5 pr-2 hover:bg-muted/50', activeFile === f.path && 'bg-primary/15 hover:bg-primary/15')" :title="f.path" @click="pickFile(f.path)">
                 <span class="min-w-0 flex-1 truncate font-mono">{{ f.path }}</span>
-                <span v-if="f.adds !== null" class="text-emerald-400">+{{ f.adds }}</span>
-                <span v-if="f.dels !== null" class="text-red-400">−{{ f.dels }}</span>
+                <span v-if="f.adds" class="text-emerald-400">+{{ f.adds }}</span>
+                <span v-if="f.dels" class="text-red-400">−{{ f.dels }}</span>
                 <span v-if="f.adds === null" class="text-muted-foreground">{{ t("gitPanel.binary") }}</span>
               </li>
             </ul>

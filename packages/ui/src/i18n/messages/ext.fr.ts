@@ -116,7 +116,6 @@ export const extFr = {
     hashCopied: "Hash copié",
     noRemote: "pas de remote",
     commitCount: "{count}{plus} commit | {count}{plus} commits",
-    autoUpdated: "mis à jour automatiquement",
     refresh: "Actualiser",
     noRepo: "Ce workspace n'a aucun dépôt.",
     noCommit: "Aucun commit dans ce dépôt.",

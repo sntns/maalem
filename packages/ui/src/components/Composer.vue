@@ -94,7 +94,7 @@ const placeholder = computed(() => {
   if (cut.value) return ""; // said just above
   if (midSpeech.value) return dictation.phase.value === "listening" ? t("dictation.listening") : "";
   if (props.draft) return props.placeholder ?? t("composer.ask");
-  if (busy.value) return t("composer.busy");
+  if (busy.value) return t(store.selected?.state === "waiting-approval" ? "composer.waits" : "composer.busy");
   if (suggestion.value) return ""; // drawn over the field instead
   if (store.selected?.resumable) return t("composer.resume");
   return t("composer.ask");

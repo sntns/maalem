@@ -117,7 +117,6 @@ export const extEn: typeof extFr = {
     hashCopied: "Hash copied",
     noRemote: "no remote",
     commitCount: "{count}{plus} commit | {count}{plus} commits",
-    autoUpdated: "updated automatically",
     refresh: "Refresh",
     noRepo: "This workspace has no repository.",
     noCommit: "No commit in this repository.",

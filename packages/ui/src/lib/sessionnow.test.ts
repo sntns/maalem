@@ -20,7 +20,7 @@ describe("since when", () => {
 describe("what a session is at", () => {
   it("says what it waits on before anything else", () => {
     expect(line("working", { item: item("approval") })).toBe("Attend votre accord");
-    expect(line("idle", { item: item("handoff"), unread: 2 })).toBe("Proposition à valider");
+    expect(line("idle", { item: item("handoff"), unread: 2 })).toBe("Attend votre accord");
     expect(line("failed", { unread: 2 })).toBe("En erreur");
   });
   it("says how long it has worked, that there is something to review, or since when it rests", () => {

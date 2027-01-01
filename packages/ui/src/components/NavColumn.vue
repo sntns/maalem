@@ -4,16 +4,12 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AccountMenu from "./AccountMenu.vue";
 import AttentionList from "./AttentionList.vue";
+import SessionLines from "./SessionLines.vue";
 import WorkspaceSelect from "./WorkspaceSelect.vue";
 import { inOverview, overviewTabs, toggleNav } from "@/lib/activity";
-import { TONE_CLASS, heldBesides, railSessions, sessionSaid, sessionTone } from "@/lib/attention";
-import { useClock } from "@/lib/clock";
-import { openMenu } from "@/lib/contextmenu";
+import { decisions } from "@/lib/attention";
 import { askNewSession } from "@/lib/newsession";
 import { paletteAsked } from "@/lib/palette";
-import { sessionMenu } from "@/lib/sessionmenu";
-import { sessionLine } from "@/lib/sessionnow";
-import { sessionTree } from "@/lib/sessiontree";
 import { inDesktopApp, modKey } from "@/lib/titlebar";
 import { cn } from "@/lib/utils";
 import { useMaalem } from "@/stores/maalem";
@@ -25,22 +21,8 @@ import { useMaalem } from "@/stores/maalem";
 const store = useMaalem();
 const { t } = useI18n();
 
-const clock = useClock(20_000);
-const sessions = computed(() =>
-  sessionTree(railSessions(store.wsSessions, store.selectedId ?? "")).map(({ session: s, depth }) => {
-    const item = store.attention.find((a) => a.sessionId === s.id);
-    const unread = store.unreadTurnsOf(s);
-    const said = sessionSaid(s, item);
-    return {
-      session: s, depth: Math.min(depth, 3), tone: sessionTone(s, item), unread,
-      line: sessionLine(s, { ...(item ? { item } : {}), span: store.spanOf(s), unread, now: Math.max(clock.value, Date.now()) }),
-      state: unread ? `${said}, ${t("sessionHeader.unread", { count: unread }, unread)}` : said,
-      current: s.id === store.selectedId && store.view.kind === "session",
-    };
-  }),
-);
 /** What waits on the person here, which the Overview's first tab shows whole: the foot of the column only tells what waits elsewhere. */
-const toDecide = computed(() => store.attention.filter((i) => i.kind !== "done").length + heldBesides(store.pendingHandoffs, store.attention).length);
+const toDecide = computed(() => decisions(store.pendingHandoffs, store.attention));
 
 const accountOpen = ref(false);
 const PAGES = ["help", "history", "usage", "team", "settings"];
@@ -74,30 +56,10 @@ const tool = "grid size-7 shrink-0 place-items-center rounded-md text-foreground
     </div>
     <div class="-mx-2.5 min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
       <template v-if="store.workspace">
-        <p v-if="!sessions.length" class="px-2.5 py-1.5 text-[0.8125rem] text-muted-foreground">{{ t("sessionPicker.none") }}</p>
-        <ul aria-labelledby="nav-sessions">
-          <li v-for="s in sessions" :key="s.session.id">
-            <button
-              type="button"
-              :class="cn(row(s.current), 'items-start font-normal')"
-              :style="s.depth ? { paddingLeft: `${0.625 + s.depth}rem` } : undefined"
-              :title="`${s.session.title} · ${s.state}`"
-              :aria-current="s.current ? 'page' : undefined"
-              @click="store.select(s.session.id)"
-              @contextmenu="openMenu($event, sessionMenu(s.session, { where: 'list' }))"
-            >
-              <span :class="cn('mt-[0.44rem] size-[7px] shrink-0 rounded-full', TONE_CLASS[s.tone].dot)" aria-hidden="true" />
-              <span class="min-w-0 flex-1">
-                <span :class="cn('block truncate', s.current && 'font-semibold')"><span v-if="s.depth" class="sr-only">{{ t("palette.subSession") }} </span>{{ s.session.title }}<span class="sr-only"> · {{ s.state }}</span></span>
-                <span class="block truncate text-xs leading-[1.0625rem] text-muted-foreground" aria-hidden="true">{{ s.line }}</span>
-              </span>
-              <span v-if="s.unread" aria-hidden="true" class="shrink-0 text-[0.72rem] font-semibold tabular-nums text-sky-400">{{ s.unread }}</span>
-            </button>
-          </li>
-        </ul>
+        <SessionLines labelledby="nav-sessions" @pick="store.select" />
       </template>
     </div>
-    <AttentionList column class="-mx-2.5 max-h-[40%] shrink-0 border-t border-sidebar-border px-2.5 pb-1" @picked="store.openAttention" />
+    <AttentionList class="-mx-2.5 max-h-[40%] shrink-0 border-t border-sidebar-border px-2.5 pb-1" />
     <button v-if="store.me" type="button" :class="row(PAGES.includes(store.view.kind))" :title="t('activityBar.account')" aria-haspopup="dialog" :aria-expanded="accountOpen" @click="accountOpen = !accountOpen">
       <span class="grid size-[1.375rem] shrink-0 place-items-center rounded-full bg-foreground/10 text-[0.69rem] font-semibold" aria-hidden="true">{{ initial }}</span>
       <span class="min-w-0 flex-1 truncate">{{ store.me.name }}</span>

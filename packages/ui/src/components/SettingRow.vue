@@ -39,7 +39,7 @@ const placeholder = computed(() => (isCost.value ? t("page.none") : d.value.key 
 
 /** The sentence under the label: for the mode, what the one in force does. */
 const modeText = (m: string) => { const s = t(`sessionOptions.mode.${m}`); return `${s.charAt(0).toLowerCase()}${s.slice(1)}.`; };
-const about = computed(() => (isMode.value ? `${text.value(d.value, shown.value)}${t("page.colon")} ${modeText(String(shown.value))}` : text.description(d.value)));
+const about = computed(() => (isMode.value ? `${t(`sessionOptions.mode.${String(shown.value)}`)}.` : text.description(d.value)));
 const warn = computed(() => isMode.value && isUnattendedMode(String(shown.value)));
 /** Said only when it matters: the value is not set here and somebody set it, or the workspace has the last word. */
 const origin = computed(() => {
@@ -83,7 +83,6 @@ const CONTROL = "w-full rounded-lg text-[0.8125rem]";
   >
     <template #label>
       <span class="min-w-0 truncate max-md:whitespace-normal" :title="def.key">{{ text.label(def) }}</span>
-      <span v-if="modified" class="size-1.5 shrink-0 rounded-full bg-sky-500" role="img" :title="t('settingsView.modifiedHere')" :aria-label="t('settingsView.modifiedHere')" />
       <!-- beside the label, so that the controls stay on their line -->
       <RowMenu start :items="menu" class="-my-1.5 mr-0 size-6 opacity-0 focus-visible:opacity-100 aria-expanded:opacity-100 group-hover/setting:opacity-100 max-md:size-7 max-md:opacity-100" />
     </template>

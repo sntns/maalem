@@ -117,9 +117,9 @@ export const transcriptFr = {
   },
   stateBadge: {
     starting: "démarrage",
-    idle: "en attente",
+    idle: "prête",
     working: "travaille",
-    "waiting-approval": "attend votre approbation",
+    "waiting-approval": "attend votre accord",
     suspended: "suspendue",
     failed: "erreur",
     closed: "fermée",
@@ -199,12 +199,12 @@ export const transcriptFr = {
     more: "Voir plus",
   },
   attention: {
-    allow: "Autoriser une fois",
+    allow: "Autoriser",
     reject: "Refuser",
-    approval: "attend votre approbation",
+    approval: "attend votre accord",
     error: "en erreur",
     pull: "pull request bloquée",
-    handoff: "proposition à valider",
+    handoff: "attend votre accord",
     done: "a terminé",
   },
   sessionMeta: {

@@ -93,9 +93,9 @@ function open(sessionId: string) {
         <PageField :label="t('team.role')" wide :hint="t(role === 'admin' ? 'team.adminCan' : 'team.memberCan')"><SelectMenu v-model="role" :options="roles" :label="t('team.role')" class="w-48 rounded-lg text-[0.8125rem] max-md:w-full" /></PageField>
       </PageForm>
     </template>
-    <PageRow v-for="u in active" :key="u.id" field :hint="[u.email ?? t('team.noEmail'), seen(u)].join(' · ')" :menu="store.isAdmin || u.id === store.me?.id ? menuOf(u) : undefined">
+    <PageRow v-for="u in active" :key="u.id" field :hint="[u.email, seen(u)].filter(Boolean).join(' · ')" :menu="store.isAdmin || u.id === store.me?.id ? menuOf(u) : undefined">
       <template #lead>
-        <span class="relative -mr-2 grid size-7.5 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold" aria-hidden="true">{{ u.name.charAt(0).toUpperCase() }}<span v-if="u.online" class="absolute -bottom-px -right-px size-2.5 rounded-full border-2 border-card bg-emerald-500" /></span>
+        <span class="relative -mr-2 grid size-7.5 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold" aria-hidden="true">{{ u.name.charAt(0).toUpperCase() }}</span>
       </template>
       <template #label><span class="truncate">{{ u.name }}</span><span v-if="u.id === store.me?.id" class="text-muted-foreground">{{ t("team.you") }}</span></template>
       <!-- nobody changes their own role: the daemon refuses it too -->

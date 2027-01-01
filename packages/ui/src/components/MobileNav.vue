@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { activityItems } from "@/extensions/host";
 import { activePanel } from "@/lib/activity";
+import { decisions } from "@/lib/attention";
 import { redRuns } from "@/lib/ci";
 import { iconFor } from "@/lib/icons";
 import { mobileDetail, mobileMore } from "@/lib/mobile";
@@ -19,7 +20,8 @@ const CORE: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "messages", label: "nav.messages", icon: MessageCircleMore },
   { key: "workspace", label: "nav.workspace", icon: SlidersHorizontal },
 ];
-const badge = (key: string) => (key === "sessions" ? store.attention.length + store.elsewhere.length : key === "tasks" ? store.pendingHandoffs.filter((h) => h.kind !== "message").length : key === "messages" ? store.pendingHandoffs.filter((h) => h.kind === "message").length : 0);
+/** What waits on the person, on the page that lists it: here on the Overview, elsewhere at the foot of the sessions. */
+const badge = (key: string) => (key === "overview" ? decisions(store.pendingHandoffs, store.attention) : key === "sessions" ? store.elsewhere.filter((i) => i.kind !== "done").length : 0);
 const onList = computed(() => store.view.kind === "session" && !mobileDetail.value);
 const here = (key: string) => (key === "workspace" || key === "overview" ? store.view.kind === key : onList.value && activePanel.value === key);
 
@@ -63,7 +65,7 @@ function page(fn: () => void) {
       @click="go(c.key)"
     >
       <component :is="c.icon" class="size-5" />{{ t(c.label) }}
-      <span v-if="badge(c.key)" :class="cn('absolute right-[28%] top-1 grid min-w-4 place-items-center rounded-full px-1 text-[0.625rem] font-medium leading-4', store.pendingTotal > 0 && c.key === 'sessions' ? 'bg-amber-500 text-black' : 'bg-primary text-primary-foreground')">{{ badge(c.key) }}</span>
+      <span v-if="badge(c.key)" class="absolute right-[28%] top-1 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[0.625rem] font-medium leading-4 text-black">{{ badge(c.key) }}</span>
     </button>
     <button type="button" class="flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 text-[0.6875rem] text-muted-foreground" :aria-label="t('nav.more')" @click="mobileMore = true"><Ellipsis class="size-5" />{{ t("nav.more") }}</button>
   </nav>
@@ -75,12 +77,12 @@ function page(fn: () => void) {
         <button type="button" class="rounded p-2 text-muted-foreground" :aria-label="t('common.close')" @click="mobileMore = false"><X class="size-5" /></button>
       </div>
       <div class="flex flex-col px-2 pb-3">
-        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="go('tasks')"><ListChecks class="size-5 text-muted-foreground" /><span class="flex-1">{{ t("nav.tasks") }}</span><span v-if="badge('tasks')" class="text-xs font-semibold text-amber-300">{{ t("overview.toDecide", { count: badge("tasks") }, badge("tasks")) }}</span></button>
+        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="go('tasks')"><ListChecks class="size-5 text-muted-foreground" />{{ t("nav.tasks") }}</button>
         <button v-if="store.ciRepos?.length" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'ci' }))"><CirclePlay class="size-5 text-muted-foreground" /><span class="flex-1">{{ t("activity.ci") }}</span><span v-if="redRuns(store.ciRepos)" class="text-red-400">{{ t("ci.red", { count: redRuns(store.ciRepos) }, redRuns(store.ciRepos)) }}</span></button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'repos' }))"><FolderGit2 class="size-5 text-muted-foreground" />{{ t("activity.repos") }}</button>
         <button v-for="i in activityItems" :key="i.key" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="goExt(i.key)"><component :is="iconFor(i.icon)" class="size-5 text-muted-foreground" />{{ i.label }}</button>
-        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'help' }))"><CircleHelp class="size-5 text-muted-foreground" />{{ t("nav.help") }}</button>
-        <button v-if="store.isAdmin" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'history' }))"><History class="size-5 text-muted-foreground" />{{ t("nav.claudeSessions") }}</button>
+        <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'help' }))"><CircleHelp class="size-5 text-muted-foreground" />{{ t("activityBar.help") }}</button>
+        <button v-if="store.isAdmin" type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'history' }))"><History class="size-5 text-muted-foreground" />{{ t("activityBar.history") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showUsage())"><Gauge class="size-5 text-muted-foreground" />{{ t("nav.usage") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => (store.view = { kind: 'team' }))"><Users class="size-5 text-muted-foreground" />{{ t("nav.team") }}</button>
         <button type="button" class="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-accent" @click="page(() => store.showSettings())"><Settings class="size-5 text-muted-foreground" />{{ t("nav.settings") }}</button>

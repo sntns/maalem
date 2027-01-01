@@ -3,19 +3,15 @@ import type { ReviewCommit, ReviewScope } from "@maalem/protocol";
 import { Bot, Check, ChevronLeft, ChevronRight, Eye, EyeOff, GitCommitHorizontal, GitCompareArrows, MoreHorizontal } from "@lucide/vue";
 import { computed, type Component } from "vue";
 import { useI18n } from "vue-i18n";
-import PaneControls from "./PaneControls.vue";
 import { formatTag } from "@/i18n";
-import { TONE_CLASS } from "@/lib/attention";
 import { openMenuUnder, type MenuItem } from "@/lib/contextmenu";
-import { isMobile } from "@/lib/mobile";
 import { openTurn } from "@/lib/sessionviews";
 import { turnNav } from "@/lib/turns";
 import { useMaalem } from "@/stores/maalem";
 
 /**
  * The Review's line, the first of the pane: which turn, and moving from one to the next as they are read; what else it can
- * show (not on main yet, since the start), the commits and an agent's review are in its "⋯"; then the pane's buttons (a phone's page
- * has its own).
+ * show (not on main yet, since the start), the commits and an agent's review are in its "⋯". Whether the turn is read is what its button says.
  */
 const props = defineProps<{ scope: ReviewScope; seq?: number; commits: ReviewCommit[]; canReview: boolean; reviewing: boolean }>();
 const emit = defineEmits<{ commits: []; review: [] }>();
@@ -79,15 +75,13 @@ function more(e: MouseEvent) {
         <template v-if="turn.n"><b class="font-medium text-foreground">{{ t("reviewBar.turn", { n: turn.n }) }}</b> {{ t("reviewBar.of", { total: nav.total }) }}</template>
         <template v-else>{{ t("reviewBar.outside") }}</template>
         · {{ when }}
-        <span v-if="isUnread" :class="TONE_CLASS.working.text"> · {{ t("turnChanges.unread") }}</span>
       </span>
       <button type="button" class="rounded border p-0.5 hover:bg-accent disabled:opacity-30" :disabled="nav.next === undefined" :title="t('reviewBar.next')" :aria-label="t('reviewBar.next')" @click="go(nav.next, true)"><ChevronRight class="size-4" /></button>
     </template>
     <span v-else class="truncate font-medium text-foreground">{{ t(scope === "all" ? "reviewBar.all" : scope === "pending" ? "reviewBar.pending" : "reviewBar.byTurn") }}</span>
     <div class="ml-auto flex shrink-0 items-center gap-1">
-      <button v-if="scope === 'turn' && turn" type="button" class="mr-1 h-7 rounded-md bg-foreground px-2.5 font-medium text-background hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground" :disabled="allRead" @click="readNext">{{ allRead ? t("reviewBar.allRead") : nav.nextUnread === undefined ? t("reviewBar.read") : t("reviewBar.readNext") }}</button>
+      <button v-if="scope === 'turn' && turn" type="button" class="mr-1 h-7 rounded-md bg-foreground px-2.5 font-medium text-background hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground" :disabled="allRead" @click="readNext">{{ allRead ? t("reviewBar.allRead") : t(!isUnread ? "reviewBar.toNext" : nav.nextUnread === undefined ? "reviewBar.read" : "reviewBar.readNext") }}</button>
       <button type="button" class="rounded-md p-1.5 hover:bg-accent" :title="t('reviewBar.more')" :aria-label="t('reviewBar.more')" @click="more"><MoreHorizontal class="size-4" /></button>
-      <PaneControls v-if="!isMobile" class="-ml-0.5" />
     </div>
   </div>
 </template>

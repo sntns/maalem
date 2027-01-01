@@ -12,7 +12,6 @@ import WorkspaceRepos from "./WorkspaceRepos.vue";
 import { Button } from "@/components/ui/button";
 import { activityItems, type ActivityItem } from "@/extensions/host";
 import { activate, hiddenItems, hideItem, isActive, moveItem, overviewMore, overviewTabs, showItem } from "@/lib/activity";
-import { atWork, railSessions } from "@/lib/attention";
 import { redRuns } from "@/lib/ci";
 import { openMenu } from "@/lib/contextmenu";
 import type { TabState } from "@/lib/sessionviews";
@@ -26,21 +25,17 @@ const props = defineProps<{ item?: ActivityItem }>();
 provide("overview", true);
 const store = useMaalem();
 const { t } = useI18n();
-const sessions = computed(() => railSessions(store.wsSessions));
-const working = computed(() => sessions.value.filter(atWork).length);
 const addingTask = ref(false);
 
-/** What waits behind a tab: messages to let through, a contract to decide on its task's page, or the number an extension gives. */
+/** What a tab says beside its name: the CI that failed, or the number an extension gives. What waits on the person is on the first tab, whole. */
 function stateOf(key: string): TabState | undefined {
   const red = key === "ci" ? redRuns(store.ciRepos ?? []) : 0;
   if (red) return { text: t("ci.red", { count: red }, red), tone: "bad" };
-  const waiting = store.pendingHandoffs.filter((h) => (key === "messages" ? h.kind === "message" : key === "tasks" && !!h.taskId && h.kind !== "message")).length;
-  if (waiting) return { text: t(key === "messages" ? "overview.toApprove" : "overview.toDecide", { count: waiting }, waiting), tone: "wait" };
   const n = activityItems.value.find((i) => i.key === key)?.badge?.();
   return n ? { text: String(n), tone: "quiet" } : undefined;
 }
 /** The room a tab keeps for its state, so that the row does not move when one appears. */
-const longest: Record<string, () => string> = { ci: () => t("ci.red", { count: 88 }, 88), messages: () => t("overview.toApprove", { count: 88 }, 88), tasks: () => t("overview.toDecide", { count: 88 }, 88) };
+const longest: Record<string, () => string> = { ci: () => t("ci.red", { count: 88 }, 88) };
 const asTab = ({ key, label }: { key: string; label: string }): RowTab => {
   const state = stateOf(key);
   return { key, label, fixed: key === "overview", ...(state ? { state } : {}), ...(longest[key] ? { longest: [longest[key]()] } : activityItems.value.find((i) => i.key === key)?.badge ? { longest: ["888"] } : {}) };
@@ -59,7 +54,6 @@ const view = computed(() => props.item?.view ?? props.item?.panel);
   <div class="flex h-full min-h-0 flex-col">
     <header class="window-bar flex min-h-12 min-w-0 shrink-0 items-center gap-3 overflow-hidden px-5 pt-1.5">
       <h1 class="shrink-0 text-sm font-semibold">{{ t("overview.title") }}</h1>
-      <span class="min-w-0 truncate text-[0.8125rem] text-muted-foreground">{{ t("overview.sessions", { count: sessions.length }, sessions.length) }}<template v-if="working">, {{ t("overview.working", { count: working }) }}</template></span>
     </header>
     <TabRow movable :tabs="tabs" :more="more" :active="active" :label="t('overview.title')" @pick="activate" @menu="tabMenu" @move="moveItem" />
     <div class="min-h-0 flex-1 overflow-y-auto">

@@ -45,7 +45,7 @@ const FIELD = "w-full rounded-lg text-[0.8125rem]";
     <SettingRow v-for="d in settingsOfSection('messages', store.settingSchema)" :key="d.key" :def="d" scope="workspace" :found="found === d.key" />
   </PageSection>
 
-  <PageSection :title="t('workspacePage.sections.rules')" place="rules" :empty="store.wsRules.length || adding ? undefined : t('workspaceView.noRules')" :hint="t('workspaceView.rulesHelp')" :details="t('workspaceView.rulesMore')">
+  <PageSection :title="t('workspacePage.sections.rules')" place="rules" :empty="store.wsRules.length || adding ? undefined : t('workspaceView.noRules')" :hint="store.wsRules.length || adding ? t('workspaceView.rulesHelp') : undefined" :details="t('workspaceView.rulesMore')">
     <template v-if="store.isAdmin" #action><Button size="sm" variant="outline" :aria-expanded="adding" @click="adding = !adding">{{ t("workspaceView.addRule") }}</Button></template>
     <template v-if="adding" #form>
       <PageForm :submit="t('workspaceView.add')" @submit="addRule" @cancel="adding = false">

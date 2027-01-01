@@ -119,7 +119,7 @@ export const transcriptEn: typeof transcriptFr = {
   },
   stateBadge: {
     starting: "starting",
-    idle: "idle",
+    idle: "ready",
     working: "working",
     "waiting-approval": "waiting for your approval",
     suspended: "suspended",
@@ -201,12 +201,12 @@ export const transcriptEn: typeof transcriptFr = {
     more: "Show more",
   },
   attention: {
-    allow: "Allow once",
+    allow: "Allow",
     reject: "Reject",
     approval: "waiting for your approval",
     error: "in error",
     pull: "pull request stuck",
-    handoff: "proposal to review",
+    handoff: "waiting for your approval",
     done: "has finished",
   },
   sessionMeta: {

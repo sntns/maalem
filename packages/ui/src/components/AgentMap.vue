@@ -50,11 +50,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative shrink-0" @keydown.esc="open = false">
+  <!-- only once there are subagents: the session's own agent needs no list -->
+  <div v-if="runs.length" ref="root" class="relative shrink-0" @keydown.esc="open = false">
     <button type="button" :class="cn('inline-flex h-6 items-center gap-1.5 rounded px-1.5 text-[0.6875rem] text-muted-foreground hover:bg-accent', open && 'bg-accent')" :title="t('agentMap.title')" :aria-expanded="open" @click="open = !open">
       <!-- a dot only while some run: at rest, their number is history, not activity -->
       <span v-if="active" class="size-1.5 rounded-full bg-amber-400" />
-      {{ t("agentMap.agents") }}<span v-if="active || runs.length" class="tabular-nums">{{ active ? t("agentMap.running", { count: active }) : runs.length }}</span>
+      {{ t("agentMap.agents") }}<span class="tabular-nums">{{ active ? t("agentMap.running", { count: active }) : runs.length }}</span>
     </button>
 
     <div v-if="open" class="absolute bottom-8 left-0 z-30 max-h-[70vh] w-[22rem] max-w-[85vw] overflow-y-auto rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl">

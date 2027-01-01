@@ -254,7 +254,8 @@ watch(
         <span class="ml-auto shrink-0 tabular-nums text-muted-foreground">{{ new Date(c.at).toLocaleDateString(formatTag) }}</span>
       </li>
     </ul>
-    <div v-if="scope === 'turn' && shownTurn && (shownTurn.opening || shownTurn.outside)" class="border-b px-4 py-2 text-xs">
+    <!-- what the agent said of it: beside the Transcript it is read there -->
+    <div v-if="scope === 'turn' && shownTurn && (shownTurn.outside || (shownTurn.opening && (wide || isMobile)))" class="border-b px-4 py-2 text-xs">
       <template v-if="shownTurn.outside"><span class="text-muted-foreground">{{ t("reviewBar.outsideWhat") }}</span></template>
       <template v-else><p class="line-clamp-2 text-muted-foreground" :title="`${t('reviewBar.opening')} : ${shownTurn.opening}`"><span class="sr-only">{{ t("reviewBar.opening") }} </span>« {{ shownTurn.opening }} »</p></template>
     </div>
@@ -265,7 +266,7 @@ watch(
     </div>
     <div v-else class="flex flex-col">
       <p v-if="store.selected?.reviewOf" class="px-4 py-2 text-xs text-muted-foreground">{{ t("diffView.reviewerSession") }}</p>
-      <ReviewFiles v-if="!wide && !isMobile && files.length" :key="narrowKey" :groups="groups" :current="files.some((f) => f.path === lookedAt) ? lookedAt : files[0]?.path" @goto="goto" />
+      <ReviewFiles v-if="!wide && !isMobile && files.length > 1" :key="narrowKey" :groups="groups" :current="files.some((f) => f.path === lookedAt) ? lookedAt : files[0]?.path" @goto="goto" />
       <div v-if="reviewers.length" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         {{ t("diffView.reviews") }}
         <button v-for="r in reviewers" :key="r.id" type="button" class="flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-accent" @click="store.select(r.id)"><AgentIcon :agent="r.agent" /> {{ store.agents.find((a) => a.id === r.agent)?.label ?? r.agent }} · {{ r.state === "working" || r.state === "starting" ? t("diffView.working") : t("diffView.done") }}</button>
@@ -295,7 +296,7 @@ watch(
         </div>
       </div>
       <template v-for="(f, at) in files" :key="`${narrowKey}:${f.path}`">
-      <p v-if="heads.has(f.path)" class="flex gap-2 border-t px-4 pb-1 pt-3 text-xs text-muted-foreground"><span class="min-w-0 truncate">{{ heads.get(f.path)!.label || t("reviewTree.root") }}</span><span class="ml-auto shrink-0">{{ t("turnStrip.files", { count: heads.get(f.path)!.files.length }, heads.get(f.path)!.files.length) }}</span></p>
+      <p v-if="heads.has(f.path)" class="flex gap-2 border-t px-4 pb-1 pt-3 text-xs text-muted-foreground"><span class="min-w-0 truncate">{{ heads.get(f.path)!.label || t("reviewTree.root") }}</span><span v-if="files.length > 1" class="ml-auto shrink-0">{{ t("turnStrip.files", { count: heads.get(f.path)!.files.length }, heads.get(f.path)!.files.length) }}</span></p>
       <Collapsible :id="`diff-${f.path}`" :default-open="!isMobile || files.length === 1" v-slot="{ open }" :class="at > 0 && 'border-t'">
         <div class="sticky top-0 z-10 flex h-8 items-center bg-background/95 backdrop-blur">
         <CollapsibleTrigger class="group/file flex h-full min-w-0 flex-1 items-center gap-2 px-4 text-left font-mono text-xs hover:bg-accent">

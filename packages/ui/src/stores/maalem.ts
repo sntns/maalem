@@ -547,10 +547,11 @@ export const useMaalem = defineStore("maalem", () => {
     const next = replacementFor(workspaces.value, (id) => otherWindows.value.has(windowKey(id, currentDaemon.value)));
     if (next) openWorkspace(next.id);
   }
-  /** "Login [back+front]" style label for a session id. */
+  /** A session's title; with its repositories ("Login [back+front]") where the workspace has several. */
   const sessionLabel = (id?: string) => {
     const s = sessions.value.find((x) => x.id === id);
-    return s ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : (id ?? "?");
+    if (!s) return id ?? "?";
+    return wsRepos.value.length > 1 ? `${s.title} [${s.mounts.map((m) => m.name).join("+")}]` : s.title;
   };
   function prompt(text: string, attachments: AttachmentUpload[] = []) {
     if (selectedId.value) send({ t: "prompt", session: selectedId.value, text, ...(attachments.length ? { attachments } : {}) });

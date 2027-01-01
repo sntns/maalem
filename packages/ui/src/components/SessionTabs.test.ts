@@ -5,7 +5,7 @@ import { render } from "./render";
 
 vi.hoisted(() => vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} }));
 const store = reactive<Record<string, unknown>>({});
-const editor = reactive<{ shownTab: unknown }>({ shownTab: null });
+const editor = reactive<{ shownTab: unknown; view: object }>({ shownTab: null, view: { maximized: false } });
 vi.mock("@/stores/maalem", () => ({ useMaalem: () => store }));
 vi.mock("@/stores/editor", () => ({ useEditor: () => editor }));
 vi.mock("@/extensions/host", () => ({ previewTabs: { value: [{ ext: "vm", id: "vm", label: "QEMU", order: 40, adminOnly: true }, { ext: "maps", id: "maps", label: "Maps", order: 90, adminOnly: false }] }, activityItems: { value: [] } }));
@@ -30,6 +30,11 @@ describe("the row of tabs of a session", () => {
     store.setting = () => "api";
     expect(await row()).toEqual([...PROOF, "preview:api"]);
     expect(await render(SessionTabs)).toMatch(/data-more/);
+  });
+  it("holds the pane's buttons, and only while it is open", async () => {
+    expect(await render(SessionTabs)).not.toContain("Fermer le panneau");
+    editor.shownTab = { kind: "panel", panel: "checks", id: "p" };
+    expect(await render(SessionTabs)).toContain("Fermer le panneau");
   });
   it("does not change with what runs, only its states do", async () => {
     store.setting = () => "web,services";

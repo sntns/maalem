@@ -119,10 +119,9 @@ const toggle = (i: DeliveryItem, what: string) => {
       </li>
     </ul>
     <CiRun v-if="session && live" :key="live.url" :class="cn('mb-3', listed.length && 'mt-2')" :target="{ session, url: live.url }" :session="session" @untold="untold = new Set([...untold, live.url])" />
-    <div :class="cn('flex gap-2', session ? 'items-start' : 'items-center')">
-      <h3 v-if="!session" class="text-sm font-medium">{{ t("delivery.title") }}</h3>
-      <p v-else class="min-w-0 flex-1 text-[0.8125rem] text-muted-foreground">{{ t("delivery.sessionHelp") }}</p>
-      <Button size="icon" variant="ghost" :class="cn('ml-auto size-7', session && '-mr-2 -mt-1 text-muted-foreground')" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
+    <div v-if="!session" class="flex items-center gap-2">
+      <h3 class="text-sm font-medium">{{ t("delivery.title") }}</h3>
+      <Button size="icon" variant="ghost" class="ml-auto size-7" :title="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
     </div>
     <p v-if="!session" class="text-xs text-muted-foreground">{{ t("delivery.help") }}</p>
     <p v-if="!items.length" class="rounded border border-dashed p-3 text-xs text-muted-foreground">{{ t("delivery.noMounts") }}</p>
@@ -138,14 +137,15 @@ const toggle = (i: DeliveryItem, what: string) => {
       </div>
 
       <div v-for="i in items.filter((x) => x.session === sid)" :key="key(i)" :class="cn('flex flex-col gap-2', session ? 'rounded-xl border bg-card p-4' : 'border-b p-3 last:border-b-0')">
-        <div class="flex flex-wrap items-center gap-2 text-sm">
+        <div class="relative flex flex-wrap items-center gap-2 pr-8 text-sm">
+          <Button v-if="session && i === items[0]" size="icon" variant="ghost" class="absolute -right-2 -top-1.5 size-7 text-muted-foreground" :title="t('delivery.reread')" :aria-label="t('delivery.reread')" @click="refresh"><RefreshCw class="size-3.5" /></Button>
           <span class="font-medium">{{ i.mount }}</span>
           <code class="rounded bg-muted px-1 text-xs">{{ i.branch }}</code>
           <span class="text-xs text-muted-foreground">→ {{ i.target || "?" }}</span>
-          <Badge :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[0.625rem]">{{ t(STATE[i.state]) }}</Badge>
+          <Badge v-if="!session || i.state !== 'open'" :variant="i.state === 'open' ? 'outline' : 'secondary'" class="text-[0.625rem]">{{ t(STATE[i.state]) }}</Badge>
           <Badge v-if="i.mergeable === 'conflict'" variant="destructive" class="text-[0.625rem]">{{ t("delivery.conflict", { target: i.target }) }}</Badge>
           <span :class="cn('text-xs text-muted-foreground', session ? 'basis-full' : 'ml-auto')">
-            {{ i.dirty ? t("delivery.dirtyFiles", { count: i.changedFiles }, i.changedFiles) : t("delivery.clean") }} · {{ t("delivery.commits", { count: i.ahead }, i.ahead) }}
+            {{ [i.dirty && t("delivery.dirtyFiles", { count: i.changedFiles }, i.changedFiles), i.ahead && t("delivery.commits", { count: i.ahead }, i.ahead)].filter(Boolean).join(" · ") || t("delivery.clean") }}
           </span>
         </div>
 

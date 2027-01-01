@@ -35,7 +35,7 @@ const item = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-lef
   <div class="p-1.5">
     <AccountForm v-if="editing" :submit="t('account.save')" class="p-2.5" @saved="editing = false" @keydown.esc.stop.prevent="editing = false"><Button size="sm" variant="ghost" @click="editing = false">{{ t("account.cancel") }}</Button></AccountForm>
     <button v-else type="button" :class="item" :title="t('account.edit')" :aria-label="`${store.me?.name} · ${t('account.edit')}`" @click="editing = true">
-      <span class="min-w-0 flex-1"><span class="block truncate font-semibold">{{ store.me?.name }}</span><span class="block truncate text-xs text-muted-foreground">{{ store.me?.email ?? t("account.noEmail") }}</span></span><Pencil class="size-4 shrink-0 text-muted-foreground" />
+      <span class="min-w-0 flex-1"><span class="block truncate font-semibold">{{ store.me?.name }}</span><span v-if="store.me?.email" class="block truncate text-xs text-muted-foreground">{{ store.me.email }}</span></span><Pencil class="size-4 shrink-0 text-muted-foreground" />
     </button>
     <div class="my-1.5 border-t" />
     <button v-for="p in pages" :key="p.kind" type="button" :class="cn(item, store.view.kind === p.kind && 'bg-accent font-semibold')" :aria-current="store.view.kind === p.kind ? 'page' : undefined" @click="run(p.open)">

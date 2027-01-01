@@ -35,7 +35,7 @@ const inReview = computed(() => reviewedTurn() === props.item.seq);
 <template>
   <div :data-turn="item.seq" class="@container rounded-xl border text-[0.8125rem]" :class="[item.outside && 'text-muted-foreground', inReview && 'border-foreground/40']">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-      <button type="button" class="group/files flex min-w-0 items-center gap-2 text-left" :aria-expanded="open" :title="t('turnChanges.show')" @click="open = !open">
+      <button type="button" class="group/files flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap text-left" :aria-expanded="open" :title="t('turnChanges.show')" @click="open = !open">
         <span v-if="turn?.n" class="font-semibold">{{ t("turnChanges.turnNo", { n: turn.n }) }}</span>
         <span class="text-muted-foreground group-hover/files:text-foreground">{{ t("turnChanges.files", { count: counted.length + more }) }}</span>
         <Counts :adds="adds" :dels="dels" />

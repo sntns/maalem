@@ -90,7 +90,6 @@ export const miscEn: typeof miscFr = {
     openWorkspace: "Open a workspace to change these settings: they are on its page.",
     adminOnly: "Only administrators change these settings. You see them as they are.",
     noneMatch: "No matching setting.",
-    modifiedHere: "Set here",
     reset: "Reset",
     copyKey: "Copy the key",
     overridden: "The workspace \"{name}\" decides otherwise.",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Plus, ShieldQuestion } from "@lucide/vue";
+import { Plus } from "@lucide/vue";
 import { computed, ref } from "vue";
 import MessagesPanel from "./MessagesPanel.vue";
 import SessionPicker from "./SessionPicker.vue";
@@ -22,18 +22,12 @@ const title = computed(() => extPanel.value?.label ?? (activePanel.value === "ex
 
 <template>
   <aside class="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r bg-card/40">
-    <div class="window-bar flex h-10 shrink-0 items-center gap-2 border-b pl-3 pr-2">
-      <span class="min-w-0 truncate text-sm font-semibold">{{ title }}</span>
-      <button v-if="activePanel === 'tasks'" type="button" :class="cn('ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-accent', adding && 'bg-accent')" :title="t('sessionSidebar.newTask')" @click="adding = !adding"><Plus class="size-3.5" /> {{ t("sessionPicker.newShort") }}</button>
+    <!-- one bar: the page's name, and the workspace it is about, which names the list of sessions by itself -->
+    <div class="window-bar flex min-h-12 shrink-0 items-center gap-3 border-b pl-4 pr-2">
+      <h1 v-if="activePanel !== 'sessions'" class="min-w-0 truncate text-sm font-semibold">{{ title }}</h1>
+      <WorkspaceSelect v-if="activePanel !== 'explorer'" :class="activePanel !== 'sessions' && 'ml-auto !flex-none'" />
+      <button v-if="activePanel === 'tasks'" type="button" :class="cn('flex min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-[0.8125rem] active:bg-accent', adding && 'bg-accent')" :title="t('sessionSidebar.newTask')" @click="adding = !adding"><Plus class="size-4" /> {{ t("sessionPicker.newShort") }}</button>
     </div>
-
-    <div class="flex border-b px-3 py-1.5"><WorkspaceSelect /></div>
-
-    <button v-if="store.pendingHandoffs.length && activePanel !== 'messages'" type="button" class="flex min-h-9 shrink-0 items-center gap-2 border-b bg-sky-500/10 px-4 py-2 text-left text-xs text-sky-300 hover:bg-sky-500/20" @click="store.openHandoff(store.pendingHandoffs[0]!)">
-      <ShieldQuestion class="size-4" />
-      <span class="min-w-0 flex-1">{{ t("sessionSidebar.pendingHandoffs", { count: store.pendingHandoffs.length }) }}</span>
-      <ChevronRight class="size-4" />
-    </button>
 
     <p v-if="!store.workspace && !extPanel" class="px-4 py-3 text-xs text-muted-foreground">{{ t("sessionSidebar.chooseWorkspace") }}</p>
 

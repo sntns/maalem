@@ -94,7 +94,8 @@ const outcome = computed(() => {
       >
         {{ label(o) }}
       </Button>
-      <Button size="sm" variant="ghost" class="ml-auto text-muted-foreground" @click="store.decide(item.id, null)">{{ t("common.cancel") }}</Button>
+      <!-- an agent that offers no refusal can still be told no -->
+      <Button v-if="!ordered.some((o) => !isAllow(o.kind))" size="sm" variant="outline" @click="store.decide(item.id, null)">{{ t("permission.rejectOnce") }}</Button>
     </div>
     <p v-for="o in item.options.filter((x) => x.kind === 'allow_always' || x.kind === 'reject_always')" :key="o.optionId" class="border-t border-amber-500/10 px-3 py-1 text-[0.6875rem] text-muted-foreground">
       {{ t("permission.optionNote", { label: label(o), name: o.name }) }}

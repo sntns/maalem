@@ -89,7 +89,6 @@ export const miscFr = {
     openWorkspace: "Ouvrez un workspace pour changer ces réglages : ils sont sur sa page.",
     adminOnly: "Seuls les administrateurs changent ces réglages. Vous les voyez tels qu'ils sont.",
     noneMatch: "Aucun réglage ne correspond.",
-    modifiedHere: "Réglé ici",
     reset: "Réinitialiser",
     copyKey: "Copier la clé",
     overridden: "Le workspace « {name} » en décide autrement.",

@@ -50,7 +50,9 @@ const { t } = useI18n();
 
 /** The connection to the daemon, as seen around the field: amber while late, red when lost, and then nothing goes into it. */
 const link = computed(() => store.linkHealth.state);
-const cut = computed(() => link.value === "offline");
+/** Its folders are gone: it cannot be resumed, so nothing written here would reach the agent (the end of the conversation says what to do). */
+const stranded = computed(() => !props.draft && !!store.selected?.missing && !busy.value);
+const cut = computed(() => link.value === "offline" || stranded.value);
 
 // what is written, kept per session (or per task for a new session)
 const key = computed(() => (props.draft ? newSessionDraftKey(props.draftKey ?? "") : store.selectedId ? sessionDraftKey(store.selectedId) : ""));
@@ -88,7 +90,8 @@ const stoppable = computed(() => busy.value || !!store.selected?.ownTurn);
 const busy = computed(() => store.selected?.state === "working" || store.selected?.state === "waiting-approval");
 
 const placeholder = computed(() => {
-  if (cut.value) return t("composer.offline");
+  if (link.value === "offline") return t("composer.offline");
+  if (stranded.value) return t("composer.stranded");
   if (midSpeech.value) return dictation.phase.value === "listening" ? t("dictation.listening") : "";
   if (props.draft) return props.placeholder ?? t("composer.ask");
   if (busy.value) return t("composer.busy");
@@ -498,7 +501,7 @@ function removePaste(p: Paste) {
         <button type="button" class="shrink-0 rounded p-1 hover:bg-accent hover:text-red-300" :title="t('composer.removeFromQueue')" :aria-label="t('composer.removeFromQueue')" @click="store.cancelQueued(q.id)"><Trash2 class="size-3.5" /></button>
       </li>
     </ul>
-    <div :class="cn('relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 transition-[box-shadow,border-color] focus-within:ring-1 focus-within:ring-ring', link === 'slow' && 'border-amber-500/70 shadow-[0_0_14px_1px] shadow-amber-500/35 focus-within:ring-amber-500/60', cut && 'border-red-500/70 shadow-[0_0_14px_1px] shadow-red-500/40 focus-within:ring-red-500/60')" :data-link="link" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
+    <div :class="cn('relative mx-auto max-w-3xl rounded-xl border bg-card/60 px-2 pb-1 pt-1.5 transition-[box-shadow,border-color] focus-within:ring-1 focus-within:ring-ring', link === 'slow' && 'border-amber-500/70 shadow-[0_0_14px_1px] shadow-amber-500/35 focus-within:ring-amber-500/60', link === 'offline' && 'border-red-500/70 shadow-[0_0_14px_1px] shadow-red-500/40 focus-within:ring-red-500/60')" :data-link="link" @dragenter="onDrag" @dragover="onDrag" @dragleave="onDragLeave" @drop="onDrop">
       <div v-if="dragging" class="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-xl border-2 border-dashed border-primary/60 bg-primary/10 text-[0.8125rem] text-foreground">{{ t("composer.dropHere") }}</div>
       <ul v-if="attached.length" class="flex flex-wrap gap-1.5 px-1 pb-1.5 pt-1" :aria-label="t('composer.attachments')">
         <li v-for="a in attached" :key="a.key" class="relative">

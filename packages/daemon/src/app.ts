@@ -16,6 +16,7 @@ import { Coordinator } from "./coordination.js";
 import { DeliveryService } from "./delivery.js";
 import { ExtensionHost, readConfig } from "./extensions.js";
 import { git, setHookGuard, repoRootOf } from "./git.js";
+import { isGone, relocateRepo, withMissing } from "./missing-folders.js";
 import { type ScopeLookup, scopeMessage } from "./scope.js";
 import { BudgetService } from "./budgets.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -118,6 +119,8 @@ export interface App {
   sessionDirs(s: Session): string[];
   previewRelevance(dirs: string[]): Promise<Map<string, boolean>>;
   registerRepo(p: string): Promise<RepoInfo>;
+  /** Gives a registered repository whose folder is gone its new one (see `relocateRepo`). */
+  moveRepo(id: string, to: string | (() => Promise<string>), anyway: boolean): ReturnType<typeof relocateRepo>;
   /** Workspace rules: create, rename, delete, compose, and the workspace a legacy caller lands in. */
   workspaces: WorkspaceService;
   workspaceFor(repoIds: string[], fallbackName?: string): string;
@@ -302,7 +305,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const pushComments = (sid: string) => broadcast({ t: "comments", session: sid, list: store.comments.listComments(sid) });
   const pushHandoffs = () => broadcast({ t: "handoffs", list: store.coordination.listHandoffs() });
   const pushContract = (taskId: string) => broadcast({ t: "contract", taskId, versions: store.coordination.contractVersions(taskId) });
-  const pushRepos = () => broadcast({ t: "repos", list: store.workspaces.listRepos() });
+  const pushRepos = () => broadcast({ t: "repos", list: withMissing(store.workspaces.listRepos()) });
   const pushWorkspaces = () => broadcast({ t: "workspaces", list: store.workspaces.listWorkspaces() });
   const pushRecipes = () => broadcast({ t: "recipes", list: store.governance.listRecipes() });
   const pushLinks = () => broadcast({ t: "links", list: store.governance.listLinks() });
@@ -379,7 +382,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
       const s = sessions.get(id);
       return s ? sessionDirs(s) : [];
     },
-    repos: () => store.workspaces.listRepos().map((r) => ({ id: r.id, name: r.name, path: r.path })),
+    repos: () => store.workspaces.listRepos().filter((r) => existsSync(r.path)).map((r) => ({ id: r.id, name: r.name, path: r.path })),
     log: (m) => console.log(`maalem: ${m}`),
   });
   await extHost.load(BUILTIN, await readConfig(store.dataDir));
@@ -423,6 +426,30 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     pushKept(); // some of them may be in it
     return repo;
   }
+  /** Why sessions have folders that are gone, for the pages: after the start, and when a repository got its new place. */
+  async function lookForFolders() {
+    let any = false;
+    for (const s of [...sessions.values()]) any = (await s.lookForFolders().catch(() => false)) || any;
+    if (any) broadcast({ t: "sessions", list: listSessions() });
+  }
+  const moveRepo = async (id: string, to: string | (() => Promise<string>), anyway: boolean) => {
+    const r = await relocateRepo(id, to, {
+      repos: () => store.workspaces.listRepos(),
+      rootOf: repoRootOf,
+      mountsOf: (repoId) => [...sessions.values()].flatMap((s) => s.mounts.filter((m) => m.repoId === repoId)),
+      move: (repo, path) => {
+        store.workspaces.moveRepo(repo.id, repo.path, path);
+        for (const s of sessions.values()) for (const m of s.mounts) if (m.repoId === repo.id) m.repoRoot = path;
+        pushRepos();
+        pushKept(); // some of them may be in it
+      },
+    }, anyway);
+    if (!r.unsure) {
+      broadcast({ t: "sessions", list: listSessions() });
+      await lookForFolders();
+    }
+    return r;
+  };
   const workspaces = new WorkspaceService({
     listWorkspaces: () => store.workspaces.listWorkspaces(),
     listRepos: () => store.workspaces.listRepos(),
@@ -453,9 +480,10 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
   const defaultAt = new Map<string, string>();
   async function changesOf(s: Session) {
     // where it is first: if it moves while the changes are read, the next look sees it
-    const tips = await Promise.all(s.mounts.map((m) => defaultTips(m.dir)));
+    const mounts = s.mounts.filter((m) => !isGone(m));
+    const tips = await Promise.all(mounts.map((m) => defaultTips(m.dir)));
     const [parts, outside] = await Promise.all([s.diff(), outsideNow(s.events, takenDirs())]);
-    for (const [i, m] of s.mounts.entries()) {
+    for (const [i, m] of mounts.entries()) {
       const [was, now] = [defaultAt.get(m.repoRoot), tips[i]!];
       defaultAt.set(m.repoRoot, now);
       if (was === undefined || was === now) continue;
@@ -642,7 +670,7 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
 
   const planDeps = (): PlanDeps => ({
     tasks: () => store.tasks.listTasks(), repos: () => store.workspaces.listRepos(), recipes: () => store.governance.listRecipes(),
-    workspaceById, registerRepo, defaultRepo: opts.defaultRepo, provider: (id) => extHost.provider(id),
+    workspaceById, registerRepo, defaultRepo: opts.defaultRepo, isThere: (r) => existsSync(r.path), provider: (id) => extHost.provider(id),
   });
   const agentControl = new AgentControl({
     store,
@@ -694,14 +722,15 @@ export async function createApp(opts: { port: number; defaultRepo: string; /** S
     },
     watchers, send, scopes, syncPage, broadcast, usersNow, pushUsers: () => broadcast({ t: "users", list: usersNow() }), settingSchema, settingsFor, pushSettings, dropUser,
     pushComments, pushHandoffs, pushContract, pushDelivery, pushSessionDelivery, pushRepos, pushWorkspaces, pushTasks, pushRules, pushChecks, pushRecipes, pushLinks, workspaceSetting, listSessions, sessionDirs, previewRelevance: (dirs) => extHost.previewRelevance(dirs),
-    registerRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, changesOf, planDeps, agentControl,
+    registerRepo, moveRepo, workspaces, workspaceFor, workspaceById, repoById, track, startPlanned, closeSession, changesOf, planDeps, agentControl,
   };
 
   // Bring back every session that was persisted: they start `suspended` (no agent process yet).
   for (const row of store.sessions.listSessions()) track(Session.restore(row, store, sessionServices));
+  void lookForFolders();
   // The ones that had an agent running when the daemon stopped come back on their own (workspace setting
   // `sessions.resumeOnStart`), a few at a time and at most `RESUME_MAX`: every one starts an agent process.
-  const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);
+  const toResume = [...sessions.values()].filter((s) => s.state === "suspended" && s.wasActiveAtShutdown && !s.reviewOf && !s.mounts.some(isGone) && workspaceSetting<boolean>(s.workspaceId, "sessions.resumeOnStart") !== false);
   toResume.sort((a, b) => lastActivity(b.events) - lastActivity(a.events));
   const due = toResume.slice(0, RESUME_MAX);
   for (const s of due) s.resumeDue = true;

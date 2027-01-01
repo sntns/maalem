@@ -1,5 +1,36 @@
 /** French messages of the "workspace" area (see docs/I18N.md). Top-level keys are namespaces owned by this file only. */
 export const workspaceFr = {
+  repoPlace: {
+    gone: "Dossier introuvable :",
+    find: "Retrouver…",
+    folder: "Nouveau dossier de {name}, sur la machine du daemon",
+    url: "Ou son adresse, pour le cloner à nouveau",
+    urlHint: "Un clone ne contient que ce qui a été poussé : les branches restées sur l'ancienne machine n'y seront pas.",
+    use: "Utiliser ce dossier",
+    clone: "Cloner",
+    checking: "Vérification…",
+    cloning: "Clonage…",
+    unsure: "{path} ne ressemble pas à {name} : on n'y retrouve pas son historique, ou son nom est différent.",
+    anyway: "L'utiliser quand même",
+  },
+  missingRepos: {
+    title: "Le dossier de {names} est introuvable sur cette machine | Les dossiers de {names} sont introuvables sur cette machine",
+    why: "Un dépôt a pu être déplacé, ou ces données viennent d'une autre machine. Les sessions restent lisibles.",
+    askAdmin: "Les sessions restent lisibles. Un administrateur peut indiquer le nouveau dossier.",
+    fix: "Retrouver les dossiers",
+  },
+  missingFolders: {
+    title: "Cette session ne peut pas reprendre pour l'instant",
+    repository: "{name} : le dossier du dépôt est introuvable sur cette machine ({dir}).",
+    branch: "{name} : le dépôt est là, mais pas la branche {branch} de cette session. Si elle existe sur une autre machine, récupérez-la dans ce dépôt, puis réessayez.",
+    elsewhere: "{name} : sa branche {branch} est déjà ouverte dans {dir}. Libérez-la là-bas, puis réessayez.",
+    worktree: "{name} : le dossier de travail de la session a disparu ({dir}), mais sa branche {branch} est toujours là.",
+    lost: "Maalem peut recréer ce dossier à partir de la branche. Ce qui n'avait pas été commité ne reviendra pas.",
+    askOwner: "La personne qui a ouvert cette session, ou un administrateur, peut le recréer.",
+    remake: "Recréer et reprendre",
+    still: "Toujours introuvable.",
+    retry: "Réessayer",
+  },
   workspaceView: {
     none: "Aucun workspace à afficher pour l'instant.",
     noRepos: "Aucun dépôt. Ajoutez-en un ou plusieurs (déjà commités) : une session pourra les modifier ensemble.",

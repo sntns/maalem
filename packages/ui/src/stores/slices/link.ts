@@ -177,6 +177,12 @@ export function createLink(d: {
     }, 1000);
   }
 
+  /** Asked for by the person: dial now rather than at the next try, and read again which of their machines are there. */
+  function retryConnection() {
+    if (relay.value) void refreshDaemons();
+    conn?.checkAlive();
+  }
+
   async function login(token: string): Promise<boolean> {
     loginError.value = "";
     const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) }).catch(() => undefined);
@@ -304,5 +310,5 @@ export function createLink(d: {
     if (ok) await start();
     else auth.value = "anonymous";
   }
-  return { send, onIncompatible, incompatible, unreachable, loginError, login, logout, init, chooseDaemon, switchDaemon, createWorkspaceOn, createPendingWorkspace, leaveDaemon, currentDaemon, route, remoteName, isRemote, linkHealth };
+  return { send, onIncompatible, incompatible, unreachable, loginError, login, logout, init, chooseDaemon, switchDaemon, createWorkspaceOn, createPendingWorkspace, leaveDaemon, retryConnection, currentDaemon, route, remoteName, isRemote, linkHealth };
 }

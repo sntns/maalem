@@ -45,6 +45,9 @@ const sessions = computed(() =>
 /** What waits on the person here, which the Overview's first tab shows whole: the foot of the column only tells what waits elsewhere. */
 const toDecide = computed(() => store.attention.filter((i) => i.kind !== "done").length + heldBesides(store.pendingHandoffs, store.attention).length);
 
+/** The machine this page is on, when the hosted service says it is not there. */
+const gone = computed(() => store.relay?.daemons.find((d) => d.id === store.currentDaemon && !d.online)?.name);
+
 const accountOpen = ref(false);
 const PAGES = ["help", "history", "usage", "team", "settings"];
 const initial = computed(() => (store.me?.name ?? "?").trim().charAt(0).toUpperCase());
@@ -101,7 +104,7 @@ const tool = "grid size-7 shrink-0 place-items-center rounded-md text-foreground
       </template>
     </div>
     <AttentionList column class="-mx-2.5 max-h-[40%] shrink-0 border-t border-sidebar-border px-2.5 pb-1" @picked="store.openAttention" />
-    <p v-if="offline && !store.connected" role="status" class="flex shrink-0 items-center gap-2.5 px-2.5 py-1.5 text-xs text-red-400"><WifiOff class="size-4 shrink-0" />{{ t("activityBar.offline") }}</p>
+    <p v-if="offline && !store.connected" role="status" class="flex shrink-0 items-center gap-2.5 px-2.5 py-1.5 text-xs text-red-400"><WifiOff class="size-4 shrink-0" />{{ gone ? t("machineAway.column", { name: gone }) : t("activityBar.offline") }}</p>
     <button v-if="store.me" type="button" :class="row(PAGES.includes(store.view.kind))" :title="t('activityBar.account')" aria-haspopup="dialog" :aria-expanded="accountOpen" @click="accountOpen = !accountOpen">
       <span class="grid size-[1.375rem] shrink-0 place-items-center rounded-full bg-foreground/10 text-[0.69rem] font-semibold" aria-hidden="true">{{ initial }}</span>
       <span class="min-w-0 flex-1 truncate">{{ store.me.name }}</span>

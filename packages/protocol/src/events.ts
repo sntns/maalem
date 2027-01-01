@@ -1,6 +1,6 @@
 import type { SessionEvent, SessionState } from "./index.js";
 import type { HeldReason, PeerOrigin } from "./messages.js";
-import type { OutsideWork, TurnPart } from "./types.js";
+import type { MissingFolder, OutsideWork, TurnPart } from "./types.js";
 import type { AttachmentRef } from "./attachments.js";
 
 /** A tool call as the agent describes it; only what Maalem reads is typed. */
@@ -60,6 +60,10 @@ export interface EventPayloads {
   error: { message: string };
   /** The agent refused to work until it is signed in again: the ways to do it from Maalem (a person picks one; see `agent_login`). */
   auth_required: { methods: { id: string; name: string; description?: string }[] };
+  /** The session could not go on: worktrees it had are gone (nothing was made again; a person decides, see `session_folders`). */
+  folders_missing: { folders: MissingFolder[] };
+  /** A person had them made again. `moved`: in another place than before, where the agent may not find its conversation. */
+  folders_remade: { names: string[]; cwd: string; moved: boolean; by: string; /** The copy of its conversation the agent goes on with there. */ acpSessionId?: string };
   /** A person ran an agent's login on the daemon's machine: what it printed, then how it ended. */
   auth_login: { method: string; state: "started" | "output" | "done" | "failed"; text?: string; by?: string };
   renamed: { from: string; to: string; by: string };
@@ -166,7 +170,7 @@ export type NoteKind = "error" | "auth_login" | "race_kept" | "renamed" | "revie
 
 const KINDS: Record<EventKind, 1> = {
   adopted: 1, imported: 1, artifact: 1, worktree: 1, initialized: 1, session_created: 1, session_resumed: 1, context_lost: 1, confinement: 1, state: 1, mode: 1, agent_log: 1, agent_exit: 1,
-  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, own_turn: 1, turn_changes: 1, outside_work: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
+  fs_write: 1, update: 1, error: 1, auth_required: 1, auth_login: 1, folders_missing: 1, folders_remade: 1, renamed: 1, titled: 1, suspended: 1, mode_granted: 1, spawned: 1, interrupted: 1, user_prompt: 1, turn_end: 1, own_turn: 1, turn_changes: 1, outside_work: 1, turns_seen: 1, prompt_queued: 1, prompt_dequeued: 1, prompt_queue_moved: 1,
   permission: 1, permission_resolved: 1, auto_approved: 1, auto_denied: 1, check_started: 1, check_finished: 1, check_override: 1, review_comment: 1,
   review_comment_deleted: 1, review_comment_status: 1, review_requested: 1, delivery: 1, pull_request: 1, ci_followed: 1, race_kept: 1, handoff_decided: 1, session_spawned: 1, agent_action: 1, message_sent: 1, message_received: 1, preview: 1,
   task_deleted: 1, budget_warning: 1, budget_reached: 1,

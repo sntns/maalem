@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { forbidden, notFound } from "@maalem/protocol";
 import { can } from "../auth.js";
 import type { CiTarget } from "../ci.js";
@@ -20,7 +21,7 @@ function targetOf(m: Asked, { app, s }: Call): CiTarget {
 /** What the forges run (their CI). Reading is open to everyone, like the pull requests. */
 export const ciHandlers: Handlers<"ci_list" | "ci_run" | "ci_log" | "ci_rerun"> = {
   async ci_list(m, { app, reply }) {
-    reply({ t: "ci_list", id: m.id, workspaceId: m.workspaceId, list: await app.ci.list(app.workspaceById(m.workspaceId).repoIds.map(app.repoById)) });
+    reply({ t: "ci_list", id: m.id, workspaceId: m.workspaceId, list: await app.ci.list(app.workspaceById(m.workspaceId).repoIds.flatMap((id) => app.store.workspaces.listRepos().filter((r) => r.id === id && existsSync(r.path)))) });
   },
   async ci_run(m, c) {
     try {

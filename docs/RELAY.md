@@ -12,6 +12,7 @@ peer to peer between the person's page and their daemon.
 | Piece | What it does |
 |---|---|
 | Sign-in | GitHub OAuth web flow, identity only (`read:user`, no repository access). A signed, HttpOnly cookie carries the session. |
+| Sign-in of the desktop app | In the system's browser: `/auth/desktop` asks the person, then sends a one-time code to the app on `127.0.0.1` (one minute, PKCE, stored hashed), which trades it for its own session cookie (`/auth/desktop/token`). The GitHub OAuth App needs no change. An app that finds a service without these routes signs in in its own window, so deploy the service first, then release the app. |
 | Pairing | Device-flow style: the daemon asks for a code (`ABCD-EFGH`), a signed-in person approves it on the website, the daemon collects its token (shown once; only its SHA-256 is stored). |
 | Presence | Each daemon keeps a WebSocket (`/daemon/ws`, bearer token) and pushes the names of its workspaces (no session titles or states). Pages (`/app/ws`, cookie) get the list of their daemons live. |
 | Signalling | The service forwards the WebRTC offer, answer and ICE candidates between a page and its daemon (accounts only reach their own daemons). It is the only thing it carries once the connection is made. |
@@ -55,8 +56,8 @@ The UDP port of STUN must be reachable from the internet. The HTTP port must sit
 
 ## MongoDB
 
-Collections: `users` (unique `githubId`), `daemons` (unique `tokenHash`, index `ownerId`), `pairings` (TTL index: removed a day after they expire).
-Documents never hold a secret in clear: tokens and pairing secrets are stored as SHA-256 hashes.
+Collections: `users` (unique `githubId`), `daemons` (unique `tokenHash`, index `ownerId`), `pairings` (TTL index: removed a day after they expire), `sign_in_codes` (TTL index: an hour).
+Documents never hold a secret in clear: tokens, pairing secrets and sign-in codes are stored as SHA-256 hashes.
 
 ## Deploying with Docker Compose
 

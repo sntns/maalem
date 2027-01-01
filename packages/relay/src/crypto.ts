@@ -2,6 +2,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 
 export const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
 
+/** PKCE's S256: what is shown of a secret whose owner proves later that they hold it. */
+export const challengeOf = (verifier: string): string => createHash("sha256").update(verifier).digest("base64url");
+
 /** A random secret with a recognisable prefix (`mld_` for daemons), 256 bits. */
 export const randomSecret = (prefix: string): string => `${prefix}_${randomBytes(32).toString("base64url")}`;
 

@@ -1,8 +1,9 @@
-import { appToRelay, daemonToRelay, pairPoll, pairStart, type RelayToApp, type RelayToDaemon } from "@maalem/protocol";
+import { appToRelay, DESKTOP_SIGN_IN_VERSION, daemonToRelay, desktopExchange, desktopSignIn, pairPoll, pairStart, type RelayToApp, type RelayToDaemon } from "@maalem/protocol";
 import { randomBytes } from "node:crypto";
 import { PROTOCOL_VERSION } from "@maalem/protocol";
 import type { RelayConfig } from "./config.js";
 import { parseCookies, safeEqual, sha256, sign, verify } from "./crypto.js";
+import { DesktopCodes } from "./desktop-sign-in.js";
 import type { GithubOAuth } from "./github.js";
 import { Hub, type Conn } from "./hub.js";
 import { iceFor } from "./turn.js";
@@ -47,6 +48,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
   const now = o.now ?? Date.now;
   const hub = new Hub(store, (who) => iceFor(config.ice, config.turn, who, now()), now);
   const pairing = new Pairing(store, config.publicUrl, now);
+  const desktopCodes = new DesktopCodes(store, now);
   const secure = config.publicUrl.startsWith("https://");
   // `__Host-`: a sibling host (the preview one, where agents' code runs) cannot plant a cookie that reaches this one
   const SESSION_COOKIE = `${secure ? "__Host-" : ""}maalem_relay`;
@@ -57,9 +59,10 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
   const ui = config.uiDir ? new UiFiles(config.uiDir) : undefined;
 
   const cookie = (name: string, value: string, maxAgeS: number) => `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${secure ? "; Secure" : ""}`;
+  const sessionCookie = (user: UserDoc) => cookie(SESSION_COOKIE, sign(user.id, now() + SESSION_DAYS * 86_400_000, config.sessionSecret), SESSION_DAYS * 86_400);
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
   const redirect = (to: string, ...setCookies: string[]) => {
-    const h = new Headers({ location: to });
+    const h = new Headers({ location: to, "cache-control": "no-store" });
     for (const c of setCookies) h.append("set-cookie", c);
     return new Response(null, { status: 302, headers: h });
   };
@@ -88,7 +91,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
         if (p === "/auth/github" && req.method === "GET") {
           const state = randomBytes(16).toString("base64url");
           const back = safeReturn(url.searchParams.get("return"));
-          return redirect(github.authorizeUrl(state, redirectUri), cookie(STATE_COOKIE, sign(`${state}|${back}`, now() + 10 * 60_000, config.sessionSecret), 600));
+          return redirect(github.authorizeUrl(state, redirectUri, url.searchParams.has("switch")), cookie(STATE_COOKIE, sign(`${state}|${back}`, now() + 10 * 60_000, config.sessionSecret), 600));
         }
         if (p === "/auth/github/callback" && req.method === "GET") {
           const saved = verify(parseCookies(req.headers.get("cookie"))[STATE_COOKIE], config.sessionSecret, now());
@@ -104,10 +107,44 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
             console.warn("GitHub sign-in failed:", e instanceof Error ? e.message : e);
             return page("Sign-in failed", "<p>GitHub sign-in did not work. <a href=\"/\">Try again</a>.</p>", 502);
           }
-          const expires = now() + SESSION_DAYS * 86_400_000;
-          return redirect(safeReturn(rest.join("|")), cookie(SESSION_COOKIE, sign(user.id, expires, config.sessionSecret), SESSION_DAYS * 86_400), cookie(STATE_COOKIE, "", 0));
+          return redirect(safeReturn(rest.join("|")), sessionCookie(user), cookie(STATE_COOKIE, "", 0));
         }
         if (p === "/auth/logout" && req.method === "POST" && (!req.headers.get("origin") || req.headers.get("origin") === config.publicUrl)) return redirect("/", cookie(SESSION_COOKIE, "", 0));
+
+        // --- sign-in of the desktop app, from the system's browser (`desktop-sign-in.ts`) ----
+        if (p === "/auth/desktop" && req.method === "GET") {
+          const asked = desktopSignIn.safeParse(Object.fromEntries(url.searchParams));
+          if (!asked.success) return page("Sign in to the app", "<p>This address is not complete. Start again from the Maalem app.</p>", 400);
+          const back = `/auth/desktop?${new URLSearchParams({ ...asked.data, port: String(asked.data.port) })}`;
+          const u = await userOf(req);
+          if (!u) return redirect(`/auth/github?return=${encodeURIComponent(back)}`);
+          // never without a click: any program of the machine can open this address, and GitHub may answer without asking anything
+          const fields = Object.entries(asked.data).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(String(v))}">`).join("");
+          return page(
+            "Sign in to the app",
+            `<p>Sign in the Maalem app of this computer as <b>${esc(u.login)}</b>?</p><p class="muted">Only go on if you just asked for it in the app.</p><form class="cta" method="post" action="/auth/desktop">${fields}<button class="btn">Continue as ${esc(u.login)}</button></form><p><a href="/auth/github?switch=1&amp;return=${encodeURIComponent(back)}">Use another account</a></p>`,
+          );
+        }
+        if (p === "/auth/desktop" && req.method === "POST") {
+          // the preview host is a sibling: `SameSite` does not stop its pages, this does
+          if (req.headers.get("origin") !== config.publicUrl) return page("Refused", "<p>Cross-site request.</p>", 403);
+          const u = await userOf(req);
+          const asked = desktopSignIn.safeParse(Object.fromEntries((await req.formData()).entries()));
+          if (!u || !asked.success) return page("Sign in to the app", "<p>This page is not valid any more. Start again from the Maalem app.</p>", 400);
+          const { port, challenge, state } = asked.data;
+          // always this very machine, whatever the address asked
+          const to = `http://127.0.0.1:${port}/callback?${new URLSearchParams({ code: await desktopCodes.issue(u.id, challenge), state })}`;
+          return new Response(null, { status: 303, headers: { location: to, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+        }
+        if (p === "/auth/desktop/token" && req.method === "GET") return json({ desktopSignIn: DESKTOP_SIGN_IN_VERSION });
+        if (p === "/auth/desktop/token" && req.method === "POST") {
+          // the app, never a page: a form of another site could otherwise sign somebody in to an account that is not theirs
+          if (req.headers.has("origin") || !/^application\/json\b/.test(req.headers.get("content-type") ?? "")) return json({ error: "forbidden" }, 403);
+          if (!tooMany(`desktop:${clientIp(req, srv.requestIP(req)?.address)}`)) return json({ error: "too many requests" }, 429);
+          const body = desktopExchange.safeParse(await req.json().catch(() => null));
+          const user = body.success ? await desktopCodes.redeem(body.data.code, body.data.verifier) : undefined;
+          return user ? json({ login: user.login }, 200, { "set-cookie": sessionCookie(user) }) : json({ error: "this code is not valid" }, 400);
+        }
 
         // --- website -----------------------------------------------------------------------
         if (ui && req.method === "GET") {

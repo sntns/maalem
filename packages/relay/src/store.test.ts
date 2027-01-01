@@ -48,6 +48,17 @@ for (const [name, make] of impls) {
       expect(await s.approvePairing("NOPE", "u1", 1)).toBe(false);
     });
 
+    test("a sign-in code is taken once, even by two callers at the same time", async () => {
+      const s = await make();
+      const code = { hash: "h1", userId: "u1", challenge: "c", expiresAt: 1_800_000_000_123 };
+      await s.createSignInCode(code);
+      await s.createSignInCode({ ...code, hash: "h2", userId: "u2" });
+      const both = await Promise.all([s.takeSignInCode("h1"), s.takeSignInCode("h1")]);
+      expect(both.filter(Boolean)).toEqual([code]);
+      expect(await s.takeSignInCode("h1")).toBeUndefined();
+      expect((await s.takeSignInCode("h2"))?.userId).toBe("u2");
+    });
+
     test("daemons: found by token hash, listed per owner, updated, deleted only by their owner", async () => {
       const s = await make();
       await s.createDaemon(daemon("d1", "u1"));

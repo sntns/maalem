@@ -40,6 +40,7 @@
     "e2e:attach": "bun scripts/attach-e2e.ts",
     "e2e:desktop": "bun run --cwd packages/desktop build && bun scripts/desktop-quit-e2e.ts",
     "e2e:desktop-windows": "bun run --cwd packages/desktop build && bun scripts/desktop-windows-e2e.ts",
+    "e2e:desktop-sign-in": "bun run --cwd packages/desktop build && bun scripts/desktop-sign-in-e2e.ts",
     "i18n:audit": "bun scripts/i18n-audit.ts",
     "relay": "bun packages/relay/src/main.ts",
     "test:relay": "cd packages/relay && bun test"

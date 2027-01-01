@@ -46,7 +46,7 @@ export const miscEn: typeof miscFr = {
     headerValuePlaceholder: "value (e.g. Bearer …)",
     addHeader: "Header",
     bodyPlaceholder: "Request body (JSON…)",
-    localOnly: "Requests are sent by the daemon and only reach this machine (localhost, 127.x.x.x). Redirects are not followed. Authentication headers are not kept in the history.",
+    localOnly: "Requests are sent by the machine running Maalem and only reach it (localhost, 127.x.x.x). Redirects are not followed. Authentication headers are not kept in the history.",
     responseHere: "The response will appear here.",
     showHeaders: "Show headers ({count})",
     hideHeaders: "Hide headers ({count})",
@@ -57,7 +57,7 @@ export const miscEn: typeof miscFr = {
     kilobytes: "{n} KB"
   },
   webPreview: {
-    proxied: "Served from the daemon's machine, through your connection to it.",
+    proxied: "Served from the machine running Maalem, through your connection to it.",
     invalidAddress: "Invalid address.",
     localOnly: "Only local addresses (localhost, 127.x.x.x) are shown here.",
     selfOrigin: "That is Maalem's own address: pick the application's server.",
@@ -183,7 +183,7 @@ export const miscEn: typeof miscFr = {
         details: "An agent can list the other open sessions, from all workspaces, and write to them (\"peers\" and \"send_message\" tools). \"Ask me\": each message waits for your approval. \"Linked sessions\": delivered at once between two sessions you have linked (\"Links\" button); the others wait. \"Automatic\": delivered at once. Between two workspaces, the stricter of the two settings applies. In every case, beyond 10 exchanges in a row between agents without you, or 3 messages sent by one session in one turn, the next ones wait for your approval.",
         options: { approve: "Ask me", linked: "Linked sessions", auto: "Automatic" },
       },
-      remote: { label: "Messages between machines", description: "With the sessions of your other machines.", details: "The sessions of this machine and of your other daemons paired with the same account on the service can list each other and write to each other. A message from another machine waits for your approval, except between two sessions you linked, when \"Messages between sessions\" allows it on both sides. Off: this machine neither sends nor receives them." },
+      remote: { label: "Messages between machines", description: "With the sessions of your other machines.", details: "The sessions of this machine and of your other machines paired with the same account on the service can list each other and write to each other. A message from another machine waits for your approval, except between two sessions you linked, when \"Messages between sessions\" allows it on both sides. Off: this machine neither sends nor receives them." },
     },
     ci: {
       follow: {

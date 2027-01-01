@@ -1,5 +1,5 @@
 /**
- * How this page reaches its daemon, as the status bar tells it: nothing for the machine's own daemon, otherwise through the
+ * How this page reaches its daemon, as the workspace menu tells it: nothing for the machine's own daemon, otherwise through the
  * local network, through the Internet, or through a relay. Pure functions; the store gathers the facts (the address, and for a
  * daemon reached through the hosted service the path WebRTC chose).
  */
@@ -70,4 +70,15 @@ export function routeFromStats(stats: Iterable<IceStat>): Route | undefined {
   if (local === "relay" || remote === "relay") return { kind: "relay", via: "turn", secure: true, candidates };
   if (local === "host" && remote === "host") return { kind: "lan", via: "direct", secure: true, candidates };
   return { kind: "internet", via: "direct", secure: true, candidates };
+}
+
+/** What the person should know of the connection: nothing (`ok`), or the one thing that matters most. */
+export type RouteState = "connecting" | "down" | "slow" | "insecure" | "ok";
+
+/** A relay or a distant machine is not a problem: only a lost, late or unencrypted connection is said. `health` forgives a socket replaced at once. */
+export function routeState(o: { route: Route | undefined; connected: boolean; health: "ok" | "slow" | "offline" }): RouteState {
+  if (!o.route && !o.connected) return "connecting"; // never opened yet
+  if (!o.connected && o.health === "offline") return "down";
+  if (o.health === "slow") return "slow";
+  return o.route && !o.route.secure ? "insecure" : "ok";
 }

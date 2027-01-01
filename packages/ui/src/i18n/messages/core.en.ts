@@ -90,7 +90,6 @@ export const coreEn: typeof coreFr = {
     attach: "Attach a picture or a file (or paste, or drop it here)",
     attachImagesOnly: "Attach a picture (this agent accepts no other files)",
     attachFilesOnly: "Attach a file (this agent does not accept pictures)",
-    offline: "Offline: typing is paused",
     attachNone: "This agent accepts neither pictures nor attached files",
     attachments: "Attachments",
     removeAttachment: "Remove {name}",

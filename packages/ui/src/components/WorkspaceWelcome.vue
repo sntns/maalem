@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Boxes, History } from "@lucide/vue";
+import { History } from "@lucide/vue";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,9 +18,8 @@ function create() {
 <template>
   <div class="grid h-full place-items-center p-6">
     <div class="flex w-full max-w-md flex-col gap-4">
-      <Boxes class="size-8 text-muted-foreground" />
-      <h2 class="text-xl font-semibold">{{ t("workspaceWelcome.title") }}</h2>
-      <p class="text-sm text-muted-foreground">{{ t("workspaceWelcome.intro") }}</p>
+      <h2 class="text-[1.3125rem] font-semibold tracking-tight">{{ t("workspaceWelcome.title") }}</h2>
+      <p class="-mt-2 text-sm text-muted-foreground">{{ t("workspaceWelcome.intro") }}</p>
       <form v-if="store.isAdmin" class="flex gap-2" @submit.prevent="create">
         <Input v-model="name" autofocus :placeholder="t('workspaceWelcome.namePlaceholder')" />
         <Button type="submit" :disabled="!name.trim()">{{ t("workspaceWelcome.create") }}</Button>

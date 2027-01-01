@@ -34,7 +34,7 @@ export function parseDraft(raw: string | null): ComposerDraft | undefined {
   if (!raw) return undefined;
   try {
     const v = JSON.parse(raw) as { text?: unknown; pastes?: unknown; ws?: unknown };
-    if (typeof v?.text !== "string") return undefined;
+    if (typeof v?.text !== "string" || !v.text.trim()) return undefined; // blanks stored by an older version made the field tall for nothing
     const pastes = (Array.isArray(v.pastes) ? v.pastes : []).filter(
       (p): p is Paste => !!p && typeof p === "object" && typeof (p as Paste).id === "number" && typeof (p as Paste).token === "string" && typeof (p as Paste).text === "string",
     );
@@ -44,9 +44,9 @@ export function parseDraft(raw: string | null): ComposerDraft | undefined {
   }
 }
 
-/** What to store: nothing for an empty draft (the entry goes), else the text and the storable pastes it still holds. */
+/** What to store: nothing for an empty or blank draft (the entry goes), else the text and the storable pastes it still holds. */
 export function serializeDraft(d: ComposerDraft): string | null {
-  if (!d.text) return null;
+  if (!d.text.trim()) return null;
   return JSON.stringify({ text: d.text, pastes: d.pastes.filter((p) => d.text.includes(p.token) && storable(p)), ...(d.ws ? { ws: d.ws } : {}) });
 }
 

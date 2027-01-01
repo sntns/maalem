@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight, Plus, ShieldQuestion } from "@lucide/vue";
 import { computed, ref } from "vue";
-import LinkNotice from "./LinkNotice.vue";
 import MessagesPanel from "./MessagesPanel.vue";
 import SessionPicker from "./SessionPicker.vue";
 import SidebarRepos from "./SidebarRepos.vue";
@@ -30,12 +29,6 @@ const title = computed(() => extPanel.value?.label ?? (activePanel.value === "ex
 
     <div class="flex border-b px-3 py-1.5"><WorkspaceSelect /></div>
 
-    <LinkNotice v-if="store.linkHealth.state !== 'ok'" :health="store.linkHealth" class="justify-center border-b px-3 py-1.5" />
-
-    <div v-if="store.pendingTotal" class="flex items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
-      <ShieldQuestion class="size-4" />
-      {{ t("sessionSidebar.pendingApprovals", { count: store.pendingTotal }) }}
-    </div>
     <button v-if="store.pendingHandoffs.length && activePanel !== 'messages'" type="button" class="flex min-h-9 shrink-0 items-center gap-2 border-b bg-sky-500/10 px-4 py-2 text-left text-xs text-sky-300 hover:bg-sky-500/20" @click="store.openHandoff(store.pendingHandoffs[0]!)">
       <ShieldQuestion class="size-4" />
       <span class="min-w-0 flex-1">{{ t("sessionSidebar.pendingHandoffs", { count: store.pendingHandoffs.length }) }}</span>

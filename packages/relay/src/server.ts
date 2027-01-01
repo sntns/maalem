@@ -114,15 +114,15 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
         // --- sign-in of the desktop app, from the system's browser (`desktop-sign-in.ts`) ----
         if (p === "/auth/desktop" && req.method === "GET") {
           const asked = desktopSignIn.safeParse(Object.fromEntries(url.searchParams));
-          if (!asked.success) return page("Sign in to the app", "<p>This address is not complete. Start again from the Maalem app.</p>", 400);
+          if (!asked.success) return page("Sign in to the Maalem app", "<p>This address is not complete. Start again from the Maalem app.</p>", 400);
           const back = `/auth/desktop?${new URLSearchParams({ ...asked.data, port: String(asked.data.port) })}`;
           const u = await userOf(req);
           if (!u) return redirect(`/auth/github?return=${encodeURIComponent(back)}`);
           // never without a click: any program of the machine can open this address, and GitHub may answer without asking anything
           const fields = Object.entries(asked.data).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(String(v))}">`).join("");
           return page(
-            "Sign in to the app",
-            `<p>Sign in the Maalem app of this computer as <b>${esc(u.login)}</b>?</p><p class="muted">Only go on if you just asked for it in the app.</p><form class="cta" method="post" action="/auth/desktop">${fields}<button class="btn">Continue as ${esc(u.login)}</button></form><p><a href="/auth/github?switch=1&amp;return=${encodeURIComponent(back)}">Use another account</a></p>`,
+            "Sign in to the Maalem app",
+            `<p>Sign in on this computer as <b>${esc(u.login)}</b>?</p><p class="muted">Only go on if you just asked for it in the app.</p><form class="cta" method="post" action="/auth/desktop">${fields}<button class="btn">Continue as ${esc(u.login)}</button></form><p><a href="/auth/github?switch=1&amp;return=${encodeURIComponent(back)}">Use another account</a></p>`,
           );
         }
         if (p === "/auth/desktop" && req.method === "POST") {
@@ -130,7 +130,7 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
           if (req.headers.get("origin") !== config.publicUrl) return page("Refused", "<p>Cross-site request.</p>", 403);
           const u = await userOf(req);
           const asked = desktopSignIn.safeParse(Object.fromEntries((await req.formData()).entries()));
-          if (!u || !asked.success) return page("Sign in to the app", "<p>This page is not valid any more. Start again from the Maalem app.</p>", 400);
+          if (!u || !asked.success) return page("Sign in to the Maalem app", "<p>This page is not valid any more. Start again from the Maalem app.</p>", 400);
           const { port, challenge, state } = asked.data;
           // always this very machine, whatever the address asked
           const to = `http://127.0.0.1:${port}/callback?${new URLSearchParams({ code: await desktopCodes.issue(u.id, challenge), state })}`;
@@ -159,17 +159,17 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
           if (index) return new Response(index, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
           return u
             ? page("Maalem", `<p>Signed in as <b>${esc(u.login)}</b>.</p><div id="app"></div><form method="post" action="/auth/logout"><button>Sign out</button></form><script type="module" src="/app.js"></script>`)
-            : page("Sign in", `<p class="tag">Supervise your coding agents, from anywhere.</p><p>Sign in to find your daemons and their workspaces from your phone.</p><p class="cta"><a class="btn" href="/auth/github">${GITHUB_MARK}Sign in with GitHub</a></p>`);
+            : page("Sign in to Maalem", `<p class="tag">Find your machines and their agents, from anywhere.</p><p class="cta"><a class="btn" href="/auth/github">${GITHUB_MARK}Sign in with GitHub</a></p>`);
         }
         if (p === "/pair" && req.method === "GET") {
           const code = url.searchParams.get("code") ?? "";
           const u = await userOf(req);
           if (!u) return redirect(`/auth/github?return=${encodeURIComponent(`/pair?code=${code}`)}`);
           const d = await pairing.describe(code);
-          if (!d) return page("Pair a daemon", "<p>This code is not valid any more. Ask the daemon for a new one.</p>", 404);
+          if (!d) return page("Add a machine to Maalem", "<p>This code is not valid any more. Get a new one in Maalem's settings, on that machine.</p>", 404);
           return page(
-            "Pair a daemon",
-            `<p>Attach the daemon <b>${esc(d.daemonName)}</b> to your account <b>${esc(u.login)}</b>?</p><p>Code: <code>${esc(code)}</code>. Only approve it if you started this on your own machine.</p><form method="post" action="/pair"><input type="hidden" name="code" value="${esc(code)}"><button class="btn">Approve</button></form>`,
+            "Add a machine to Maalem",
+            `<p>Add <b>${esc(d.daemonName)}</b> to your account <b>${esc(u.login)}</b>?</p><p>Code: <code>${esc(code)}</code>. Only approve it if you started this on your own machine.</p><form method="post" action="/pair"><input type="hidden" name="code" value="${esc(code)}"><button class="btn">Approve</button></form>`,
           );
         }
         if (p === "/pair" && req.method === "POST") {
@@ -178,8 +178,8 @@ export function startRelayServer(o: { config: RelayConfig; store: RelayStore; gi
           if (req.headers.get("origin") && req.headers.get("origin") !== config.publicUrl) return page("Refused", "<p>Cross-site request.</p>", 403);
           const code = String((await req.formData()).get("code") ?? "");
           return (await pairing.approve(code, u.id))
-            ? page("Paired", "<p>Done: the daemon will be connected in a few seconds. You can close this page.</p>")
-            : page("Pair a daemon", "<p>This code is not valid any more.</p>", 400);
+            ? page("Machine added", "<p>You can close this page.</p>")
+            : page("Add a machine to Maalem", "<p>This code is not valid any more.</p>", 400);
         }
 
         // --- API for the signed-in person --------------------------------------------------

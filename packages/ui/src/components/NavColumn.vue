@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Download, Ellipsis, LayoutGrid, PanelLeftClose, Plus, Search, WifiOff } from "@lucide/vue";
-import { refDebounced } from "@vueuse/core";
+import { Download, Ellipsis, LayoutGrid, PanelLeftClose, Plus, Search } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AccountMenu from "./AccountMenu.vue";
@@ -25,8 +24,6 @@ import { useMaalem } from "@/stores/maalem";
  */
 const store = useMaalem();
 const { t } = useI18n();
-// only a cut that lasts is worth a line: not the first moment of a page, nor a quick reconnection
-const offline = refDebounced(computed(() => !store.connected), 1500);
 
 const clock = useClock(20_000);
 const sessions = computed(() =>
@@ -101,7 +98,6 @@ const tool = "grid size-7 shrink-0 place-items-center rounded-md text-foreground
       </template>
     </div>
     <AttentionList column class="-mx-2.5 max-h-[40%] shrink-0 border-t border-sidebar-border px-2.5 pb-1" @picked="store.openAttention" />
-    <p v-if="offline && !store.connected" role="status" class="flex shrink-0 items-center gap-2.5 px-2.5 py-1.5 text-xs text-red-400"><WifiOff class="size-4 shrink-0" />{{ t("activityBar.offline") }}</p>
     <button v-if="store.me" type="button" :class="row(PAGES.includes(store.view.kind))" :title="t('activityBar.account')" aria-haspopup="dialog" :aria-expanded="accountOpen" @click="accountOpen = !accountOpen">
       <span class="grid size-[1.375rem] shrink-0 place-items-center rounded-full bg-foreground/10 text-[0.69rem] font-semibold" aria-hidden="true">{{ initial }}</span>
       <span class="min-w-0 flex-1 truncate">{{ store.me.name }}</span>

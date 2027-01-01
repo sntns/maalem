@@ -166,7 +166,7 @@ export class Hub {
     return docs
       .map((doc) => {
         const on = this.daemons.get(doc.id);
-        return { id: doc.id, name: on?.name ?? doc.name, online: !!on, ...(doc.lastSeen ? { lastSeen: doc.lastSeen } : {}), workspaces: on?.workspaces ?? doc.workspaces ?? [] };
+        return { id: doc.id, name: on?.name ?? doc.name, online: !!on, addedAt: doc.createdAt, ...(doc.lastSeen ? { lastSeen: doc.lastSeen } : {}), workspaces: on?.workspaces ?? doc.workspaces ?? [] };
       })
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
   }

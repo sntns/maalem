@@ -12,8 +12,8 @@ import { useI18n } from "vue-i18n";
 
 /**
  * The workspace of this window, as the title of the left column (of the page on a phone): its menu changes workspace, saying what waits in each, and opens the settings of this one.
- * Through the hosted service it also lists the workspaces of the person's other daemons. On a phone, which has no status
- * bar, it says how the daemon is reached too.
+ * Through the hosted service it also lists the workspaces of the person's other daemons. It is also where a machine that
+ * is not this one is named, and where a late, unencrypted or lost connection is told (an icon; nothing when all is well).
  */
 const store = useMaalem();
 const { t } = useI18n();
@@ -60,8 +60,8 @@ const line = (workspace: string, daemon: string | undefined, name: string, x: { 
 /** Something waits in a workspace that is not on screen. */
 const waiting = computed(() => store.elsewhere.some((i) => i.kind !== "done"));
 const route = useRoute();
-const reached = computed(() => isMobile.value && store.isRemote);
-const explain = () => toast(store.remoteName, { description: route.detail.value, classes: { description: "whitespace-pre-line" } });
+const reached = computed(() => store.isRemote);
+const explain = () => toast(store.remoteName, { description: [route.message.value, route.detail.value].filter(Boolean).join("\n"), classes: { description: "whitespace-pre-line" } });
 const header = (label: string) => ({ label, icon: Laptop, disabled: true, action: () => {} });
 const lines = () => [
   reached.value
@@ -103,7 +103,7 @@ function menu(e: MouseEvent) {
     <button v-else type="button" class="-ml-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold hover:bg-accent" :title="t('workspaceSelect.label')" :aria-label="`${t('workspaceSelect.label')}: ${store.workspace?.name ?? ''}`" aria-haspopup="menu" @click="menu">
       <span class="truncate">{{ store.workspace?.name ?? t("workspaceSelect.label") }}</span>
       <span v-if="here" class="truncate text-xs font-normal text-muted-foreground">{{ here }}</span>
-      <component :is="route.icon.value" v-if="reached" class="size-3.5 shrink-0" :class="route.tone.value" :aria-label="route.label.value" />
+      <component :is="route.icon.value" v-if="reached && route.alert.value" class="size-3.5 shrink-0" :class="route.tone.value" role="img" :aria-label="route.message.value" :title="route.message.value" />
       <span v-if="waiting" class="size-2 shrink-0 rounded-full bg-amber-500" role="img" :aria-label="t('workspaceSelect.waitingElsewhere')" :title="t('workspaceSelect.waitingElsewhere')" />
       <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
     </button>

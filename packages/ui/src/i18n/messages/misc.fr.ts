@@ -45,7 +45,7 @@ export const miscFr = {
     headerValuePlaceholder: "valeur (ex. Bearer …)",
     addHeader: "En-tête",
     bodyPlaceholder: "Corps de la requête (JSON…)",
-    localOnly: "Les requêtes partent du daemon et n'atteignent que cette machine (localhost, 127.x.x.x). Les redirections ne sont pas suivies. Les en-têtes d'authentification ne sont pas conservés dans l'historique.",
+    localOnly: "Les requêtes partent de la machine où tourne Maalem et n'atteignent qu'elle (localhost, 127.x.x.x). Les redirections ne sont pas suivies. Les en-têtes d'authentification ne sont pas conservés dans l'historique.",
     responseHere: "La réponse s'affichera ici.",
     showHeaders: "Voir les en-têtes ({count})",
     hideHeaders: "Masquer les en-têtes ({count})",
@@ -56,7 +56,7 @@ export const miscFr = {
     kilobytes: "{n} Ko"
   },
   webPreview: {
-    proxied: "Servi depuis la machine du démon, à travers votre connexion.",
+    proxied: "Servi depuis la machine où tourne Maalem, à travers votre connexion.",
     invalidAddress: "Adresse invalide.",
     localOnly: "Seules les adresses locales (localhost, 127.x.x.x) sont affichées ici.",
     selfOrigin: "C'est l'adresse de Maalem lui-même : choisissez le serveur de l'application.",
@@ -182,7 +182,7 @@ export const miscFr = {
         details: "Un agent peut lister les autres sessions ouvertes, de tous les workspaces, et leur écrire (outils « peers » et « send_message »). « Me demander » : chaque message attend votre accord. « Sessions liées » : remis tout de suite entre deux sessions que vous avez reliées (bouton « Liens »), les autres attendent. « Automatique » : remis tout de suite. Entre deux workspaces, le réglage le plus strict des deux s'applique. Dans tous les cas, au-delà de 10 échanges d'affilée entre agents sans vous, ou de 3 messages envoyés par une session dans un même tour, les suivants attendent votre accord.",
         options: { approve: "Me demander", linked: "Sessions liées", auto: "Automatique" },
       },
-      remote: { label: "Messages entre machines", description: "Avec les sessions de vos autres machines.", details: "Les sessions de cette machine et celles de vos autres daemons appairés au même compte du service peuvent se lister et s'écrire. Un message venu d'une autre machine attend votre accord, sauf entre deux sessions que vous avez reliées, si le réglage « Messages entre sessions » le permet des deux côtés. Désactivé : cette machine n'en envoie ni n'en reçoit." },
+      remote: { label: "Messages entre machines", description: "Avec les sessions de vos autres machines.", details: "Les sessions de cette machine et celles de vos autres machines appairées au même compte du service peuvent se lister et s'écrire. Un message venu d'une autre machine attend votre accord, sauf entre deux sessions que vous avez reliées, si le réglage « Messages entre sessions » le permet des deux côtés. Désactivé : cette machine n'en envoie ni n'en reçoit." },
     },
     ci: {
       follow: {

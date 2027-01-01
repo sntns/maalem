@@ -29,7 +29,7 @@ export const transcriptFr = {
       show: "Voir le détail",
     },
     load: {
-      connecting: "Connexion au démon…",
+      connecting: "Connexion à la machine…",
       sessions: "Récupération des sessions…",
       waiting: "En attente de la conversation…",
       events: "Réception de la conversation : {got} / {total} événements",
@@ -47,7 +47,7 @@ export const transcriptFr = {
     openTitle: "Continuer cette session depuis claude.ai/code ou l'app mobile",
     dismiss: "Masquer",
     resumeTurn: "Reprendre le tour",
-    resumePrompt: "Le démon a été arrêté pendant ton tour précédent. Reprends là où tu t'étais arrêté, après avoir vérifié l'état actuel du worktree.",
+    resumePrompt: "Maalem a été arrêté pendant ton tour précédent. Reprends là où tu t'étais arrêté, après avoir vérifié l'état actuel du worktree.",
   },
   permission: {
     allowed: "Autorisé",
@@ -229,7 +229,7 @@ export const transcriptFr = {
     loginDone: "Connecté. La session reprend avec le nouvel accès.",
     loginFailed: "La connexion a échoué ({reason}). Réessayez ou connectez-vous avec la commande de l'agent dans un terminal.",
     action: "action",
-    interrupted: "Tour interrompu : le démon a été arrêté pendant que l'agent travaillait. Ce qu'il avait déjà fait est conservé.",
+    interrupted: "Tour interrompu : Maalem a été arrêté pendant que l'agent travaillait. Ce qu'il avait déjà fait est conservé.",
     interruptedWith: "Tour interrompu ({reason})",
     remoteControl: "Remote Control connecté",
     budgetScopeWeek: "de la semaine (workspace)",

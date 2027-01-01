@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hostKind, routeFromStats, routeOfAddress } from "./route";
+import { hostKind, type Route, routeFromStats, routeOfAddress, routeState } from "./route";
 
 describe("hostKind", () => {
   test("this machine", () => {
@@ -40,4 +40,24 @@ describe("routeFromStats", () => {
     expect(routeFromStats(stats("host", "relay"))?.kind).toBe("relay");
   });
   test("nothing chosen yet", () => expect(routeFromStats([{ type: "candidate-pair", id: "p", state: "in-progress" }])).toBeUndefined());
+});
+
+describe("routeState", () => {
+  const turn: Route = { kind: "relay", via: "turn", secure: true };
+  const plain: Route = { kind: "lan", via: "http", secure: false };
+  const up = { connected: true, health: "ok" } as const;
+  test("a connection that works says nothing, through a relay too", () => {
+    expect(routeState({ ...up, route: turn })).toBe("ok");
+    expect(routeState({ ...up, route: { kind: "internet", via: "direct", secure: true } })).toBe("ok");
+    expect(routeState({ ...up, route: undefined })).toBe("ok"); // open, its path not known yet
+  });
+  test("late, then unencrypted", () => {
+    expect(routeState({ ...up, route: plain })).toBe("insecure");
+    expect(routeState({ route: plain, connected: true, health: "slow" })).toBe("slow");
+  });
+  test("lost, but neither a first connection nor a socket replaced at once", () => {
+    expect(routeState({ route: turn, connected: false, health: "offline" })).toBe("down");
+    expect(routeState({ route: turn, connected: false, health: "ok" })).toBe("ok");
+    expect(routeState({ route: undefined, connected: false, health: "offline" })).toBe("connecting");
+  });
 });
